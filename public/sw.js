@@ -58,6 +58,7 @@ const PRECACHE = [
   'scripts/backup.js',
   'scripts/autoBackup.js',
   'scripts/notifications.js',
+  'scripts/appUpdate.js',
   'scripts/auth.js',
   'scripts/media.js',
   'scripts/search.js',

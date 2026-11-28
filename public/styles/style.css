@@ -483,6 +483,9 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 }
 .confirm-modal h2 { font-size: 18px; line-height: 24px; font-weight: 600; }
 .confirm-modal p { font-size: 14px; line-height: 21px; color: var(--text-secondary); }
+/* The Android app's "Update available" dialog (appUpdate.js). */
+.update-notes { margin: 0; padding: 12px 14px 12px 30px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-raised); border-radius: var(--radius-md); font-size: 13px; line-height: 19px; color: var(--text-primary); max-height: 40vh; overflow-y: auto; }
+.confirm-modal p.update-hint { font-size: 12px; line-height: 18px; color: var(--text-muted); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .confirm-actions .tt-btn { flex: 1; }
 /* Three choices (Settings' keep-or-remove on sign-out): one per line, so long labels fit. */

@@ -681,14 +681,28 @@ so every release must attach the APK under exactly the name **`Watchlog.apk`**.
 1. Commit and push everything (the version number comes from the commit count).
 2. Build the signed release APK (see [Build](#build)), and note its version. `versionName` is
    `2.<commit count>`.
-3. Copy it to `Watchlog.apk` and create the release, tagged with that version:
+3. Write what changed in a notes file, then add the update steps from
+   [release-update-steps.md](release-update-steps.md) to the end, so every release page says how
+   to install it. The tag must be `v2.<N>`: the app's update check reads it.
+4. Copy the APK to `Watchlog.apk` and create the release, tagged with that version:
 
    ```bash
    cp android/app/build/outputs/apk/release/app-release.apk Watchlog.apk
-   gh release create v2.<N> Watchlog.apk --title "Watchlog 2.<N>" --notes "What changed..."
+   cat notes.md docs/release-update-steps.md > release-notes.md
+   gh release create v2.<N> Watchlog.apk --title "Watchlog 2.<N>" --notes-file release-notes.md
    ```
 
 Users then download the new APK and install it over the old one; their data is kept.
+
+**Update pop-up.** The Android app checks for a new release by itself (`public/scripts/appUpdate.js`):
+a few seconds after a page loads, at most once a day, it asks GitHub's
+`/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest` (no token; the
+unauthenticated limit is 60 an hour per address, far above one a day per phone) and compares the
+tag with the installed `versionName` (`WatchlogBackgroundPlugin.getAppInfo`). When the release is
+newer it shows **Update available**: the version, the first lines of the notes (Markdown turned to
+plain text, stopping at "How to update"), **Later** (asks again after a day) and **Update** (opens
+the release page in the browser, and also waits a day). The web app never checks: it always runs
+the newest deploy. State is in localStorage `watchlog_app_update`. Tests: `tests/appUpdate.test.js`.
 
 ## Project structure
 
