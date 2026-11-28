@@ -19,7 +19,18 @@ async function api(env, method, path, { body, token, ip = '198.51.100.7' } = {})
   return { status: response.status, body: text ? JSON.parse(text) : null, retryAfter: response.headers.get('Retry-After') };
 }
 
+// The per-minute counts use windows that start on the clock's minute (auth.js's rateLimit), so a
+// test that crosses one starts counting again halfway and never reaches the limit. Each test
+// below starts in a fresh minute when fewer than this many milliseconds are left.
+const WINDOW_MARGIN_MS = 5000;
+
+async function startOfFreshWindowIfNeeded() {
+  const left = 60000 - (Date.now() % 60000);
+  if (left < WINDOW_MARGIN_MS) await new Promise(resolve => setTimeout(resolve, left + 50));
+}
+
 test('signing in, pairing and recovery share one per-minute count per address', async () => {
+  await startOfFreshWindowIfNeeded();
   const env = createEnv();
   const [limit] = BURST_LIMITS.perClient;
   // Spread over routes so no single route's own limit is reached first.
@@ -38,6 +49,7 @@ test('signing in, pairing and recovery share one per-minute count per address', 
 });
 
 test('emails are capped per minute as well as per day', async () => {
+  await startOfFreshWindowIfNeeded();
   const env = createEnv({ RESEND_API_KEY: 'resend-key' });
   const fetchImpl = async () => new Response('{"id":"x"}', { status: 200 });
   const [limit] = BURST_LIMITS.emailsPerMinute;
@@ -46,6 +58,7 @@ test('emails are capped per minute as well as per day', async () => {
 });
 
 test('friend requests are capped per minute', async () => {
+  await startOfFreshWindowIfNeeded();
   const env = createEnv();
   let n = 0;
   const person = async name => (await api(env, 'POST', '/v1/accounts', { body: { displayName: name, deviceName: 'Phone', ...(await signupEmail(env)) }, ip: `198.51.100.${20 + n++}` })).body;
