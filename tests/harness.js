@@ -17,7 +17,7 @@ const { webcrypto: crypto } = require('node:crypto');
 
 const SCRIPTS_DIR = path.join(__dirname, '..', 'public', 'scripts');
 const PAGE_SCRIPTS = [
-  'standardItem.js', 'localDb.js', 'localApi.js', 'profiles.js', 'serverApi.js', 'sync.js', 'backup.js', 'autoBackup.js', 'notifications.js',
+  'standardItem.js', 'localDb.js', 'localApi.js', 'profiles.js', 'serverApi.js', 'sync.js', 'backup.js', 'autoBackup.js', 'notifications.js', 'appUpdate.js',
 ];
 const TMDB_ORIGIN = 'https://api.themoviedb.org';
 
@@ -37,7 +37,7 @@ function jsonResponse(data, status = 200) {
 // (method, path, { body, headers, url }) returning { status, body, headers } (or `text` for a
 // body that isn't JSON), or throwing to
 // simulate no network. Every request is recorded in `serverRequests`.
-function createApp({ tmdb = {}, server = null, withProfile = true, native = false, filesystemOptions, notificationOptions } = {}) {
+function createApp({ tmdb = {}, server = null, withProfile = true, native = false, filesystemOptions, notificationOptions, appVersion = '2.97' } = {}) {
   const storage = new Map();
   const localStorage = {
     getItem: key => (storage.has(key) ? storage.get(key) : null),
@@ -105,7 +105,7 @@ function createApp({ tmdb = {}, server = null, withProfile = true, native = fals
 
   const filesystem = createFakeFilesystem(filesystemOptions);
   const notifications = createFakeLocalNotifications(notificationOptions);
-  const background = createFakeBackgroundPlugin();
+  const background = createFakeBackgroundPlugin({ appVersion });
   if (native) {
     context.Capacitor = { isNativePlatform: () => true };
     context.capacitorFilesystem = filesystem.plugin;
@@ -204,12 +204,16 @@ function createFakeFilesystem({ undeletable = [], failWrites = false, foreign = 
 }
 
 // Records what notifications.js tells the native daily background check (configure calls).
-function createFakeBackgroundPlugin() {
-  const state = { configs: [] };
+// getAppInfo reports `appVersion` as the installed version (appUpdate.js).
+function createFakeBackgroundPlugin({ appVersion = '2.97' } = {}) {
+  const state = { configs: [], appVersion };
   return {
     state,
     last: () => JSON.parse(JSON.stringify(state.configs[state.configs.length - 1] || null)),
-    plugin: { async configure(options) { state.configs.push(options); } },
+    plugin: {
+      async configure(options) { state.configs.push(options); },
+      async getAppInfo() { return { versionName: state.appVersion }; },
+    },
   };
 }
 
