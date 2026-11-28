@@ -131,32 +131,7 @@ function webDiscoverParams(state, mediaType) {
   return params;
 }
 
-// Numbered pages: Prev, 1, …, the pages around the current one, …, the last, Next.
-function renderNumberedPagination(container, current, total, onPage) {
-  container.innerHTML = '';
-  if (!total || total <= 1) return;
-  const button = (label, page, { on = false, disabled = false, aria = null, icon = null } = {}) => {
-    const b = el('button', `web-pg${on ? ' web-pg--on' : ''}`);
-    b.type = 'button';
-    if (icon) b.innerHTML = ttIcon(icon, { size: 16, strokeWidth: 2 });
-    else b.textContent = label;
-    if (aria) b.setAttribute('aria-label', aria);
-    if (on) b.setAttribute('aria-current', 'page');
-    if (disabled) b.setAttribute('aria-disabled', 'true');
-    else if (!on) b.addEventListener('click', () => onPage(page));
-    container.appendChild(b);
-  };
-  button('', current - 1, { disabled: current <= 1, aria: 'Previous page', icon: 'chevron-left' });
-  const pages = new Set([1, total, current - 1, current, current + 1].filter(p => p >= 1 && p <= total));
-  if (current <= 3) [2, 3].forEach(p => p <= total && pages.add(p));
-  let last = 0;
-  [...pages].sort((a, b) => a - b).forEach(p => {
-    if (p - last > 1) container.appendChild(el('span', 'web-pg__gap', '…'));
-    button(p.toLocaleString(), p, { on: p === current });
-    last = p;
-  });
-  button('', current + 1, { disabled: current >= total, aria: 'Next page', icon: 'chevron' });
-}
+// renderNumberedPagination (numbered pages) lives in media.js: search and see-all use it too.
 
 function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
   const noun = mediaType === 'movie' ? 'movie' : 'show';

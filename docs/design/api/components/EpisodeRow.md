@@ -30,6 +30,7 @@ Browser episode list row: 200px still, title and meta, synopsis, and a labelled 
 | `synopsis` | `string` |  |
 | `image` | `string` |  |
 | `watched` | `boolean` |  |
+| `upcoming` | `boolean` | Not aired yet: the button says "Coming soon" and can't be pressed. |
 | `onToggle` | `(watched: boolean) => void` |  |
 
 ## More

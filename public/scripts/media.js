@@ -196,7 +196,8 @@ function buildLandscapeCard({ href, title, meta = null, image = null, badge = nu
 
 // The design's EpisodeRow (laptops, the show page's season tabs): still with "E5", title, date
 // and runtime, synopsis, and a "Mark watched" / "Watched" pill. onToggle() does the work and
-// resolves the new state; an unaired episode's pill is disabled ("Not aired yet").
+// resolves the new state; an unaired episode's pill is disabled and dashed ("Coming soon", the
+// design's EpisodeRow `upcoming`).
 function buildEpisodeRow(episode, { watched = false, isNew = false, onToggle } = {}) {
   const unreleased = isUnreleased(episode.air_date);
   const hasRealTitle = episode.name && !/^Episode\s+\d+$/i.test(episode.name.trim());
@@ -236,9 +237,10 @@ function buildEpisodeRow(episode, { watched = false, isNew = false, onToggle } =
   setOn(watched);
   if (unreleased) {
     check.disabled = true;
-    check.setAttribute('aria-label', 'Not aired yet');
+    check.classList.add('tt-eprow__check--upcoming');
+    check.setAttribute('aria-label', `Episode ${episode.episode_number} has not aired yet`);
     check.innerHTML = '';
-    check.appendChild(document.createTextNode('Not aired yet'));
+    check.appendChild(document.createTextNode('Coming soon'));
   } else if (onToggle) {
     check.addEventListener('click', async () => {
       check.disabled = true;
@@ -441,7 +443,8 @@ function renderBreadcrumbs(active) {
 // Seven posters at a time, with prev/next arrows on the right of the row's section title
 // (after "See all"). The row scrolls by a page; an arrow greys out at its end.
 function addPosterRowArrows(row) {
-  if (!row || row.dataset.arrows) return;
+  // Rows that become wrapping grids on laptops (the Watchlist) don't page.
+  if (!row || row.dataset.arrows || row.hasAttribute('data-laptop-grid')) return;
   const head = row.previousElementSibling;
   if (!head || !head.classList.contains('tt-section')) return;
   row.dataset.arrows = '1';
@@ -1007,6 +1010,33 @@ function buildStatTile(value, label, { wide = false } = {}) {
 }
 
 // ---------- Pagination ----------
+
+// Numbered pages: Prev, 1, …, the pages around the current one, …, the last, Next.
+function renderNumberedPagination(container, current, total, onPage) {
+  container.innerHTML = '';
+  if (!total || total <= 1) return;
+  const button = (label, page, { on = false, disabled = false, aria = null, icon = null } = {}) => {
+    const b = el('button', `web-pg${on ? ' web-pg--on' : ''}`);
+    b.type = 'button';
+    if (icon) b.innerHTML = ttIcon(icon, { size: 16, strokeWidth: 2 });
+    else b.textContent = label;
+    if (aria) b.setAttribute('aria-label', aria);
+    if (on) b.setAttribute('aria-current', 'page');
+    if (disabled) b.setAttribute('aria-disabled', 'true');
+    else if (!on) b.addEventListener('click', () => onPage(page));
+    container.appendChild(b);
+  };
+  button('', current - 1, { disabled: current <= 1, aria: 'Previous page', icon: 'chevron-left' });
+  const pages = new Set([1, total, current - 1, current, current + 1].filter(p => p >= 1 && p <= total));
+  if (current <= 3) [2, 3].forEach(p => p <= total && pages.add(p));
+  let last = 0;
+  [...pages].sort((a, b) => a - b).forEach(p => {
+    if (p - last > 1) container.appendChild(el('span', 'web-pg__gap', '…'));
+    button(p.toLocaleString(), p, { on: p === current });
+    last = p;
+  });
+  button('', current + 1, { disabled: current >= total, aria: 'Next page', icon: 'chevron' });
+}
 
 // Prev / "Page X of Y" / Next, shared by every page with a paginated grid (browse grids,
 // search, filmography, see-all feeds). Always three elements, so it fits a phone-width line.

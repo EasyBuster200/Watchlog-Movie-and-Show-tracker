@@ -89,7 +89,83 @@ function sortedItems(state) {
   return items;
 }
 
+// Laptops (the design's WebList): "Sort by" (and, for watched shows, "Show") as dropdowns in
+// the header, and a custom list's Rename and Delete list as buttons beside them.
+function webSelect(label, options, current, onChange) {
+  const wrap = el('label', 'web-sort', label);
+  const select = el('select', 'web-select');
+  options.forEach(o => {
+    const option = el('option', null, o.label);
+    option.value = o.key;
+    option.selected = o.key === current;
+    select.appendChild(option);
+  });
+  select.addEventListener('change', () => onChange(select.value));
+  wrap.appendChild(select);
+  return wrap;
+}
+
+function renderWebTools(state, context) {
+  const tools = document.getElementById('media-list-tools');
+  tools.innerHTML = '';
+  if (!isFeed(state)) {
+    tools.appendChild(webSelect('Sort by', SORTS, state.sort, sort => { state.sort = sort; renderGrid(state, context); }));
+  }
+  if (isShowList(state)) {
+    tools.appendChild(webSelect('Show', SHOW_FILTERS, state.filter, filter => {
+      state.filter = filter;
+      const url = new URL(window.location.href);
+      url.searchParams.set('filter', filter);
+      window.history.replaceState(null, '', url);
+      renderGrid(state, context);
+    }));
+  }
+  if (state.source === 'list' && !state.isWatchlist) {
+    const rename = el('button', 'tt-btn tt-btn--secondary web-tool-btn', 'Rename');
+    rename.type = 'button';
+    rename.addEventListener('click', () => renameList(state));
+    const del = el('button', 'tt-btn tt-btn--secondary web-tool-btn web-tool-btn--danger', 'Delete list');
+    del.type = 'button';
+    del.addEventListener('click', () => deleteList(state));
+    tools.append(rename, del);
+  }
+}
+
+async function renameList(state) {
+  const name = await promptDialog({ title: 'Rename list', label: 'Name', value: state.listName, confirmLabel: 'Rename' });
+  if (!name || name.trim() === state.listName) return;
+  const response = await fetch(`/api/lists/${state.listId}`, {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    await confirmDialog({ title: "Couldn't rename it", message: data.error || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+    return;
+  }
+  state.listName = data.name;
+  document.getElementById('media-list-heading').textContent = data.name;
+  document.title = data.name;
+  const here = document.querySelector('.tt-crumbs__here');
+  if (here) here.textContent = data.name;
+}
+
+async function deleteList(state) {
+  const ok = await confirmDialog({
+    title: 'Delete list?',
+    message: `Delete "${state.listName}"? The titles in it aren't affected. This can't be undone.`,
+    confirmLabel: 'Delete',
+    danger: true,
+  });
+  if (!ok) return;
+  await fetch(`/api/lists/${state.listId}`, { method: 'DELETE', credentials: 'same-origin' });
+  window.location.href = 'lists.html';
+}
+
 function renderControls(state, context) {
+  if (isLaptopLayout()) renderWebTools(state, context);
   if (isFeed(state)) return;
   const controls = document.getElementById('media-list-controls');
   const sections = isShowList(state)
@@ -156,7 +232,11 @@ function renderGrid(state, context) {
     grid.appendChild(card);
   });
 
-  if (state.source === 'list') grid.appendChild(buildAddTile(state, context));
+  // The Add tile comes last on phones and first on laptops (as drawn).
+  if (state.source === 'list') {
+    const tile = buildAddTile(state, context);
+    if (isLaptopLayout()) grid.prepend(tile); else grid.appendChild(tile);
+  }
 }
 
 // A dashed tile at the end of a list's grid: search TMDB and add a title.
@@ -244,10 +324,18 @@ async function loadFeedPage(state, context) {
   state.items = data.items;
   state.totalPages = data.totalPages;
   renderGrid(state, context);
-  renderPagination(document.getElementById('media-list-pagination'), state.page, state.totalPages, page => {
+  const pager = document.getElementById('media-list-pagination');
+  const goTo = page => {
     state.page = page;
     loadFeedPage(state, context);
-  });
+    if (isLaptopLayout()) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  if (isLaptopLayout()) {
+    pager.className = 'web-pager';
+    renderNumberedPagination(pager, state.page, state.totalPages, goTo);
+  } else {
+    renderPagination(pager, state.page, state.totalPages, goTo);
+  }
 }
 
 function initListMenu(state) {
@@ -260,17 +348,7 @@ function initListMenu(state) {
     listEl.hidden = !listEl.hidden;
   });
   document.addEventListener('click', () => { listEl.hidden = true; });
-  document.getElementById('delete-list-btn').addEventListener('click', async () => {
-    const ok = await confirmDialog({
-      title: 'Delete list?',
-      message: `Delete "${state.listName}"? The titles in it aren't affected. This can't be undone.`,
-      confirmLabel: 'Delete',
-      danger: true,
-    });
-    if (!ok) return;
-    await fetch(`/api/lists/${state.listId}`, { method: 'DELETE', credentials: 'same-origin' });
-    window.location.href = 'lists.html';
-  });
+  document.getElementById('delete-list-btn').addEventListener('click', () => deleteList(state));
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -299,6 +377,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     state.listId = list.id;
     state.listName = list.is_default ? 'Watchlist' : list.name;
+    state.isWatchlist = Boolean(list.is_default);
     title = state.type ? `${state.listName} · ${TYPE_LABELS[state.type]}` : state.listName;
     nav.dataset.active = list.is_default ? 'watchlist' : 'lists';
     document.querySelector('[data-back]').dataset.back = list.is_default ? 'bookmarks.html' : 'lists.html';

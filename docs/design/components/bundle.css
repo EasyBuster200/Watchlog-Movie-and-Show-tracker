@@ -268,3 +268,5 @@ a.tt-setrow:hover { background: var(--bg-raised); }
 .tt-option__label { font-size: 14px; font-weight: 600; }
 .tt-option__desc { font-size: 12px; line-height: 17px; color: var(--text-secondary); }
 .tt-option:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.tt-eprow__check:disabled { cursor: default; border-style: dashed; color: var(--text-muted); }
+.tt-eprow__check:disabled:hover { border-color: var(--border-subtle); color: var(--text-muted); }

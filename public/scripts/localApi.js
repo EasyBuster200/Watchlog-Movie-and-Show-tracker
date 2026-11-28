@@ -435,12 +435,17 @@ route('GET', '/api/lists', async () => {
   const db = await getDb();
   const [lists, items] = await Promise.all([dbGetAll(db, 'lists'), dbGetAll(db, 'list_items')]);
   const counts = new Map();
-  items.forEach(item => counts.set(item.listId, (counts.get(item.listId) || 0) + 1));
+  const latest = new Map();
+  items.forEach(item => {
+    counts.set(item.listId, (counts.get(item.listId) || 0) + 1);
+    if (item.addedAt && (!latest.has(item.listId) || item.addedAt > latest.get(item.listId))) latest.set(item.listId, item.addedAt);
+  });
   const sorted = lists.slice().sort((a, b) => {
     if (Boolean(a.isDefault) !== Boolean(b.isDefault)) return a.isDefault ? -1 : 1;
     return a.createdAt.localeCompare(b.createdAt);
   });
-  return jsonResponse(sorted.map(l => toListDto(l, counts.get(l.id) || 0)));
+  // updated_at: the newest addition, else when the list was made ("Updated 2 days ago").
+  return jsonResponse(sorted.map(l => ({ ...toListDto(l, counts.get(l.id) || 0), updated_at: latest.get(l.id) || l.createdAt || null })));
 });
 
 route('POST', '/api/lists', async (params, searchParams, getBody) => {
@@ -465,6 +470,25 @@ route('GET', '/api/lists/membership/:mediaType/:tmdbId', async ({ mediaType, tmd
   const id = Number(tmdbId);
   const listIds = items.filter(i => i.tmdbId === id && i.mediaType === mediaType).map(i => i.listId);
   return jsonResponse({ listIds, watched: await isTitleWatched(db, id, mediaType) });
+});
+
+// Rename a list (the laptop list page's Rename). The Watchlist keeps its name.
+route('PATCH', '/api/lists/:listId', async ({ listId }, searchParams, getBody) => {
+  const body = await getBody();
+  const name = ((body && body.name) || '').trim();
+  if (!name) return jsonResponse({ error: 'name is required' }, 400);
+  const db = await getDb();
+  const list = await findList(db, listId);
+  if (!list) return jsonResponse({ error: 'List not found' }, 404);
+  if (list.isDefault) return jsonResponse({ error: "The Watchlist can't be renamed" }, 400);
+  const lists = await dbGetAll(db, 'lists');
+  if (lists.some(l => l.id !== list.id && l.name.toLowerCase() === name.toLowerCase())) {
+    return jsonResponse({ error: 'You already have a list with that name' }, 409);
+  }
+  const renamed = { ...list, name };
+  await dbPut(db, 'lists', renamed);
+  await recordSyncChanges(db, [syncRecordForList(renamed)]);
+  return jsonResponse({ id: list.id, name });
 });
 
 route('DELETE', '/api/lists/:listId', async ({ listId }) => {

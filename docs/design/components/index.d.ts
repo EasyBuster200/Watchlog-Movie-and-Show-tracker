@@ -255,7 +255,7 @@ export declare function SiteFooter(props: SiteFooterProps): React.ReactElement;
 export interface LandscapeCardProps { title: string; meta?: string; image?: string; badge?: string; watched?: number; total?: number; href?: string; }
 /** 16:9 still with an optional badge, a progress bar along the bottom and a play button on hover. Browser Continue Watching. */
 export declare function LandscapeCard(props: LandscapeCardProps): React.ReactElement;
-export interface EpisodeRowProps { number: number; title: string; date?: string; runtime?: string; synopsis?: string; image?: string; watched?: boolean; onToggle?: (watched: boolean) => void; }
+export interface EpisodeRowProps { number: number; title: string; date?: string; runtime?: string; synopsis?: string; image?: string; watched?: boolean; /** Not aired yet: the button says "Coming soon" and can't be pressed. */ upcoming?: boolean; onToggle?: (watched: boolean) => void; }
 /** Browser episode list row: 200px still, title and meta, synopsis, and a labelled "Mark watched" pill. */
 export declare function EpisodeRow(props: EpisodeRowProps): React.ReactElement;
 

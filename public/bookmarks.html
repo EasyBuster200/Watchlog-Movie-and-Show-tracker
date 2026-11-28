@@ -34,6 +34,7 @@
 </head>
 <body>
   <main class="screen screen--tight">
+    <div class="page-head">
     <div class="title-block">
       <h1 class="screen-title">Watchlist</h1>
       <span class="screen-subtitle" id="watchlist-count">&nbsp;</span>
@@ -43,18 +44,21 @@
       <span class="tt-sr">Search your watchlist</span>
       <input type="search" id="watchlist-search" placeholder="Search your watchlist…" autocomplete="off">
     </label>
+    </div>
 
     <section class="stack">
       <div class="tt-section"><h2 id="watchlist-movies-title">Movies</h2><a class="tt-link" id="watchlist-movies-all" href="#">See all</a></div>
       <p class="empty-note" id="watchlist-movies-empty" hidden>No movies here. Tap the bookmark on any poster to save it for later.</p>
-      <div class="poster-row" id="bookmarks-movies"></div>
+      <div class="poster-row" id="bookmarks-movies" data-laptop-grid></div>
     </section>
 
     <section class="stack">
       <div class="tt-section"><h2 id="watchlist-shows-title">Shows</h2><a class="tt-link" id="watchlist-shows-all" href="#">See all</a></div>
       <p class="empty-note" id="watchlist-shows-empty" hidden>No shows here. Tap the bookmark on any poster to save it for later.</p>
-      <div class="poster-row" id="bookmarks-shows"></div>
+      <div class="poster-row" id="bookmarks-shows" data-laptop-grid></div>
     </section>
+
+    <p class="page-note web-only">Titles leave your Watchlist on their own once you mark them watched.</p>
   </main>
   <nav class="tt-nav" data-active="watchlist"></nav>
 </body>

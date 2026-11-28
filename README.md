@@ -295,7 +295,8 @@ filters at the top.
   own lists.
 - **Lists** lets you make your own collections (e.g. "Christmas movies"). Tap **New list**, then
   add titles from any poster's bookmark button, or open the list and tap **Add a title**. To
-  delete a list, open it and use the **⋯** button at the top.
+  delete a list, open it and use the **⋯** button at the top. On a laptop the list page has
+  **Rename** and **Delete list** buttons instead.
 
 ### Your profile and stats
 
