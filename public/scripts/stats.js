@@ -25,15 +25,19 @@ function renderMonthChart(monthly) {
   const peakDate = parseLocalDate(`${peak.month}-01`);
   chart.setAttribute('aria-label', `Bar chart of hours watched per month, peaking at ${Math.round(max)} hours in ${peakDate.toLocaleDateString(undefined, { month: 'long' })}`);
 
+  // Laptops (the design's WebStats): taller bars and short month names ("Oct").
+  const web = isLaptopLayout();
+  const tallest = web ? 200 : 104;
+  if (web) document.getElementById('month-note').textContent = 'Hours, last 12 months';
   monthly.forEach(({ month }, i) => {
     const date = parseLocalDate(`${month}-01`);
     const col = el('div', `month-bar${i === monthly.length - 1 ? ' month-bar--current' : ''}`);
     col.title = `${date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}: ${Math.round(hours[i] * 10) / 10}h`;
     col.appendChild(el('span', 'month-bar__value', hours[i] ? String(Math.round(hours[i])) : ''));
     const fill = el('div', 'month-bar__fill');
-    fill.style.height = `${Math.round((hours[i] / max) * 104)}px`;
+    fill.style.height = `${Math.round((hours[i] / max) * tallest)}px`;
     col.appendChild(fill);
-    col.appendChild(el('span', 'month-bar__label', date.toLocaleDateString(undefined, { month: 'narrow' })));
+    col.appendChild(el('span', 'month-bar__label', date.toLocaleDateString(undefined, { month: web ? 'short' : 'narrow' })));
     chart.appendChild(col);
   });
 }
@@ -80,6 +84,31 @@ async function loadActors() {
       showSectionMessage(container, 'Watch something to see your top actors.');
       return;
     }
+    if (isLaptopLayout()) {
+      // Laptops: a ranked list (1, the photo, the name, "9 titles"), each opening the person.
+      container.className = 'web-actors';
+      actors.slice(0, 6).forEach((actor, i) => {
+        const row = el('a', 'web-actor');
+        row.href = personUrl({ tmdbId: actor.id });
+        row.appendChild(el('span', 'web-actor__rank', String(i + 1)));
+        const face = el('span', 'web-actor__face');
+        if (actor.profilePath) {
+          const img = document.createElement('img');
+          img.src = thumbUrl(actor.profilePath);
+          img.alt = '';
+          img.loading = 'lazy';
+          face.appendChild(img);
+        } else {
+          face.textContent = titleInitials(actor.name);
+        }
+        face.setAttribute('aria-hidden', 'true');
+        row.appendChild(face);
+        row.appendChild(el('span', 'web-actor__name', actor.name));
+        row.appendChild(el('span', 'web-actor__count', `${actor.count} title${actor.count === 1 ? '' : 's'}`));
+        container.appendChild(row);
+      });
+      return;
+    }
     actors.forEach(actor => container.appendChild(buildCastCard({
       tmdbId: actor.id,
       name: actor.name,
@@ -95,7 +124,20 @@ async function loadActors() {
 async function loadSummary() {
   try {
     const stats = await fetchJson('/api/stats');
-    renderStatTiles(document.getElementById('stats-grid'), stats, { layout: 'stats' });
+    const grid = document.getElementById('stats-grid');
+    if (isLaptopLayout()) {
+      // Laptops: one strip of five, in the design's order.
+      grid.innerHTML = '';
+      [
+        [stats.moviesWatched.toLocaleString(), 'Movies watched'],
+        [stats.showsTracked.toLocaleString(), 'Shows tracked'],
+        [stats.episodesWatched.toLocaleString(), 'Episodes watched'],
+        [formatWatchTime(stats.totalWatchMinutes).replace('D', 'd'), 'Watch time'],
+        [stats.favorites.toLocaleString(), 'Favourites'],
+      ].forEach(([value, label]) => grid.appendChild(buildStatTile(value, label)));
+      return;
+    }
+    renderStatTiles(grid, stats, { layout: 'stats' });
   } catch (error) {
     console.error('Failed to load stats:', error);
   }

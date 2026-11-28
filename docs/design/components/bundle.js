@@ -525,9 +525,10 @@
         props.synopsis ? h('p', { className: 'tt-eprow__text' }, props.synopsis) : null),
       h('button', {
         type: 'button', className: cx('tt-eprow__check', watched && 'tt-eprow__check--on'), 'aria-pressed': watched,
-        'aria-label': (watched ? 'Unmark ' : 'Mark ') + 'episode ' + props.number + ' as watched',
+        disabled: !!props.upcoming,
+        'aria-label': props.upcoming ? 'Episode ' + props.number + ' has not aired yet' : (watched ? 'Unmark ' : 'Mark ') + 'episode ' + props.number + ' as watched',
         onClick: function () { _w[1](!watched); if (props.onToggle) props.onToggle(!watched); }
-      }, h(Icon, { name: 'eye', size: 18, filled: watched }), watched ? 'Watched' : 'Mark watched')
+      }, props.upcoming ? null : h(Icon, { name: 'eye', size: 18, filled: watched }), props.upcoming ? 'Coming soon' : watched ? 'Watched' : 'Mark watched')
     );
   }
 

@@ -59,7 +59,69 @@ function renderChips() {
   document.getElementById('search-chips').appendChild(searchHeader.el);
 }
 
+// ---------- Laptops (the design's WebSearch) ----------
+// "6 results for “night”" as the page title, tabs with each type's count on this page, rows
+// with a 72px poster, "Show · 2026 · 8.1/10" and two lines of the overview, numbered pages.
+
+function renderWebHeading() {
+  const heading = document.getElementById('search-heading');
+  const filter = SEARCH_FILTERS.find(f => f.id === searchState.filter);
+  const n = searchState.results.filter(filter.match).length;
+  heading.textContent = searchState.query ? `${n} result${n === 1 ? '' : 's'} for “${searchState.query}”` : 'Search';
+  document.title = searchState.query ? `${searchState.query} · Search` : 'Search';
+}
+
+function renderWebTabs() {
+  const tabs = document.getElementById('search-tabs');
+  tabs.innerHTML = '';
+  const order = ['all', 'movie', 'tv', 'person'].map(id => SEARCH_FILTERS.find(f => f.id === id));
+  order.forEach(f => {
+    const on = f.id === searchState.filter;
+    const label = f.id === 'all' ? 'All' : f.id === 'movie' ? 'Movies' : f.id === 'tv' ? 'Shows' : 'People';
+    const tab = el('button', `web-tab${on ? ' web-tab--on' : ''}`, `${label} (${searchState.results.filter(f.match).length})`);
+    tab.type = 'button';
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    tab.addEventListener('click', () => {
+      searchState.filter = f.id;
+      syncUrl();
+      renderChips();
+      renderResults();
+    });
+    tabs.appendChild(tab);
+  });
+}
+
+function buildWebSearchRow(raw) {
+  const person = raw.media_type === 'person';
+  const item = person ? normalizeTmdbPerson(raw) : toStandardItem(raw);
+  const row = el('a', 'web-result');
+  row.href = person ? personUrl(item) : detailUrl(item);
+  const art = buildPosterArt(item.title || item.name, thumbUrl(person ? item.profilePath : item.posterPath));
+  row.appendChild(art);
+  const body = el('span', 'web-result__body');
+  body.appendChild(el('span', 'web-result__title', person ? item.name : item.title));
+  let meta;
+  let text = '';
+  if (person) {
+    meta = ['Person', raw.known_for_department].filter(Boolean).join(' · ');
+    const known = (raw.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 3);
+    if (known.length) text = `Known for ${known.join(', ')}`;
+  } else {
+    meta = [raw.media_type === 'tv' ? 'Show' : 'Movie', item.year, ratingLabel(item)].filter(Boolean).join(' · ');
+    text = raw.overview || '';
+  }
+  body.appendChild(el('span', 'web-result__meta', meta));
+  if (text) body.appendChild(el('span', 'web-result__text', text));
+  row.appendChild(body);
+  return row;
+}
+
 function renderResults() {
+  if (isLaptopLayout()) {
+    renderWebHeading();
+    renderWebTabs();
+  }
   const list = document.getElementById('search-results-list');
   const emptyEl = document.getElementById('search-empty');
   const filter = SEARCH_FILTERS.find(f => f.id === searchState.filter);
@@ -72,14 +134,27 @@ function renderResults() {
     return;
   }
   emptyEl.hidden = shown.length > 0;
+  const web = isLaptopLayout();
   shown.forEach(raw => {
+    if (web) {
+      list.appendChild(buildWebSearchRow(raw));
+      return;
+    }
     const item = raw.media_type === 'person' ? normalizeTmdbPerson(raw) : toStandardItem(raw);
     list.appendChild(buildSearchResultRow(item));
   });
-  renderPagination(document.getElementById('search-results-pagination'), searchState.page, searchState.totalPages, page => {
+  const pager = document.getElementById('search-results-pagination');
+  const goTo = page => {
     searchState.page = page;
     loadResults();
-  });
+    if (web) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  if (web) {
+    pager.className = 'web-pager';
+    renderNumberedPagination(pager, searchState.page, searchState.totalPages, goTo);
+  } else {
+    renderPagination(pager, searchState.page, searchState.totalPages, goTo);
+  }
 }
 
 async function loadResults() {

@@ -63,6 +63,30 @@ test('lists: default Bookmarks exists, duplicates rejected, default undeletable'
   assert.deepEqual(lists.map(l => l.name), ['Bookmarks']);
 });
 
+test('lists: rename (not the Watchlist, not onto another name), and when each last changed', async () => {
+  const { api } = createApp();
+  const watchlist = (await api('GET', '/api/lists')).body[0];
+  const horror = (await api('POST', '/api/lists', { name: 'Horror' })).body;
+  await api('POST', '/api/lists', { name: 'Comedy' });
+
+  assert.equal((await api('PATCH', `/api/lists/${horror.id}`, { name: ' ' })).status, 400);
+  assert.equal((await api('PATCH', `/api/lists/${horror.id}`, { name: 'comedy' })).status, 409, 'names are unique, ignoring case');
+  assert.equal((await api('PATCH', `/api/lists/${watchlist.id}`, { name: 'Later' })).status, 400);
+  assert.equal((await api('PATCH', '/api/lists/999', { name: 'X' })).status, 404);
+  const renamed = await api('PATCH', `/api/lists/${horror.id}`, { name: '  Scary  ' });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.name, 'Scary');
+  assert.equal((await api('PATCH', `/api/lists/${horror.id}`, { name: 'scary' })).status, 200, 'changing only the case is fine');
+
+  let lists = (await api('GET', '/api/lists')).body;
+  const scary = lists.find(l => l.id === horror.id);
+  assert.equal(scary.name, 'scary');
+  assert.ok(scary.updated_at, 'an empty list counts from when it was made');
+  await api('POST', `/api/lists/${horror.id}/items`, { tmdbId: 1, mediaType: 'movie' });
+  lists = (await api('GET', '/api/lists')).body;
+  assert.ok(lists.find(l => l.id === horror.id).updated_at >= scary.updated_at, 'then from its newest title');
+});
+
 test('lists: adding an item twice is idempotent and membership reflects it', async () => {
   const { api } = createApp({ tmdb: { '/movie/1': movie(1) } });
   const listId = (await api('POST', '/api/lists', { name: 'Watch' })).body.id;

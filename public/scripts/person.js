@@ -78,10 +78,13 @@ function sortNewestFirst(credits) {
   });
 }
 
-function creditCard(raw, context) {
+function creditCard(raw, context, { withRole = false } = {}) {
   const item = toStandardItem(raw);
   const card = buildCard(item);
-  if (item.mediaType === 'tv') addCardDetail(card, 'TV');
+  // Laptops' filmography names the part ("TV · Host", "Odysseus"); phones just mark shows.
+  const role = raw.character || raw.job || '';
+  if (withRole && (role || item.mediaType === 'tv')) addCardDetail(card, [item.mediaType === 'tv' ? 'TV' : null, role || null].filter(Boolean).join(' · '));
+  else if (item.mediaType === 'tv') addCardDetail(card, 'TV');
   attachStandardActions(card, item, context);
   return card;
 }
@@ -103,7 +106,83 @@ const FILMOGRAPHY_FILTERS = [
   { id: 'tv', label: 'Shows', match: c => c.media_type === 'tv' },
 ];
 
+// Laptops (the design's WebActor): "Filmography" with a Sort by menu (Newest / Top rated /
+// Oldest), tabs with counts, seven across with the part under each title, numbered pages.
+const WEB_FILMOGRAPHY_PAGE_SIZE = 14;
+const FILMOGRAPHY_SORTS = [
+  { id: 'newest', label: 'Newest' },
+  { id: 'rated', label: 'Top rated' },
+  { id: 'oldest', label: 'Oldest' },
+];
+
+function renderWebFilmography(credits, context) {
+  const grid = document.getElementById('filmography-grid');
+  const emptyEl = document.getElementById('filmography-empty');
+  const pager = document.getElementById('filmography-pagination');
+  pager.className = 'web-pager';
+  let filter = 'all';
+  let sort = 'newest';
+
+  const slot = document.getElementById('filmography-filters');
+  slot.innerHTML = '';
+  const head = el('div', 'web-film-head');
+  head.appendChild(el('h2', null, 'Filmography'));
+  const label = el('label', 'web-sort', 'Sort by');
+  const select = el('select', 'web-select');
+  select.setAttribute('aria-label', 'Sort filmography');
+  FILMOGRAPHY_SORTS.forEach(s => {
+    const option = el('option', null, s.label);
+    option.value = s.id;
+    select.appendChild(option);
+  });
+  select.addEventListener('change', () => { sort = select.value; renderPage(1); });
+  label.appendChild(select);
+  head.appendChild(label);
+  const tabs = el('div', 'web-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Credit type');
+  slot.append(head, tabs);
+
+  function renderTabs() {
+    tabs.innerHTML = '';
+    FILMOGRAPHY_FILTERS.forEach(f => {
+      const on = f.id === filter;
+      const tab = el('button', `web-tab${on ? ' web-tab--on' : ''}`, `${f.label} (${credits.filter(f.match).length})`);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.addEventListener('click', () => { filter = f.id; renderPage(1); });
+      tabs.appendChild(tab);
+    });
+  }
+
+  function sorted(list) {
+    if (sort === 'rated') return list.slice().sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0));
+    if (sort === 'oldest') return sortNewestFirst(list).filter(releaseDateOf).reverse().concat(list.filter(c => !releaseDateOf(c)));
+    return list;
+  }
+
+  function renderPage(page) {
+    renderTabs();
+    const shown = sorted(credits.filter(FILMOGRAPHY_FILTERS.find(f => f.id === filter).match));
+    grid.innerHTML = '';
+    emptyEl.hidden = shown.length > 0;
+    shown.slice((page - 1) * WEB_FILMOGRAPHY_PAGE_SIZE, page * WEB_FILMOGRAPHY_PAGE_SIZE)
+      .forEach(raw => grid.appendChild(creditCard(raw, context, { withRole: true })));
+    renderNumberedPagination(pager, page, Math.max(1, Math.ceil(shown.length / WEB_FILMOGRAPHY_PAGE_SIZE)), p => {
+      renderPage(p);
+      slot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  renderPage(1);
+}
+
 function renderFilmography(credits, context) {
+  if (isLaptopLayout()) {
+    renderWebFilmography(credits, context);
+    return;
+  }
   const grid = document.getElementById('filmography-grid');
   const emptyEl = document.getElementById('filmography-empty');
   const pager = document.getElementById('filmography-pagination');
@@ -162,6 +241,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.title = data.name || 'Person';
     renderHeader(data);
     const credits = sortNewestFirst(dedupeCredits(combinedCredits));
+    if (isLaptopLayout()) {
+      // Laptops: the biography sits beside the photo, under the name, with the credit count.
+      const info = document.querySelector('.actor-head__info');
+      const bio = document.getElementById('person-bio-section');
+      bio.classList.add('actor-head__bio');
+      info.appendChild(bio);
+      document.getElementById('person-credits').textContent = `Known for ${credits.length} credit${credits.length === 1 ? '' : 's'}`;
+      requestAnimationFrame(() => {
+        const bioEl = document.getElementById('person-biography');
+        document.getElementById('bio-toggle-btn').hidden = bioEl.scrollHeight <= bioEl.clientHeight;
+      });
+    }
     renderKnownFor(credits, context);
     renderFilmography(credits, context);
   } catch (error) {

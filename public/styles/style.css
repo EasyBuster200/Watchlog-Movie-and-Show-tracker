@@ -1042,6 +1042,11 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
   display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;
 }
 
+/* A page's title with something beside it on laptops (the Watchlist's search). On phones they
+   stack, as before. */
+.page-head { display: flex; flex-direction: column; gap: var(--space-4); }
+.page-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   html:not(.is-native) body.has-shell { display: flex; flex-direction: column; min-height: 100vh; }
   html:not(.is-native) body.has-shell > main { flex-grow: 1; width: 100%; }
@@ -1253,11 +1258,12 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
   .tt-eprow__check:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text-primary); }
   .tt-eprow__check--on { background: var(--accent-subtle); border-color: var(--accent-mark); color: var(--accent-text); }
   .tt-eprow__check:disabled { cursor: default; opacity: .6; }
+  .tt-eprow__check--upcoming:disabled { opacity: 1; border-style: dashed; color: var(--text-muted); }
   .tt-eprow__check:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
   /* Below the columns: friends, the cast (eight across, paged by arrows), the collection and
      More Like This, in the content column. */
-  html:not(.is-native) .has-shell .detail-body { padding: 56px 40px 0; max-width: 1280px; margin: 0 auto; box-sizing: content-box; gap: 56px; }
+  html:not(.is-native) .has-shell .detail-body { padding: 56px 40px 0; width: 100%; max-width: 1360px; margin: 0 auto; box-sizing: border-box; gap: 56px; }
   html:not(.is-native) .has-shell .cast-row {
     display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 140px) / 8); gap: 20px;
     overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0; padding: 0;
@@ -1453,4 +1459,160 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
   html:not(.is-native) .admin-aside .admin-section__head .admin-btn { margin-left: auto; }
   html:not(.is-native) .admin-aside .admin-note { margin: 0; font-size: 12px; color: var(--text-muted); }
   html:not(.is-native) .admin-modes { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+  /* ---------- Laptop: more pages (PR 6: Watchlist, Lists, a list, Search, Statistics, actor) ---------- */
+  html:not(.is-native) .has-shell .screen-title { font-size: 36px; line-height: 44px; }
+  html:not(.is-native) .has-shell .screen-subtitle { font-size: 14px; }
+  html:not(.is-native) .has-shell .title-block { gap: 6px; }
+  html:not(.is-native) .has-shell .title-row { align-items: flex-end; gap: 24px; }
+  html:not(.is-native) .has-shell .page-head { flex-direction: row; align-items: flex-end; gap: 24px; }
+  html:not(.is-native) .has-shell .page-head .tt-search { margin-left: auto; width: 360px; height: 42px; }
+  html:not(.is-native) .has-shell .page-note.web-only { display: block; }
+
+  /* Watchlist: seven across, wrapping, instead of a scrolling row. */
+  html:not(.is-native) .has-shell .poster-row[data-laptop-grid] {
+    grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 32px 20px; overflow: visible; scroll-snap-type: none;
+  }
+  html:not(.is-native) .has-shell .poster-row[data-laptop-grid][hidden] { display: none; }
+
+  /* Lists: four cards across, then a dashed "Create a list" tile. */
+  html:not(.is-native) .has-shell .list-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+  .list-card {
+    display: flex; flex-direction: column; gap: 16px; padding: 20px; min-width: 0;
+    background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+    color: var(--text-primary); text-decoration: none;
+  }
+  a.list-card:hover { border-color: var(--border-strong); }
+  .list-card__stack { display: flex; padding: 8px 0; }
+  .list-card__stack .tt-poster__art { width: 96px; flex-shrink: 0; position: relative; box-shadow: 0 4px 12px rgba(0, 0, 0, .35); }
+  .list-card__stack .tt-poster__art + .tt-poster__art { margin-left: -44px; }
+  .list-card__stack .tt-poster__art:nth-child(1) { z-index: 3; }
+  .list-card__stack .tt-poster__art:nth-child(2) { z-index: 2; }
+  .list-card__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .list-card__name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list-card__meta { font-size: 13px; color: var(--text-secondary); }
+  .list-card--new {
+    align-items: center; justify-content: center; gap: 10px; min-height: 236px; cursor: pointer;
+    background: transparent; border: 1.5px dashed var(--border-strong);
+    color: var(--text-secondary); font-family: var(--font-sans); font-size: 14px; font-weight: 500;
+  }
+  .list-card--new:hover { border-color: var(--accent-mark); color: var(--text-primary); }
+  .list-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+  /* A list / See all (the design's WebList): a page title, not a sticky bar; Sort by, Rename
+     and Delete list on the right; seven posters across with the Add tile first. */
+  html:not(.is-native) .has-shell .page-header--big { position: static; background: none; border: 0; padding-top: 32px; padding-bottom: 0; }
+  html:not(.is-native) .has-shell .page-header--big .page-header__row { align-items: flex-end; gap: 16px; }
+  html:not(.is-native) .has-shell .page-header--big .page-header__titles { gap: 6px; }
+  html:not(.is-native) .has-shell .page-header--big .page-header__titles h1 { font-size: 36px; line-height: 44px; white-space: normal; }
+  html:not(.is-native) .has-shell .page-header--big .page-header__eyebrow { font-size: 14px; }
+  html:not(.is-native) .has-shell .web-list-tools.web-only { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  html:not(.is-native) .has-shell .web-list-tools .web-sort { margin-left: 0; }
+  .web-tool-btn { min-height: 40px; padding: 0 16px; font-size: 13px; }
+  .web-tool-btn--danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+  .web-tool-btn--danger:hover { border-color: var(--danger); }
+  html:not(.is-native) .has-shell #media-list-grid.poster-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 32px 20px; }
+  html:not(.is-native) .has-shell #media-list-grid .tile-btn { width: auto; aspect-ratio: 2 / 3; height: auto; min-height: 0; border-radius: var(--radius-md); }
+  html:not(.is-native) .has-shell #media-list-grid.media-rows { max-width: 900px; }
+
+  /* Search (the design's WebSearch): the title, the field and the tabs in a 900px column, then
+     rows with a 72px poster and two lines of overview. */
+  html:not(.is-native) .has-shell .page-header--search { position: static; background: none; border: 0; padding-top: 32px; padding-bottom: 0; display: flex; flex-direction: column; gap: 20px; }
+  html:not(.is-native) .has-shell .page-header--search > * { max-width: 900px; width: 100%; box-sizing: border-box; }
+  html:not(.is-native) .has-shell .search-heading.web-only { margin: 0; font-size: 30px; line-height: 38px; font-weight: 600; }
+  html:not(.is-native) .has-shell .page-header--search .tt-search { height: 48px; }
+  html:not(.is-native) .has-shell #search-tabs.web-only { display: flex; margin-top: 4px; }
+  html:not(.is-native) .has-shell .page-header--search ~ .page-body { padding-top: 8px; }
+  html:not(.is-native) .has-shell .page-header--search ~ .page-body > * { max-width: 900px; }
+  html:not(.is-native) .has-shell #search-results-list { gap: 0; }
+  .web-result { display: flex; gap: 20px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid var(--border-subtle); color: var(--text-primary); text-decoration: none; }
+  .web-result:hover .web-result__title { color: var(--accent-text); }
+  .web-result .tt-poster__art { width: 72px; flex-shrink: 0; }
+  .web-result__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+  .web-result__title { font-size: 17px; font-weight: 600; }
+  .web-result__meta { font-size: 13px; color: var(--text-secondary); }
+  .web-result__text { font-size: 14px; line-height: 21px; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .web-result:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+
+  /* Statistics (the design's WebStats): five numbers in one card, a 260px month chart, then Top
+     genres and Top actors side by side in cards. */
+  html:not(.is-native) .has-shell .stats-screen { gap: 28px; }
+  html:not(.is-native) .has-shell .stats-screen #stats-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
+    background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  }
+  html:not(.is-native) .has-shell .stats-screen #stats-grid .tt-stat { grid-column: auto; padding: 20px; gap: 2px; background: none; border: 0; border-radius: 0; min-width: 0; }
+  html:not(.is-native) .has-shell .stats-screen #stats-grid .tt-stat + .tt-stat { border-left: 1px solid var(--border-subtle); }
+  html:not(.is-native) .has-shell .stats-screen .tt-stat__value { font-size: 28px; line-height: 36px; color: var(--text-primary); }
+  html:not(.is-native) .has-shell .stats-screen .tt-stat__label { font-size: 13px; line-height: 18px; font-weight: 400; }
+  html:not(.is-native) .has-shell .stats-screen .chart-card,
+  html:not(.is-native) .has-shell .stats-screen .stats-pair > section {
+    padding: 24px; gap: 16px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  }
+  html:not(.is-native) .has-shell .stats-screen .chart-card__head h2,
+  html:not(.is-native) .has-shell .stats-screen .stats-pair h2 { font-size: 18px; line-height: 26px; }
+  html:not(.is-native) .has-shell .stats-screen .chart-card__head .muted-note { font-size: 12px; }
+  html:not(.is-native) .has-shell .stats-screen .month-chart { gap: 16px; height: 260px; }
+  html:not(.is-native) .has-shell .stats-screen .month-bar { gap: 6px; height: 260px; }
+  html:not(.is-native) .has-shell .stats-screen .month-bar__fill { border-radius: 6px 6px 2px 2px; opacity: 1; }
+  html:not(.is-native) .has-shell .stats-screen .month-bar__value,
+  html:not(.is-native) .has-shell .stats-screen .month-bar__label { font-size: 12px; }
+  html:not(.is-native) .has-shell .stats-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  html:not(.is-native) .has-shell .stats-pair .tt-section { margin: 0; }
+  html:not(.is-native) .has-shell .stats-pair .bar-row { grid-template-columns: 110px 1fr 32px; gap: 12px; }
+  html:not(.is-native) .has-shell .stats-pair .bar-row__label { font-size: 14px; }
+  html:not(.is-native) .has-shell .stats-pair .bar-row__value { font-size: 14px; font-weight: 600; }
+  .web-actors { display: flex; flex-direction: column; gap: 6px; }
+  .web-actor { display: flex; align-items: center; gap: 14px; padding: 8px 0; color: var(--text-primary); text-decoration: none; }
+  .web-actor:hover .web-actor__name { color: var(--accent-text); }
+  .web-actor__rank { width: 24px; font-size: 13px; color: var(--text-muted); }
+  .web-actor__face {
+    width: 40px; height: 40px; flex-shrink: 0; overflow: hidden; border-radius: 999px; background: var(--bg-raised);
+    color: var(--text-secondary); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600;
+  }
+  .web-actor__face img { width: 100%; height: 100%; object-fit: cover; }
+  .web-actor__name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; }
+  .web-actor__count { font-size: 13px; color: var(--text-secondary); }
+
+  /* The actor page (the design's WebActor): a 240px photo beside the name, the facts on one line
+     and the biography; Filmography with Sort by, tabs and seven across. */
+  html:not(.is-native) .has-shell .actor-head { gap: 40px; align-items: flex-start; }
+  html:not(.is-native) .has-shell .actor-head__photo { width: 240px; height: auto; aspect-ratio: 4 / 5; flex-shrink: 0; border-radius: var(--radius-lg); font-size: 56px; }
+  html:not(.is-native) .has-shell .actor-head__info { flex: 1; max-width: 760px; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; padding-top: 4px; }
+  html:not(.is-native) .has-shell .actor-head__info > .tt-crumbs,
+  html:not(.is-native) .has-shell .actor-head__dept,
+  html:not(.is-native) .has-shell .actor-head__info h1,
+  html:not(.is-native) .has-shell .actor-head__bio { flex-basis: 100%; }
+  html:not(.is-native) .has-shell .actor-head__info h1 { font-size: 44px; line-height: 52px; margin: 2px 0 4px; }
+  html:not(.is-native) .has-shell .actor-head__line { font-size: 14px; }
+  html:not(.is-native) .has-shell .actor-head__line.web-only:empty { display: none; }
+  html:not(.is-native) .has-shell .actor-head__bio { margin-top: 10px; }
+  html:not(.is-native) .has-shell .actor-head__bio .section-title { display: none; }
+  html:not(.is-native) .has-shell .actor-head__bio .detail-overview { font-size: 15px; line-height: 25px; }
+  .web-film-head { display: flex; align-items: center; gap: 16px; }
+  .web-film-head h2 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; }
+  html:not(.is-native) .has-shell #filmography-filters { display: flex; flex-direction: column; gap: 20px; }
+  html:not(.is-native) .has-shell #filmography-grid.poster-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 32px 20px; }
+
+  /* A movie (the design's WebMovie): the cast six across and the collection card in the main
+     column; Details and Friends in the sidebar. */
+  html:not(.is-native) .has-shell .web-detail__main { display: flex; flex-direction: column; gap: 48px; }
+  html:not(.is-native) .has-shell .web-cast-grid .cast-row {
+    grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 24px 20px; overflow: visible; scroll-snap-type: none;
+  }
+  html:not(.is-native) .has-shell .web-cast-grid .tt-section .tt-arrows { display: none; }
+  html:not(.is-native) .has-shell .web-cast-grid .tt-cast { width: auto; }
+  .web-collection__card { flex-direction: row; align-items: center; gap: 20px; padding: 16px; }
+  .web-collection__stack { display: flex; flex-shrink: 0; }
+  .web-collection__stack .tt-poster__art { width: 64px; flex-shrink: 0; position: relative; }
+  .web-collection__stack .tt-poster__art + .tt-poster__art { margin-left: -20px; }
+  .web-collection__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .web-collection__text .web-card__strong { font-size: 15px; }
+  .web-friends-card { gap: 10px; }
+  .web-friends-card:has(> .detail-friends[hidden]) { display: none; }
+  .web-friends-card .detail-friends__summary { padding: 0; background: none; border: 0; }
+  .web-friends-card .detail-friends__summary:hover { background: none; color: var(--accent-text); }
+  .web-friends-card .detail-friends__list { margin-top: 4px; }
 }

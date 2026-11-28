@@ -11,6 +11,38 @@ function showCard(raw, context) {
   return card;
 }
 
+// Laptops (the design's WebShows): Keep watching first, as four wide cards (the show's
+// backdrop, "Next: S2 · E5", "New", progress), with "All your shows" as its link.
+const WEB_KEEP_WATCHING_LIMIT = 4;
+
+async function renderWebKeepWatching(container, inProgress) {
+  const section = container.closest('section');
+  const page = section.parentElement;
+  page.insertBefore(section, page.querySelector('section'));
+  const link = section.querySelector('.tt-link');
+  if (link) link.textContent = 'All your shows';
+  const title = section.querySelector('.tt-section h2');
+  if (title) title.textContent = 'Keep watching';
+  const arrows = section.querySelector('.tt-arrows');
+  if (arrows) arrows.remove();
+  container.className = 'web-land-grid';
+  const shows = inProgress.slice(0, WEB_KEEP_WATCHING_LIMIT);
+  const details = await Promise.all(shows.map(s => fetchJson(`/api/tmdb/tv/${s.tmdbId}`).catch(() => null)));
+  container.innerHTML = '';
+  shows.forEach((show, i) => {
+    const next = show.nextUnwatched;
+    container.appendChild(buildLandscapeCard({
+      href: next ? `${detailUrl(show)}&season=${next.seasonNumber}` : detailUrl(show),
+      title: show.title,
+      meta: next ? `Next: S${next.seasonNumber} · E${next.episodeNumber}` : null,
+      image: details[i] ? backdropUrl(details[i].backdrop_path) : null,
+      badge: show.hasNewEpisodes ? 'New' : null,
+      watched: show.watched,
+      total: show.total,
+    }));
+  });
+}
+
 async function loadKeepWatching(context, trackedShows) {
   const container = document.getElementById('keep-watching');
   container.innerHTML = '';
@@ -24,6 +56,10 @@ async function loadKeepWatching(context, trackedShows) {
     container.innerHTML = '';
     if (inProgress.length === 0) {
       container.appendChild(el('p', 'empty-note', 'No shows in progress. Start watching something!'));
+      return;
+    }
+    if (isLaptopLayout()) {
+      await renderWebKeepWatching(container, inProgress);
       return;
     }
     inProgress.slice(0, KEEP_WATCHING_PREVIEW_LIMIT).forEach(show => {

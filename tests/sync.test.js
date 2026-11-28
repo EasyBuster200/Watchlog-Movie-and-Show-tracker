@@ -259,6 +259,22 @@ test('lists with the same name from two devices are kept apart, the newer one re
   assert.deepEqual(await library(phone), expected);
 });
 
+test('renaming a list reaches the other devices', async () => {
+  const server = createSyncServer();
+  const laptop = device(server);
+  const phone = device(server);
+  const horror = await createList(laptop, 'Horror');
+  await laptop.api('POST', `/api/lists/${horror}/items`, { tmdbId: 1, mediaType: 'movie' });
+  await sync(laptop);
+  await sync(phone);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await laptop.api('PATCH', `/api/lists/${horror}`, { name: 'Scary' })).status, 200);
+  await sync(laptop);
+  await sync(phone);
+  assert.deepEqual((await library(phone)).lists, ['Scary']);
+  assert.deepEqual((await library(phone)).items, ['Scary:movie:1']);
+});
+
 test('Reset all data on an online profile empties the library on every device', async () => {
   const server = createSyncServer();
   const laptop = device(server);

@@ -5,6 +5,8 @@
 
 const CAST_PREVIEW_COUNT = 12;
 const SIMILAR_PREVIEW_COUNT = 12;
+// The laptop page's parts (buildWebDetail), when it's a laptop; null on phones.
+let webDetail = null;
 
 function getParams() {
   const params = new URLSearchParams(window.location.search);
@@ -163,7 +165,8 @@ function renderCast(data) {
       container.appendChild(buildCastCard({ tmdbId: person.id, name: person.name, role: person.character, profilePath: person.profile_path }));
     });
     container.classList.toggle('expanded', all);
-    toggle.textContent = all ? 'Show less' : 'See all';
+    // A movie's cast on laptops is a grid in the main column, "Full cast & crew" opening it all.
+    toggle.textContent = all ? 'Show less' : (webDetail && data.title ? 'Full cast & crew' : 'See all');
   };
 
   let expanded = false;
@@ -189,6 +192,33 @@ async function renderCollection(collectionId, currentTmdbId, context) {
     listEl.appendChild(card);
   });
   document.getElementById('collection-section').hidden = false;
+  if (webDetail) addWebCollectionCard(collection, context);
+}
+
+// Laptops (the design's WebMovie): "Part of the Night Crossings collection" as a card in the
+// main column: its posters overlapping, how many you've watched, and a button to its row.
+function addWebCollectionCard(collection, context) {
+  const parts = (collection.parts || []).slice().sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'));
+  const watched = parts.filter(p => context.watchedMovieIds.has(p.id)).length;
+  const section = el('section', 'stack web-collection');
+  const head = el('div', 'tt-section');
+  const name = collection.name || 'Collection';
+  head.appendChild(el('h2', null, `Part of the ${name.replace(/ collection$/i, '')} collection`));
+  section.appendChild(head);
+  const card = el('div', 'web-card web-collection__card');
+  const stack = el('div', 'web-collection__stack');
+  parts.slice(0, 3).forEach(p => stack.appendChild(buildPosterArt(p.title, thumbUrl(p.poster_path))));
+  card.appendChild(stack);
+  const text = el('div', 'web-collection__text');
+  text.appendChild(el('span', 'web-card__strong', name));
+  text.appendChild(el('span', 'web-card__sub', `${parts.length} movie${parts.length === 1 ? '' : 's'} · you've watched ${watched}`));
+  card.appendChild(text);
+  const view = el('button', 'tt-btn tt-btn--secondary', 'View collection');
+  view.type = 'button';
+  view.addEventListener('click', () => document.getElementById('collection-section').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  card.appendChild(view);
+  section.appendChild(card);
+  webDetail.mainCol.appendChild(section);
 }
 
 function renderSimilar(data, item, context) {
@@ -439,11 +469,11 @@ function fillWebAside(web, data, mediaType) {
     ['Episodes', data.number_of_episodes ? `${data.number_of_episodes}${(data.episode_run_time || [])[0] ? ` · ~${data.episode_run_time[0]}m each` : ''}` : null],
     ['Language', languageName(data.original_language)],
   ] : [
-    ['Directed by', ((data.credits && data.credits.crew) || []).filter(c => c.job === 'Director').map(c => c.name).join(', ')],
-    ['Released', longDate(data.release_date)],
+    ['Director', ((data.credits && data.credits.crew) || []).filter(c => c.job === 'Director').map(c => c.name).join(', ')],
+    ['Release', longDate(data.release_date)],
     ['Runtime', formatRuntime(data.runtime)],
+    ['Language', (data.spoken_languages || []).map(l => l.english_name || l.name).filter(Boolean).slice(0, 2).join(', ') || languageName(data.original_language)],
     ['Status', sentenceCase(data.status)],
-    ['Language', languageName(data.original_language)],
   ];
   const card = el('section', 'web-card');
   card.appendChild(el('h2', 'web-card__title', 'Details'));
@@ -454,8 +484,20 @@ function fillWebAside(web, data, mediaType) {
   });
   card.appendChild(dl);
   web.aside.appendChild(card);
-  // A movie has no episodes column: the details card spans the page instead.
-  if (mediaType === 'movie') web.grid.classList.add('web-detail--single');
+  // A movie has no episodes: its main column holds the cast and the collection, and Friends
+  // gets a card under Details (the design's WebMovie).
+  if (mediaType === 'movie') {
+    const cast = document.getElementById('cast-section');
+    if (!cast.hidden) {
+      cast.classList.add('web-cast-grid');
+      web.mainCol.prepend(cast);
+    }
+    const friends = document.getElementById('detail-friends');
+    const friendsCard = el('section', 'web-card web-friends-card');
+    friendsCard.appendChild(el('span', 'web-eyebrow', 'Friends'));
+    friendsCard.appendChild(friends);
+    web.aside.appendChild(friendsCard);
+  }
 }
 
 // Season tabs over EpisodeRows. Marking an episode watched offers to catch up on every earlier
@@ -601,6 +643,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const web = isLaptopLayout() ? buildWebDetail() : null;
+  webDetail = web;
 
   // Highlight Movies or Shows in the bottom nav, depending on what this is.
   const nav = document.getElementById('bottom-nav');
