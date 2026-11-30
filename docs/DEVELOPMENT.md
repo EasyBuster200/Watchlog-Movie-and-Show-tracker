@@ -281,27 +281,42 @@ before the backup.
 Roadmap Phase 7, step 1 (`server/src/routes/friends.js`, migration `0007_friends.sql`). Its route
 list is at the top of that file.
 
-- **Friend codes:** `XXXX-XXXX` (8 Crockford characters, `accounts.friend_code`, unique), made the
-  first time `GET /v1/friends` is asked; **New code** replaces it. People find each other only
-  this way (decided with the user): no search, no usernames.
+- **Part 3: usernames, search, public/private, switches** (migration `0011_usernames_privacy.sql`,
+  decided with the user). Friend codes are gone (`friend_code` emptied). Each account picks an
+  `@username` (`accounts.username`, 3-20 of a-z 0-9 _ ., lower case, unique, a few reserved;
+  `PUT /v1/friends/username`, 10 changes a day). `GET /v1/friends/search?q=` finds **every**
+  active account (public or private) by username prefix or display name anywhere, 20 at most,
+  exact username first, never yourself or blocked accounts either way, 60 searches a minute; each
+  result carries `relation` (none / requested / incoming / friends). The **share link** is
+  `/u/<username>`: `index.js` redirects it to `/friends?add=<username>`, and the page asks
+  `GET /v1/friends/people/:username`. `accounts.profile_public` (0 = private, the default): a
+  request to a **public** profile makes you friends at once (they get a push); a private one
+  waits for an answer; going public accepts everyone waiting. What friends see is one switch
+  each (`share_watched`, `share_watchlist`, `share_lists`, `share_favorites`,
+  `share_activity` = shows up in friends' feed, `share_titles` = shows up on title pages),
+  set with `PUT /v1/friends/settings { profilePublic?, share? }`; `share_level` was carried
+  over into them and is no longer read.
 - **Requests** (`friend_requests`): sending to someone who already asked you makes you friends
   at once. Accept, decline, cancel. Up to 30 requests a day per account and 200 friends.
   **Friendships** are one row with the smaller account id first (`friendships`).
 - **Blocking** (`blocks`) ends the friendship and any requests; the blocked account is told
-  "Nobody has that friend code" either way.
-- **What friends see** (`accounts.share_level`, decided with the user: `everything` by
-  default; `lists` = lists and favourites; `nothing`). `GET /v1/friends/:id/library` checks the
-  friendship and the level on every request, reads `sync_records` with `json_extract` so D1
+  the account doesn't exist, either way, and blocked accounts don't find each other in search.
+- **What friends see** (the switches above). `GET /v1/friends/:id/library` checks the
+  friendship and the switches on every request (its reply's `shares` says which), reads `sync_records` with `json_extract` so D1
   does the work (watched episodes come back as one row per show with a count), and never
   includes preferences.
 - **Hearing about requests:** sync replies carry `friends: { incoming }` (banner on every device,
   `sync.js`'s `noteFriendRequests`), and the recipient's devices get a push of kind `friends`
   (`push_subscriptions.notify_friends`, Settings → Notifications → Friend requests, web only).
-- **App:** `friends.html` (requests, friends, your code with Copy/Share/New code, Add a friend,
-  What your friends see, Blocked) and `friend.html?id=` (numbers, then poster rows: watched
-  shows, watched movies, favourites, Watchlist, lists; cards have the usual buttons; Remove
-  friend and Block). Reached from Profile's Friends row and Settings → Online account →
-  Friends. Offline profiles are offered "Make this an online account".
+- **App:** `friends.html` (a share link's person, requests, choose a username, Find people
+  (search as you type), Share your profile (a QR code of the link, drawn with the vendored
+  `qrcode-generator` 1.4.4, the link, Copy, Share), friends, Blocked, a link to
+  Settings → Privacy; on laptops it's the TopNav's **Friends** tab: the activity feed in the main
+  column and all of that in a 380px side column) and `friend.html?id=` (numbers, then poster
+  rows: watched shows, watched movies, favourites, Watchlist, lists, as shared; Remove friend
+  and Block). **Settings → Privacy** (online accounts): Friends, Username, Private profile, and
+  the six switches (`serverApi.js`'s `SHARE_SWITCHES`). Offline profiles are offered "Make this
+  an online account".
 - **Step 2** (no new setting: it all follows the share level, decided with the user;
   `everything` shares watching, favourites, the Watchlist and lists, `lists` only favourites and
   list additions):

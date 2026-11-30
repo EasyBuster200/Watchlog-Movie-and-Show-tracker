@@ -93,6 +93,7 @@ const PRECACHE = [
   'scripts/vendor/capacitor-filesystem.js',
   'scripts/vendor/capacitor-local-notifications.js',
   'scripts/vendor/capacitor-share.js',
+  'scripts/vendor/qrcode-generator.js',
   'images/tmdb-logo.svg',
   'images/icon.svg',
   'images/icon-192.png',

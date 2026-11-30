@@ -200,29 +200,29 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
 
 ### Friends (online accounts)
 
-- Open **Profile → Friends**. Your **friend code** (like `XP0H-1WGK`) is there: send it to a
-  friend (**Copy** or **Share**). Nobody can find you any other way.
-- To add someone, type their code under **Add a friend** and tap **Send request**. They accept
-  it on their Friends page (a "friend request" banner tells them, and a notification if they
-  switched on **Settings → Notifications → Friend requests** in the web app).
+- Open **Profile → Friends** (on a laptop, the **Friends** tab at the top). First **choose a
+  username**, like `@duarte.c`: it's how people find you.
+- To add someone, search for their username or name under **Find people** and tap **Send
+  request** (or **Add friend** if their profile is public). Or send them your link from **Share
+  your profile** (`watchlogtracker.com/u/<your username>`, or its QR code for a friend's phone
+  camera): opening it shows you with one button.
+- **Private profiles** (the default) choose who to accept: requests wait on the Friends page (a
+  banner tells you, and a notification if you switched on **Settings → Notifications → Friend
+  requests** in the web app). **Public profiles** are added straight away.
 - Tap a friend to see their library: what they've watched, their favourites, Watchlist and
-  lists. Tap a title to open it, or save it to your own Watchlist from its card.
-- **What your friends see** (on the Friends page): **Everything** (the default), **Lists and
-  favourites**, or **Nothing**.
-- **Remove friend** or **Block** is on a friend's page. **New code** stops anyone else using your
-  old code.
-- **Home → Friends** shows what your friends watched, favourited and saved lately (**See all**
-  for the last 30 days). A movie or show's page says which friends watched it ("Ana is on
-  S3 · E4"); tap it to see each of them.
+  lists, as much as they share. **Remove friend** or **Block** is on their page.
+- **Settings → Privacy** has your username, **Private profile**, and a switch for each thing
+  friends can see: what you watch, your Watchlist, your lists, your favourites, whether you show up
+  in their activity feed, and on show and movie pages ("2 friends watched this").
+- **Home → Friends** (and the laptop's Friends tab) shows what your friends watched, favourited
+  and saved lately. A movie or show's page says which friends watched it ("Ana is on S3 · E4").
 - A friend's page shows your **taste match**: how much of what you've watched they've watched
   too, and the titles you've both seen.
-- All of this follows **What your friends see**: friends who chose **Lists and favourites** only
-  show up for their favourites and lists, and **Nothing** keeps them out of it entirely.
 
 ## How to use it
 
 The bar at the bottom of the screen has six tabs: **Home**, **Watchlist**, **Lists**,
-**Movies**, **Shows** and **Profile**. On a laptop, in the browser, Watchlog looks like a normal
+**Movies**, **Shows** and **Friends**. Your **Profile** is the round picture at the top right of each tab, next to the search bar. On a laptop, in the browser, Watchlog looks like a normal
 website instead: the sections are links across the top, next to a search box (press **/** to jump
 to it) and your profile picture; links back up the page ("Home / Shows / …") replace the back
 button; rows show seven posters at a time with arrows to page through them; and the footer has
@@ -300,7 +300,7 @@ filters at the top.
 
 ### Your profile and stats
 
-The **Profile** tab shows your stats and previews of your watched and favourite movies and shows
+The **Profile** page shows your stats and previews of your watched and favourite movies and shows
 (tap **See all** on any of them for the full list; its sort button orders it by when you added
 it, A–Z or rating). Your watched shows' full list shows how far along you are in each one, with
 its status (Watching, Caught up, Completed, Dropped), and can be filtered by status. Tap **See
@@ -313,7 +313,7 @@ The **⋯** button on your profile opens [Settings](#settings).
 
 ## Settings
 
-Open **Settings** from the **⋯** button on the **Profile** tab. Everything here is saved for
+Open **Settings** from the **⋯** button on the **Profile** page (tap your picture at the top right). Everything here is saved for
 your profile only, so each person on the phone can set it up their own way.
 
 - **Your name and TMDB token:** tap the card at the top to change them.
@@ -365,7 +365,7 @@ or lose your phone without a backup, it's gone, so it's worth knowing how backup
   email, another phone, and so on. It's a good idea to keep a copy somewhere other than your
   phone.
 - **On iPhone** there's no automatic backup, so export one regularly: **Settings → Export data**,
-  then **Save to Files** (choose **iCloud Drive** to keep it off the phone). The **Profile** tab
+  then **Save to Files** (choose **iCloud Drive** to keep it off the phone). The **Profile** page
   reminds you when your last backup is more than a week old.
 - **Backups never contain your TMDB token,** so they're safe to keep in the cloud. When you
   restore one, you'll be asked for your token again.

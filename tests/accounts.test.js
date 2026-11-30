@@ -337,22 +337,29 @@ test('a signed-in device learns about a recovery from sync, and can cancel it', 
 test('friends: the app calls the right routes, and keeps the request count from sync', async () => {
   const app = createApp({
     server: fakeServer({
-      'GET /v1/friends': { body: { code: 'ABCD-1234', shareLevel: 'everything', friends: [], incoming: [], outgoing: [], blocked: [] } },
-      'POST /v1/friends/requests': req => ({ status: 201, body: { status: 'sent', friend: { id: 'acc-2', displayName: 'Rui' }, code: req.body.code } }),
+      'GET /v1/friends': { body: { username: 'ana', profilePublic: false, share: {}, friends: [], incoming: [], outgoing: [], blocked: [] } },
+      'POST /v1/friends/requests': { status: 201, body: { status: 'sent', friend: { id: 'acc-2', displayName: 'Rui' } } },
+      'PUT /v1/friends/username': req => ({ body: { username: req.body.username } }),
+      'GET /v1/friends/search': { body: { people: [] } },
       'POST /v1/friends/requests/acc-2/accept': { status: 204 },
       'DELETE /v1/friends/requests/acc-2': { status: 204 },
       'DELETE /v1/friends/acc-2': { status: 204 },
       'POST /v1/friends/acc-2/block': { status: 204 },
       'DELETE /v1/friends/blocks/acc-2': { status: 204 },
-      'PUT /v1/friends/settings': req => ({ body: { shareLevel: req.body.shareLevel } }),
-      'GET /v1/friends/acc-2/library': { body: { friend: { id: 'acc-2', displayName: 'Rui' }, shareLevel: 'nothing' } },
+      'PUT /v1/friends/settings': req => ({ body: { profilePublic: Boolean(req.body.profilePublic), share: req.body.share || {} } }),
+      'GET /v1/friends/acc-2/library': { body: { friend: { id: 'acc-2', displayName: 'Rui' }, shares: { watched: false } } },
     }),
   });
   const id = app.run('getActiveProfileId()');
   app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
-  assert.equal((await app.run('getFriends(getActiveProfile())')).code, 'ABCD-1234');
-  await app.run("sendFriendRequest(getActiveProfile(), 'abcd-1234')");
-  assert.deepEqual(app.serverRequests.at(-1).body, { code: 'abcd-1234' });
+  assert.equal((await app.run('getFriends(getActiveProfile())')).username, 'ana');
+  await app.run("sendFriendRequest(getActiveProfile(), { username: 'rui' })");
+  assert.deepEqual(app.serverRequests.at(-1).body, { username: 'rui' });
+  await app.run("sendFriendRequest(getActiveProfile(), { accountId: 'acc-2' })");
+  assert.deepEqual(app.serverRequests.at(-1).body, { accountId: 'acc-2' });
+  assert.equal((await app.run("setUsername(getActiveProfile(), 'ana.s')")).username, 'ana.s');
+  await app.run("searchPeople(getActiveProfile(), 'ru i')");
+  assert.ok(app.serverRequests.at(-1).url.endsWith('/v1/friends/search?q=ru%20i'));
   for (const call of ['acceptFriendRequest', 'dropFriendRequest', 'removeFriend', 'blockAccount', 'unblockAccount']) {
     await app.run(`${call}(getActiveProfile(), 'acc-2')`);
   }
@@ -363,8 +370,9 @@ test('friends: the app calls the right routes, and keeps the request count from 
     'POST /v1/friends/acc-2/block',
     'DELETE /v1/friends/blocks/acc-2',
   ]);
-  assert.equal((await app.run("setShareLevel(getActiveProfile(), 'lists')")).shareLevel, 'lists');
-  assert.equal((await app.run("getFriendLibrary(getActiveProfile(), 'acc-2')")).shareLevel, 'nothing');
+  assert.equal((await app.run('setPrivacy(getActiveProfile(), { profilePublic: true })')).profilePublic, true);
+  assert.deepEqual(app.serverRequests.at(-1).body, { profilePublic: true });
+  assert.equal((await app.run("getFriendLibrary(getActiveProfile(), 'acc-2')")).shares.watched, false);
 
   assert.equal(app.run('canAskAboutFriends(getActiveProfile())'), true, 'friend count not known yet: ask');
   app.run('noteFriendRequests(getActiveProfile(), { incoming: 2, count: 3 })');

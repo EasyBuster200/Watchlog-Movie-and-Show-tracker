@@ -9,7 +9,7 @@ function renderFriendsLink(user) {
   const account = user.account;
   if (!account) sub.textContent = 'Needs an online account';
   else if (account.friendRequests) sub.textContent = account.friendRequests === 1 ? '1 friend request' : `${account.friendRequests} friend requests`;
-  else sub.textContent = 'Your friends, and adding new ones with a friend code';
+  else sub.textContent = 'Find people, answer requests, see your friends';
 }
 
 function renderHeader(user) {

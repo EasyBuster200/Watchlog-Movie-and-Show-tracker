@@ -84,6 +84,8 @@ const TT_ICON_PATHS = {
   film: ['M4.5 3.5h15v17h-15z', 'M8.5 3.5v17', 'M15.5 3.5v17', 'M4.5 8h4', 'M4.5 16h4', 'M15.5 8h4', 'M15.5 16h4'],
   tv: ['M3 7.5h18v12H3z', 'M8 3l4 4.5L16 3'],
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20.5a7.5 7.5 0 0 1 15 0'],
+  // Not in the design system's set: two people, drawn the same way, for the Friends tab.
+  users: ['M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M2.5 20.5a6.5 6.5 0 0 1 13 0', 'M15.5 4.6a3.5 3.5 0 0 1 0 6.8', 'M17.5 14.3a6.5 6.5 0 0 1 4 6.2'],
   eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
   heart: ['M12 20s-7.5-4.6-9.2-9.4A4.6 4.6 0 0 1 12 7.2a4.6 4.6 0 0 1 9.2 3.4C19.5 15.4 12 20 12 20z'],
   search: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20.5 20.5l-4.5-4.5'],
@@ -140,7 +142,9 @@ const NAV_ITEMS = [
   { id: 'lists', icon: 'folder', label: 'Lists', href: 'lists.html' },
   { id: 'movies', icon: 'film', label: 'Movies', href: 'movies.html' },
   { id: 'shows', icon: 'tv', label: 'Shows', href: 'shows.html' },
-  { id: 'profile', icon: 'user', label: 'Profile', href: 'profile.html' },
+  // Friends took Profile's place (decided with the user); Profile is the avatar at the top right
+  // of each tab's page (addPhoneProfileButton), as in the laptop TopNav.
+  { id: 'friends', icon: 'users', label: 'Friends', href: 'friends.html' },
 ];
 
 // The Android app always keeps the phone layout, even on a large tablet: style.css's laptop
@@ -327,6 +331,7 @@ const BROWSER_SECTIONS = {
   lists: { label: 'Lists', href: 'lists.html' },
   movies: { label: 'Movies', href: 'movies.html' },
   shows: { label: 'Shows', href: 'shows.html' },
+  friends: { label: 'Friends', href: 'friends.html' },
   profile: { label: 'Profile', href: 'profile.html' },
 };
 
@@ -351,7 +356,7 @@ function buildTopNav(active) {
 
   const links = el('nav', 'tt-topnav__links');
   links.setAttribute('aria-label', 'Main');
-  NAV_ITEMS.filter(item => item.id !== 'profile').forEach(item => {
+  NAV_ITEMS.forEach(item => {
     const on = item.id === active;
     const link = el('a', `tt-topnav__link${on ? ' tt-topnav__link--on' : ''}`, item.label);
     link.href = item.href;
@@ -485,6 +490,8 @@ function renderBreadcrumbs(active) {
   if (old) old.remove();
   const trail = [];
   const section = BROWSER_SECTIONS[active];
+  // A tab's own page (Friends, reached by a back button on phones) needs no trail to itself.
+  if (section && !back.dataset.crumb && pageTitleForCrumbs() === section.label) return;
   if (!section || active === 'movies' || active === 'shows') trail.push(BROWSER_SECTIONS.home);
   if (section && active !== 'home') trail.push(section);
   // A page under another page (Admin, under Settings) names its parent on the back button.
@@ -579,11 +586,40 @@ function renderBrowserShell(active) {
   document.querySelectorAll('.poster-row, .cast-row').forEach(addPosterRowArrows);
 }
 
+// Phones (and the Android app): the profile avatar at the top right of each tab's own page,
+// to the right of its search bar (Home, Watchlist, Movies, Shows) or its title (Lists,
+// Friends). Laptops have the TopNav's avatar instead, so it's .phone-only.
+function addPhoneProfileButton(active) {
+  if (document.querySelector('.phone-me')) return;
+  const item = NAV_ITEMS.find(i => i.id === active);
+  const page = window.location.pathname.split('/').pop().replace(/\.html$/, '') || 'index';
+  if (!item || item.href.replace(/\.html$/, '') !== page) return;
+  const main = document.querySelector('main');
+  if (!main) return;
+  const profile = typeof getActiveProfile === 'function' ? getActiveProfile() : null;
+  const name = profile && profile.displayName ? profile.displayName.trim() : '';
+  const me = el('a', 'phone-me phone-only');
+  me.href = 'profile.html';
+  me.setAttribute('aria-label', name ? `${name}, profile` : 'Profile');
+  if (name) me.textContent = name.charAt(0).toUpperCase();
+  else me.innerHTML = ttIcon('user', { size: 20 });
+  const search = main.querySelector('.search-bar') || main.querySelector('.page-head > .tt-search');
+  if (search) {
+    const bar = el('div', 'phone-topbar');
+    search.parentNode.insertBefore(bar, search);
+    bar.append(search, me);
+    return;
+  }
+  const titleRow = main.querySelector('.title-row');
+  if (titleRow) titleRow.appendChild(me);
+}
+
 // Every page has an empty <nav class="tt-nav" data-active="..."> - filled in here so the six
 // icons are defined once. It also builds the laptop shell (top bar, footer, breadcrumbs) to match.
 function renderBottomNav(nav) {
   const active = nav.dataset.active;
   renderBrowserShell(active);
+  addPhoneProfileButton(active);
   nav.setAttribute('aria-label', 'Main');
   nav.innerHTML = '';
   NAV_ITEMS.forEach(item => {

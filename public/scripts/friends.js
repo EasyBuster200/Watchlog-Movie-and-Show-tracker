@@ -1,20 +1,30 @@
-// Friends (roadmap Phase 7, first step; opened from Profile and Settings): your friend code,
-// adding a friend by their code, requests both ways, your friends (each opens friend.html),
-// what friends can see of your library, and the accounts you blocked. Everything goes through
-// serverApi.js to /v1/friends (server/src/routes/friends.js), which enforces every rule.
-// Friends need an online account: an offline profile is offered "Make this an online account".
+// Friends (roadmap Phase 7; the laptop TopNav's Friends tab, and Profile's Friends row on
+// phones). Decided with the user (part 3): no friend codes. You pick an @username, find people by
+// username or name, share your link (/u/<username>, which opens this page as ?add=<username>),
+// answer requests (only private profiles get them: a public one is added at once), and see your
+// friends and the accounts you blocked. What friends see is in Settings > Privacy.
+// On laptops the page leads with the activity feed (friendActivity.js) and puts all of that in a
+// side column. Everything goes through serverApi.js to /v1/friends, which enforces every rule.
 
 let me = null;
+let addUsername = null;
 
-function section(title, { aside = null } = {}) {
+const RELATION_TEXT = { requested: 'Request sent', incoming: 'Wants to be your friend', friends: 'Friends', self: "That's you" };
+
+function rootEl() {
+  return document.getElementById('friends-side') || document.getElementById('friends');
+}
+
+function section(title, { aside = null, into = rootEl(), id = null } = {}) {
   const wrap = el('section', 'stack');
+  if (id) wrap.id = id;
   const head = el('div', 'tt-section');
   head.appendChild(el('h2', null, title));
   if (aside) head.appendChild(aside);
   wrap.appendChild(head);
   const card = el('div', 'settings-card');
   wrap.appendChild(card);
-  document.getElementById('friends').appendChild(wrap);
+  into.appendChild(wrap);
   return card;
 }
 
@@ -34,13 +44,18 @@ function initialsOf(name) {
   return String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 }
 
+function handleOf(person) {
+  return person.username ? `@${person.username}` : null;
+}
+
 function personRow(person, sub, actions = [], { href = null } = {}) {
   const row = el(href ? 'a' : 'div', 'settings-row friend-row');
   if (href) row.href = href;
   row.appendChild(el('span', 'friend-row__avatar', initialsOf(person.displayName)));
   const text = el('span', 'settings-row__text');
   text.appendChild(el('span', 'settings-row__label', person.displayName));
-  if (sub) text.appendChild(el('span', 'settings-row__sub', sub));
+  const subText = [handleOf(person), sub].filter(Boolean).join(' · ');
+  if (subText) text.appendChild(el('span', 'settings-row__sub', subText));
   row.appendChild(text);
   if (actions.length) {
     const box = el('span', 'friend-row__actions');
@@ -61,11 +76,10 @@ function shortDate(iso) {
 async function act(action, title) {
   try {
     await action();
-    await render();
   } catch (err) {
     await confirmDialog({ title, message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
-    await render();
   }
+  await render();
 }
 
 function renderMessage(title, text, button) {
@@ -76,76 +90,178 @@ function renderMessage(title, text, button) {
   document.getElementById('friends').appendChild(box);
 }
 
-function renderCode(data) {
-  const card = section('Your friend code');
+async function addFriend(person) {
+  const result = await sendFriendRequest(me, person.username ? { username: person.username } : { accountId: person.id });
+  if (result.status === 'friends') {
+    await confirmDialog({
+      title: `You and ${result.friend.displayName} are friends`,
+      message: person.relation === 'incoming' ? 'They had already asked you.' : 'Their profile is public, so you were added straight away.',
+      confirmLabel: 'OK',
+      cancelLabel: 'Close',
+    });
+  }
+}
+
+// The button for someone in search results or behind a share link, by how you stand with them.
+function relationActions(person) {
+  switch (person.relation) {
+    case 'friends': {
+      const open = el('a', 'tt-btn tt-btn--secondary friend-btn', 'View');
+      open.href = `friend.html?id=${encodeURIComponent(person.id)}`;
+      return [open];
+    }
+    case 'requested':
+      return [smallButton('Cancel request', 'secondary', () => act(() => dropFriendRequest(me, person.id), "Couldn't cancel"))];
+    case 'incoming':
+      return [smallButton('Accept', 'primary', () => act(() => acceptFriendRequest(me, person.id), "Couldn't accept"))];
+    case 'self':
+      return [];
+    default:
+      return [smallButton(person.profilePublic ? 'Add friend' : 'Send request', 'primary', () => act(() => addFriend(person), "Couldn't add them"))];
+  }
+}
+
+function personSub(person) {
+  return RELATION_TEXT[person.relation] || (person.profilePublic ? 'Public profile' : 'Private profile');
+}
+
+// ?add=<username> (a share link): who it is, with one button.
+async function renderAddFromLink() {
+  if (!addUsername) return;
+  const card = section('Add a friend', { id: 'friend-link' });
+  try {
+    const { person } = await getPersonByUsername(me, addUsername);
+    card.appendChild(personRow(person, personSub(person), relationActions(person)));
+  } catch (err) {
+    const block = el('div', 'settings-block');
+    block.appendChild(el('p', 'settings-row__sub', err.code === 'no_such_user' ? `Nobody is called @${addUsername}. Check the link with your friend.` : (err.message || "Couldn't load it.")));
+    card.appendChild(block);
+  }
+}
+
+function renderUsernameSetup(data) {
+  const card = section(data.username ? 'Your username' : 'Choose a username');
+  const form = el('form', 'settings-block');
+  form.noValidate = true;
+  if (!data.username) form.appendChild(el('p', 'settings-row__sub', 'People find you by it, and your share link uses it. You can change it later.'));
+  const field = buildTextField({ label: 'Username', icon: 'user', placeholder: 'e.g. duarte.c', value: data.username || '', autocomplete: 'username', maxLength: 21, helper: '3 to 20 letters, numbers, dots or underscores.' });
+  field.input.spellcheck = false;
+  field.input.autocapitalize = 'none';
+  form.appendChild(field);
+  const submit = el('button', 'tt-btn tt-btn--primary', data.username ? 'Change username' : 'Save username');
+  submit.type = 'submit';
+  form.appendChild(submit);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const value = field.input.value.trim().replace(/^@/, '');
+    if (!value) { field.setError('Choose a username.'); return; }
+    field.setError(null);
+    submit.disabled = true;
+    try {
+      await setUsername(me, value);
+      await render();
+    } catch (err) {
+      field.setError(err.message || 'Something went wrong. Try again.');
+      submit.disabled = false;
+    }
+  });
+  card.appendChild(form);
+}
+
+// The share link as a QR code (vendor/qrcode-generator.js), dark squares on white whatever the
+// theme so any phone camera reads it. Null when the library didn't load.
+function buildShareQr(link, username) {
+  if (typeof qrcode !== 'function') return null;
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  const n = qr.getModuleCount();
+  const quiet = 4;
+  let path = '';
+  for (let r = 0; r < n; r += 1) {
+    for (let c = 0; c < n; c += 1) {
+      if (qr.isDark(r, c)) path += `M${c + quiet} ${r + quiet}h1v1h-1z`;
+    }
+  }
+  const size = n + quiet * 2;
+  const box = el('div', 'friend-qr');
+  box.innerHTML = `<svg viewBox="0 0 ${size} ${size}" width="168" height="168" role="img" aria-label="QR code for @${username}'s Watchlog link" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#ffffff"/><path d="${path}" fill="#000000"/></svg>`;
+  box.appendChild(el('span', 'settings-row__sub', 'Show this to a friend: their phone camera opens your link.'));
+  return box;
+}
+
+function renderShare(data) {
+  const card = section('Share your profile');
   const block = el('div', 'settings-block');
-  block.appendChild(el('p', 'friend-code', data.code));
-  block.appendChild(el('p', 'settings-row__sub', 'Send it to someone you know so they can add you. Nobody can find you any other way.'));
+  const link = friendShareLink(data.username);
+  const qr = buildShareQr(link, data.username);
+  if (qr) block.appendChild(qr);
+  block.appendChild(el('p', 'friend-link__handle', `@${data.username}`));
+  block.appendChild(el('p', 'settings-row__sub friend-link__url', link));
+  block.appendChild(el('p', 'settings-row__sub', data.profilePublic
+    ? 'Your profile is public: anyone with the link can add you straight away.'
+    : 'Your profile is private: people with the link send you a request.'));
   const actions = el('div', 'friend-code__actions');
   const status = el('span', 'settings-row__sub');
-  actions.appendChild(smallButton('Copy', 'secondary', async () => {
+  actions.appendChild(smallButton('Copy link', 'secondary', async () => {
     try {
-      await navigator.clipboard.writeText(data.code);
+      await navigator.clipboard.writeText(link);
       status.textContent = 'Copied.';
     } catch (err) {
-      status.textContent = "Couldn't copy. Select the code instead.";
+      status.textContent = "Couldn't copy. Select the link instead.";
     }
   }));
   if (navigator.share) {
     actions.appendChild(smallButton('Share', 'secondary', async () => {
       try {
-        await navigator.share({ text: `Add me on Watchlog: my friend code is ${data.code}. https://watchlogtracker.com` });
+        await navigator.share({ title: 'Add me on Watchlog', text: `Add me on Watchlog: @${data.username}`, url: link });
       } catch (err) { /* cancelled */ }
     }));
   }
-  actions.appendChild(smallButton('New code', 'ghost', async () => {
-    const ok = await confirmDialog({
-      title: 'Make a new friend code?',
-      message: 'Your current code stops working, so nobody can send you a request with it. Your friends stay your friends.',
-      confirmLabel: 'Make a new code',
-    });
-    if (ok) await act(() => makeNewFriendCode(me), "Couldn't make a new code");
-  }));
   actions.appendChild(status);
   block.appendChild(actions);
   card.appendChild(block);
 }
 
-function renderAdd() {
-  const card = section('Add a friend');
-  const form = el('form', 'settings-block');
-  form.noValidate = true;
-  const field = buildTextField({ label: 'Their friend code', icon: 'user', placeholder: 'XXXX-XXXX', autocomplete: 'off', maxLength: 12 });
+function renderSearch() {
+  const card = section('Find people');
+  const block = el('div', 'settings-block');
+  const field = buildTextField({ label: 'Username or name', icon: 'search', placeholder: 'Search people', autocomplete: 'off', maxLength: 40 });
+  field.input.type = 'search';
   field.input.spellcheck = false;
-  field.input.autocapitalize = 'characters';
-  form.appendChild(field);
-  const submit = el('button', 'tt-btn tt-btn--primary', 'Send request');
-  submit.type = 'submit';
-  form.appendChild(submit);
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const code = field.input.value.trim();
-    if (!code) { field.setError('Enter their friend code.'); return; }
-    field.setError(null);
-    submit.disabled = true;
-    try {
-      const result = await sendFriendRequest(me, code);
-      await confirmDialog({
-        title: result.status === 'friends' ? `You and ${result.friend.displayName} are friends` : 'Request sent',
-        message: result.status === 'friends'
-          ? 'They had already asked you, so you are friends now.'
-          : `${result.friend.displayName} will see your request next time they open Watchlog.`,
-        confirmLabel: 'OK',
-        cancelLabel: 'Close',
-      });
-      await render();
-    } catch (err) {
-      field.setError(err.message || 'Something went wrong. Try again.');
-    } finally {
-      submit.disabled = false;
+  block.appendChild(field);
+  card.appendChild(block);
+  const results = el('div', 'friend-results');
+  results.setAttribute('aria-live', 'polite');
+  card.appendChild(results);
+  let timer = null;
+  let asked = 0;
+  const run = async () => {
+    const q = field.input.value.trim();
+    const mine = ++asked;
+    if (q.replace(/^@/, '').length < 2) {
+      results.replaceChildren();
+      return;
     }
+    try {
+      const { people } = await searchPeople(me, q);
+      if (mine !== asked) return;
+      results.replaceChildren();
+      if (!people.length) {
+        const none = el('div', 'settings-block');
+        none.appendChild(el('p', 'settings-row__sub', `Nobody matches "${q}".`));
+        results.appendChild(none);
+      }
+      people.forEach(person => results.appendChild(personRow(person, personSub(person), relationActions(person))));
+    } catch (err) {
+      if (mine !== asked) return;
+      results.replaceChildren(el('div', 'settings-block', err.message || "Couldn't search. Try again."));
+    }
+  };
+  field.input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 300);
   });
-  card.appendChild(form);
 }
 
 function renderRequests(data) {
@@ -168,39 +284,41 @@ function renderFriendList(data) {
   const card = section(data.friends.length ? `Friends (${data.friends.length})` : 'Friends');
   if (!data.friends.length) {
     const empty = el('div', 'settings-block');
-    empty.appendChild(el('p', 'settings-row__sub', 'No friends yet. Share your code, or add a friend with theirs.'));
+    empty.appendChild(el('p', 'settings-row__sub', 'No friends yet. Search for people you know, or send them your link.'));
     card.appendChild(empty);
     return;
   }
   data.friends.forEach(friend => card.appendChild(personRow(friend, `Friends since ${shortDate(friend.since)}`, [], { href: `friend.html?id=${encodeURIComponent(friend.id)}` })));
 }
 
-function renderSharing(data) {
-  const card = section('What your friends see');
-  SHARE_LEVELS.forEach(level => {
-    const row = el('button', 'settings-row share-option');
-    row.type = 'button';
-    row.setAttribute('aria-pressed', String(level.value === data.shareLevel));
-    const text = el('span', 'settings-row__text');
-    text.appendChild(el('span', 'settings-row__label', level.label));
-    text.appendChild(el('span', 'settings-row__sub', level.sub));
-    row.appendChild(text);
-    const mark = el('span', 'share-option__mark');
-    if (level.value === data.shareLevel) mark.innerHTML = ttIcon('check', { size: 18 });
-    row.appendChild(mark);
-    row.addEventListener('click', () => {
-      if (level.value !== data.shareLevel) act(() => setShareLevel(me, level.value), "Couldn't change it");
-    });
-    card.appendChild(row);
-  });
-}
-
 function renderBlocked(data) {
   if (!data.blocked.length) return;
   const card = section('Blocked');
-  data.blocked.forEach(person => card.appendChild(personRow(person, "Can't send you requests", [
+  data.blocked.forEach(person => card.appendChild(personRow(person, "Can't find you or send you requests", [
     smallButton('Unblock', 'secondary', () => act(() => unblockAccount(me, person.id), "Couldn't unblock")),
   ])));
+}
+
+function renderPrivacyLink() {
+  const link = el('a', 'friend-privacy-link', 'Privacy: who can add you and what friends see');
+  link.href = 'settings.html#privacy';
+  rootEl().appendChild(link);
+}
+
+// Laptops: the feed in the main column, everything else beside it.
+function buildLaptopColumns(root) {
+  const grid = el('div', 'friends-grid web-only');
+  const main = el('section', 'friends-feed');
+  const head = el('div', 'tt-section');
+  head.appendChild(el('h2', null, "What your friends are up to"));
+  main.appendChild(head);
+  const feed = el('div', 'media-rows');
+  main.appendChild(feed);
+  const side = el('aside', 'friends-side');
+  side.id = 'friends-side';
+  grid.append(main, side);
+  root.appendChild(grid);
+  return feed;
 }
 
 async function render() {
@@ -210,7 +328,7 @@ async function render() {
     root.innerHTML = '';
     const button = el('a', 'tt-btn tt-btn--primary', 'Make this an online account');
     button.href = `profile-picker.html?screen=create&upgrade=${encodeURIComponent(me.id)}`;
-    renderMessage('Friends need an online account', 'Friends find each other with a friend code, and see each other\'s libraries through the account. Your offline profile stays on this device.', button);
+    renderMessage('Friends need an online account', "Friends find each other through their accounts, and see each other's libraries there. Your offline profile stays on this device.", button);
     return;
   }
   if (!isSignedIn(me)) {
@@ -229,17 +347,28 @@ async function render() {
     return;
   }
   updateAccountFields(me.id, { friendRequests: data.incoming.length, friendCount: data.friends.length });
+  const scroll = window.scrollY;
   root.innerHTML = '';
+  let feed = null;
+  if (isLaptopLayout()) feed = buildLaptopColumns(root);
+  await renderAddFromLink();
   renderRequests(data);
+  if (!data.username) renderUsernameSetup(data);
+  renderSearch();
+  if (data.username) renderShare(data);
   renderFriendList(data);
-  renderCode(data);
-  renderAdd();
-  renderSharing(data);
   renderBlocked(data);
+  renderPrivacyLink();
+  window.scrollTo(0, scroll);
+  if (feed) {
+    const shown = await renderFriendActivity(feed, { emptyText: 'Nothing from your friends in the last 30 days.' });
+    if (shown === null) feed.replaceChildren(el('p', 'empty-note', 'Add friends to see what they watch, favourite and save.'));
+  }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
   await requireLogin();
+  addUsername = new URLSearchParams(window.location.search).get('add');
   try { sessionStorage.setItem('watchlog_friend_banner_seen', String((getActiveProfile().account || {}).friendRequests || 0)); } catch (error) { /* fine */ }
   render();
 });

@@ -289,6 +289,15 @@ img { display: block; }
   color: var(--text-muted); cursor: pointer; transition: color 150ms ease-out;
 }
 .tt-nav__item:hover { color: var(--text-primary); }
+/* The profile avatar beside a tab page's search bar or title (media.js's addPhoneProfileButton). */
+.phone-topbar { display: flex; align-items: center; gap: var(--space-3); }
+.phone-topbar > .search-bar, .phone-topbar > .tt-search { flex: 1; min-width: 0; }
+.phone-me {
+  flex-shrink: 0; width: 40px; height: 40px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent);
+  display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; text-decoration: none;
+}
+.phone-me:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.title-row > .phone-me { margin-left: var(--space-2); }
 .tt-nav__item--on { color: var(--accent-mark); }
 
 /* ---------- Back button ---------- */
@@ -746,8 +755,15 @@ a.friend-row:hover { background: var(--bg-raised); }
 }
 .friend-row__actions { display: flex; flex-shrink: 0; gap: var(--space-2); }
 .friend-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; }
-.friend-code { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 26px; letter-spacing: 0.08em; font-weight: 600; }
+.friend-link__handle { margin: 0; font-size: 22px; font-weight: 600; color: var(--text-primary); }
+.friend-link__url { overflow-wrap: anywhere; }
+.friend-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.friend-qr svg { display: block; border-radius: var(--radius-md); }
+.friend-results:empty { display: none; }
+.friend-results { border-top: 1px solid var(--border-subtle); }
+.friend-privacy-link { align-self: flex-start; font-size: 14px; color: var(--accent-text); }
 .friend-code__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.settings-section__note { margin: 8px 4px 0; font-size: 12px; line-height: 18px; color: var(--text-muted); }
 .share-option { cursor: pointer; }
 .share-option:hover { background: var(--bg-raised); }
 .share-option__mark { flex-shrink: 0; width: 20px; color: var(--accent-text); }
@@ -1116,6 +1132,7 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) body.has-shell { display: flex; flex-direction: column; min-height: 100vh; }
   html:not(.is-native) body.has-shell > main { flex-grow: 1; width: 100%; }
   html:not(.is-native) .tt-nav { display: none; }
+  html:not(.is-native) .phone-topbar { display: contents; }
 
   /* TopNav: sticky, 64px, inner width 1280px. */
   html:not(.is-native) .tt-topnav {
@@ -1127,6 +1144,13 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .has-shell .info-page > * { max-width: 760px; }
   .info-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .fb-submit { align-self: flex-start; padding: 0 32px; }
+
+  /* Friends tab (friends.html): the activity feed, with finding people, requests and friends beside it. */
+  html:not(.is-native) .has-shell .friends-grid.web-only { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 40px; align-items: start; }
+  .friends-feed { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .friends-side { display: flex; flex-direction: column; gap: var(--space-5, 24px); }
+  .friends-side .tt-section h2 { font-size: 18px; line-height: 26px; }
+  html:not(.is-native) .friends-side .settings-block { flex-direction: column; align-items: stretch; gap: 10px; min-height: 0; padding: 14px 16px; }
 
   /* Edge to edge (decided with the user): 40px from each side, not the 1280px content column. */
   .tt-topnav__in { height: 64px; padding: 0 40px; display: flex; align-items: center; gap: 36px; box-sizing: border-box; }
@@ -1562,7 +1586,7 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .has-shell .title-block { gap: 6px; }
   html:not(.is-native) .has-shell .title-row { align-items: flex-end; gap: 24px; }
   html:not(.is-native) .has-shell .page-head { flex-direction: row; align-items: flex-end; gap: 24px; }
-  html:not(.is-native) .has-shell .page-head .tt-search { margin-left: auto; width: 360px; height: 42px; }
+  html:not(.is-native) .has-shell .page-head .tt-search { margin-left: auto; width: 360px; height: 42px; flex: 0 0 auto; }
   html:not(.is-native) .has-shell .page-note.web-only { display: block; }
 
   /* Watchlist: seven across, wrapping, instead of a scrolling row. */

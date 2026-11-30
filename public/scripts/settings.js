@@ -819,12 +819,6 @@ function onlineAccountSection() {
     recoveryRow,
     adminRow,
     syncRow,
-    settingsRow({
-      label: 'Friends',
-      sub: account.friendRequests ? `${account.friendRequests} waiting for an answer` : 'Your friend code, requests and what friends see',
-      badge: account.friendRequests || null,
-      onClick: () => { window.location.href = 'friends.html'; },
-    }),
     settingsRow({ label: 'Email', sub: account.email ? `${account.email} · for getting back in if you lose your key` : 'For getting back in if you lose your key', action: 'Change', onClick: changeEmail }),
     settingsRow({
       label: 'Account key',
@@ -878,6 +872,106 @@ async function resetAllData() {
 
 // ---------- Sections ----------
 
+// ---------- Privacy (online accounts; server/src/routes/friends.js) ----------
+// Decided with the user: who can add you (a public profile is added at once, a private one
+// approves each request), your @username, and one switch per thing friends can see
+// (serverApi.js's SHARE_SWITCHES). Read from the server each time Settings draws it.
+
+function privacyRows(data) {
+  const account = user.account;
+  const rows = [
+    settingsRow({
+      label: 'Friends',
+      sub: account.friendRequests ? `${account.friendRequests} waiting for an answer` : 'Find people, answer requests, see your friends',
+      badge: account.friendRequests || null,
+      onClick: () => { window.location.href = 'friends.html'; },
+    }),
+  ];
+  if (!data) return rows;
+  rows.push(settingsRow({
+    label: 'Username',
+    sub: data.username ? `@${data.username} · how people find you` : 'Not chosen yet. People find you by it.',
+    action: data.username ? 'Change' : 'Choose',
+    onClick: () => changeUsername(data.username),
+  }));
+  rows.push(settingsRow({
+    label: 'Private profile',
+    sub: data.profilePublic
+      ? 'Off: anyone can add you as a friend straight away'
+      : 'On: people send you a request, and you choose who to accept',
+    switchOn: !data.profilePublic,
+    onSwitch: on => changeProfilePrivacy(!on, data),
+  }));
+  SHARE_SWITCHES.forEach(item => rows.push(settingsRow({
+    label: item.label,
+    sub: item.sub,
+    switchOn: Boolean(data.share && data.share[item.key]),
+    onSwitch: on => savePrivacy({ share: { [item.key]: on } }),
+  })));
+  return rows;
+}
+
+function drawPrivacy(data, error = null) {
+  const old = document.getElementById('privacy');
+  if (!old) return;
+  const rows = privacyRows(data);
+  if (error) rows.push(settingsRow({ label: "Couldn't load your privacy settings", sub: error, action: 'Try again', onClick: () => loadPrivacy() }));
+  const fresh = settingsSection('Privacy', rows, 'privacy');
+  const note = el('p', 'settings-section__note', 'Only friends ever see your library, and only what is switched on here.');
+  fresh.appendChild(note);
+  old.replaceWith(fresh);
+}
+
+async function loadPrivacy() {
+  try {
+    drawPrivacy(await getFriends(user));
+  } catch (err) {
+    drawPrivacy(null, err.message || 'Try again in a moment.');
+  }
+}
+
+async function savePrivacy(changes) {
+  try {
+    await setPrivacy(user, changes);
+  } catch (err) {
+    await confirmDialog({ title: "Couldn't change it", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  await loadPrivacy();
+}
+
+async function changeProfilePrivacy(makePublic, data) {
+  if (makePublic && data.incoming && data.incoming.length) {
+    const n = data.incoming.length;
+    const ok = await confirmDialog({
+      title: 'Make your profile public?',
+      message: `Anyone can then add you straight away, and the ${n} request${n === 1 ? '' : 's'} waiting now will be accepted.`,
+      confirmLabel: 'Make public',
+    });
+    if (!ok) {
+      await loadPrivacy();
+      return;
+    }
+  }
+  await savePrivacy({ profilePublic: makePublic });
+}
+
+async function changeUsername(current) {
+  const value = await promptDialog({ title: current ? 'Change your username' : 'Choose a username', label: 'Username', placeholder: 'e.g. duarte.c', value: current || '', confirmLabel: 'Save' });
+  if (value == null || !value.trim() || value.trim().replace(/^@/, '') === current) return;
+  try {
+    await setUsername(user, value.trim());
+  } catch (err) {
+    await confirmDialog({ title: "Couldn't save it", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  await loadPrivacy();
+}
+
+function privacySection() {
+  if (!user.account || !isSignedIn(user)) return null;
+  loadPrivacy();
+  return settingsSection('Privacy', [...privacyRows(null), settingsRow({ label: 'Loading…' })], 'privacy');
+}
+
 function renderSections() {
   const current = prefs();
   const container = document.getElementById('settings-sections');
@@ -914,6 +1008,10 @@ function renderSections() {
 
   const online = onlineAccountSection();
   if (online) container.appendChild(online);
+  const privacy = privacySection();
+  if (privacy) container.appendChild(privacy);
+  const privacyLink = document.getElementById('settings-nav-privacy');
+  if (privacyLink) privacyLink.hidden = !privacy;
 
   container.appendChild(settingsSection('Account', [
     isSignedIn(user)
@@ -996,4 +1094,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   initImport();
   renderVersion();
   initSectionNav();
+  // Friends' "Privacy" link: the section is drawn after the page loads.
+  if (window.location.hash === '#privacy') {
+    const target = document.getElementById('privacy');
+    if (target) setTimeout(() => target.scrollIntoView(), 50);
+  }
 });

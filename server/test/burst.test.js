@@ -66,10 +66,8 @@ test('friend requests are capped per minute', async () => {
   const [limit] = BURST_LIMITS.friendRequestsPerMinute;
   for (let i = 0; i < limit; i++) {
     const other = await person(`P${i}`);
-    const code = (await api(env, 'GET', '/v1/friends', { token: other.token })).body.code;
-    assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { code } })).status, 201);
+    assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { accountId: other.account.id } })).status, 201);
   }
   const last = await person('Last');
-  const code = (await api(env, 'GET', '/v1/friends', { token: last.token })).body.code;
-  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { code } })).status, 429);
+  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { accountId: last.account.id } })).status, 429);
 });
