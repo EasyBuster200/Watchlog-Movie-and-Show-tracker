@@ -115,22 +115,35 @@ test('with the token set, D1 builds the export and the Worker only copies the fi
   assert.equal(api.requests.find(r => r.url.startsWith('https://files.example')).headers.Authorization, undefined, 'the download needs no token');
 });
 
-test('BACKUP_ACCOUNT_ID skips looking the account up; a token seeing several accounts needs it', async () => {
+test('BACKUP_ACCOUNT_ID skips looking the account up; a token that sees no single account needs it', async () => {
   const api = cloudflare();
-  await runBackup(exportEnv({ BACKUP_ACCOUNT_ID: 'acc-9' }), { fetchImpl: api.fetchImpl, sleep: noSleep });
+  const saved = await runBackup(exportEnv({ BACKUP_ACCOUNT_ID: 'acc-9' }), { fetchImpl: api.fetchImpl, sleep: noSleep });
+  assert.equal(saved.method, 'd1-export');
   assert.ok(!api.requests.some(r => r.url.endsWith('/accounts')));
   assert.ok(api.requests.some(r => r.url.includes('/accounts/acc-9/d1/database/db-1/export')));
 
-  const many = cloudflare({ accounts: [{ id: 'a' }, { id: 'b' }] });
-  await assert.rejects(runBackup(exportEnv(), { fetchImpl: many.fetchImpl, sleep: noSleep }), /BACKUP_ACCOUNT_ID/);
+  // Several accounts, or none (a token with only D1 permission can't list accounts at all: what
+  // happened on the first real Sunday): no export, so a JSON copy, and the reason is reported.
+  for (const accounts of [[{ id: 'a' }, { id: 'b' }], []]) {
+    const env = exportEnv();
+    const result = await runBackup(env, { fetchImpl: cloudflare({ accounts }).fetchImpl, sleep: noSleep });
+    assert.equal(result.method, 'json');
+    assert.match(result.exportError, /BACKUP_ACCOUNT_ID/);
+    assert.ok(env.BACKUPS.objects.has(result.key));
+  }
 });
 
-test('a failed or endless export saves nothing and deletes nothing', async () => {
-  for (const api of [cloudflare({ exportStatus: 'error' }), cloudflare({ pollsUntilDone: EXPORT_MAX_POLLS + 5 })]) {
+test('a failed or endless export still leaves a copy: a JSON one, saying why', async () => {
+  for (const [api, reason] of [[cloudflare({ exportStatus: 'error' }), /disk on fire/], [cloudflare({ pollsUntilDone: EXPORT_MAX_POLLS + 5 }), /didn't finish/]]) {
     const env = exportEnv();
-    for (let week = 1; week <= 5; week++) await env.BACKUPS.put(backupKey(new Date(Date.UTC(2026, 9, week * 7))), '{}');
-    await assert.rejects(runBackup(env, { fetchImpl: api.fetchImpl, sleep: noSleep }), /D1 export/);
-    assert.equal(env.BACKUPS.objects.size, 5);
+    for (let week = 1; week <= 4; week++) await env.BACKUPS.put(backupKey(new Date(Date.UTC(2026, 9, week * 7))), '{}');
+    const result = await runBackup(env, { now: new Date('2026-11-29T03:00:00Z'), fetchImpl: api.fetchImpl, sleep: noSleep });
+    assert.equal(result.method, 'json');
+    assert.match(result.exportError, reason);
+    assert.equal(result.key, 'd1/watchlog-2026-11-29T03-00-00.000Z.json');
+    assert.equal(JSON.parse(env.BACKUPS.objects.get(result.key)).format, 'watchlog-d1-backup');
+    assert.equal(env.BACKUPS.objects.size, 5, 'nothing older is lost below the five kept');
+    assert.deepEqual(result.deleted, []);
   }
 });
 

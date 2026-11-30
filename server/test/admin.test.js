@@ -231,3 +231,26 @@ test("the owner's own account, if it started out waiting, is let in by opening t
   assert.equal((await api(env, 'GET', '/v1/admin/overview', { token: owner.token })).status, 200);
   assert.equal((await api(env, 'GET', '/v1/account', { token: owner.token })).body.account.status, 'active');
 });
+
+test('Back up now: the owner runs the weekly backup on demand, a few times an hour, and it is logged', async () => {
+  // The hourly count's window starts on the clock's hour: don't let the test straddle one.
+  const left = 3600000 - (Date.now() % 3600000);
+  if (left < 5000) await new Promise(resolve => setTimeout(resolve, left + 50));
+  const { env, admin } = await withOwner();
+  const made = await api(env, 'POST', '/v1/admin/backup', { token: admin });
+  assert.equal(made.status, 200);
+  // No backup token in tests, so it's the Worker's own JSON copy.
+  assert.equal(made.body.backup.method, 'json');
+  assert.match(made.body.backup.key, /^d1\/watchlog-.*\.json$/);
+  assert.ok(env.BACKUPS.objects.has(made.body.backup.key));
+  const overview = (await api(env, 'GET', '/v1/admin/overview', { token: admin })).body;
+  assert.equal(overview.lastBackup.key, made.body.backup.key);
+  const entry = (await api(env, 'GET', '/v1/admin/audit', { token: admin })).body.entries.find(e => e.action === 'backup');
+  assert.equal(entry.details.key, made.body.backup.key);
+
+  const someone = (await signUp(env, 'Someone', { inviteCode: undefined })).body;
+  assert.equal((await api(env, 'POST', '/v1/admin/backup', { token: someone.token })).status, 403);
+
+  for (let i = 1; i < 6; i++) assert.equal((await api(env, 'POST', '/v1/admin/backup', { token: admin })).status, 200);
+  assert.equal((await api(env, 'POST', '/v1/admin/backup', { token: admin })).status, 429);
+});

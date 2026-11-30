@@ -15,6 +15,7 @@
 //   DELETE /v1/admin/invites/:id            an unused one
 //   GET    /v1/admin/settings               PATCH { signupMode, tmdbProxy, tmdbDailyCap }
 //   GET    /v1/admin/audit                  the last 100 actions
+//   POST   /v1/admin/backup                 runs the weekly database backup now (6 an hour)
 //
 // Admin accounts themselves can't be suspended, signed out or deleted from here (so the owner
 // can't lock themself out by a mis-tap).
@@ -30,6 +31,7 @@ import {
 import { requireAdmin, isAdmin, adminIds, audit } from '../admin.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { pushConfigured } from '../push.js';
+import { runBackup } from '../backup.js';
 
 const DAY = 24 * 60 * 60;
 const INVITE_DAYS_DEFAULT = 7;
@@ -267,6 +269,28 @@ route('PATCH', '/admin/settings', async ({ request, env }) => {
   }
   if (Object.keys(result.changed).length) await audit(env, admin.id, 'settings', null, result.changed);
   return json({ settings: result.settings });
+});
+
+// The Sunday backup, on demand (the admin page's "Back up now"): the same runBackup as the Cron
+// Trigger, so it tests the real setup (token, account id, bucket) and leaves a real copy. Each
+// D1 export holds the database's other requests for a moment, hence the hourly limit. The answer
+// says how it was made: `method` 'd1-export', or 'json' with `exportError` when the export failed.
+export const BACKUP_NOW_PER_HOUR = 6;
+
+route('POST', '/admin/backup', async ({ request, env }) => {
+  const { account: admin } = await requireAdmin(request, env);
+  await rateLimit(env, `admin:backup:${admin.id}`, BACKUP_NOW_PER_HOUR, 3600);
+  if (!env.BACKUPS) throw new ApiError(503, 'backups_unavailable', 'The backup bucket (BACKUPS) is not set up on this server.');
+  let result;
+  try {
+    result = await runBackup(env);
+  } catch (error) {
+    console.error('Backup now failed', error && error.stack ? error.stack : error);
+    await audit(env, admin.id, 'backup', null, { ok: false, error: String(error && error.message ? error.message : error).slice(0, 300) });
+    throw new ApiError(502, 'backup_failed', `The backup failed: ${error && error.message ? error.message : 'unknown error'}`);
+  }
+  await audit(env, admin.id, 'backup', null, { key: result.key, method: result.method, ...(result.exportError ? { exportError: result.exportError.slice(0, 300) } : {}) });
+  return json({ backup: result });
 });
 
 route('GET', '/admin/audit', async ({ request, env }) => {
