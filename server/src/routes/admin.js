@@ -15,6 +15,8 @@
 //   DELETE /v1/admin/invites/:id            an unused one
 //   GET    /v1/admin/settings               PATCH { signupMode, tmdbProxy, tmdbDailyCap }
 //   GET    /v1/admin/audit                  the last 100 actions
+//   GET    /v1/admin/usage[?fresh=1]        free plan usage and the recent server errors (usage.js)
+//   DELETE /v1/admin/errors                 clears the error log
 //   POST   /v1/admin/backup                 runs the weekly database backup now (6 an hour)
 //
 // Admin accounts themselves can't be suspended, signed out or deleted from here (so the owner
@@ -26,11 +28,13 @@ import {
   generateAccountKey, accountKeyData, hashAccountKey, rateLimit,
 } from '../auth.js';
 import {
-  sendEmail, sendNotice, emailConfigured, adminNewKeyEmail, adminRecoveryCancelledEmail, requestApprovedEmail, requestDeclinedEmail,
+  sendEmail, sendNotice, emailConfigured, adminNewKeyEmail, adminRecoveryCancelledEmail, requestApprovedEmail, requestDeclinedEmail, EMAIL_LIMITS,
 } from '../email.js';
 import { requireAdmin, isAdmin, adminIds, audit } from '../admin.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { pushConfigured } from '../push.js';
+import { getUsage } from '../usage.js';
+import { recentErrors } from '../errors.js';
 import { runBackup } from '../backup.js';
 
 const DAY = 24 * 60 * 60;
@@ -82,6 +86,25 @@ route('GET', '/admin/overview', async ({ request, env }) => {
     push: pushConfigured(env),
     environment: env.ENVIRONMENT || null,
   });
+});
+
+// Usage (usage.js, cached 10 minutes; ?fresh=1 asks again) and the server's recent errors.
+route('GET', '/admin/usage', async ({ request, env }) => {
+  await requireAdmin(request, env);
+  const fresh = new URL(request.url).searchParams.get('fresh') === '1';
+  const settings = await getSettings(env);
+  const [usage, errors] = await Promise.all([
+    getUsage(env, { fresh, tmdbDailyCap: settings.tmdbDailyCap, emailsPerDay: EMAIL_LIMITS.perDay }),
+    recentErrors(env, 20),
+  ]);
+  return json({ ...usage, errors });
+});
+
+route('DELETE', '/admin/errors', async ({ request, env }) => {
+  const { account: admin } = await requireAdmin(request, env);
+  await env.DB.prepare('DELETE FROM error_log').run();
+  await audit(env, admin.id, 'errors.clear', null, {});
+  return noContent();
 });
 
 route('GET', '/admin/users', async ({ request, env }) => {

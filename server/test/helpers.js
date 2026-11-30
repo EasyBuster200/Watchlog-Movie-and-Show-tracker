@@ -96,7 +96,7 @@ export function createR2({ failPuts = false } = {}) {
     },
     async list({ prefix = '' } = {}) {
       const keys = [...objects.keys()].filter(k => k.startsWith(prefix)).sort();
-      return { objects: keys.map(key => ({ key })), truncated: false };
+      return { objects: keys.map(key => ({ key, size: Buffer.byteLength(objects.get(key)) })), truncated: false };
     },
     async delete(keys) {
       for (const key of [].concat(keys)) objects.delete(key);
