@@ -12,8 +12,9 @@
 //    The file is d1/watchlog-<ISO time>.sql, loadable with `wrangler d1 execute --file`.
 //    D1 answers no other requests while it exports (seconds at this size, at 03:00 on a Sunday).
 //
-// 2. A JSON dump made by this Worker (exportDatabase), only when the token isn't set up. It
-//    reads every table and writes d1/watchlog-<ISO time>.json:
+// 2. A JSON dump made by this Worker (exportDatabase), when the token isn't set up, or when D1's
+//    export fails (the result then has `exportError`). It reads every table and writes
+//    d1/watchlog-<ISO time>.json:
 //      { format: 'watchlog-d1-backup', version: 1, createdAt,
 //        schema: [CREATE TABLE/INDEX/... statements, in creation order],
 //        tables: { <name>: [ {column: value, ...}, ... ] } }
@@ -173,7 +174,14 @@ export async function runBackup(env, { now = new Date(), keep = BACKUPS_TO_KEEP,
   if (!env.DB || !env.BACKUPS) throw new Error('Backups need both the DB and BACKUPS bindings');
   let saved;
   if (d1ExportConfigured(env)) {
-    saved = await saveD1Export(env, now, { fetchImpl, sleep });
+    try {
+      saved = await saveD1Export(env, now, { fetchImpl, sleep });
+    } catch (error) {
+      // A setup mistake (the token, the account id) or D1 being busy shouldn't mean no copy at
+      // all: make the JSON one instead, and say why in the log and the result.
+      console.error('D1 export failed, saving a JSON backup instead:', error && error.message ? error.message : error);
+      saved = { ...(await saveJsonDump(env, now)), exportError: error && error.message ? error.message : String(error) };
+    }
   } else {
     console.warn('BACKUP_API_TOKEN or BACKUP_DATABASE_ID is not set: making a JSON backup in the Worker, which a big database can outgrow (docs/DEVELOPMENT.md, "Server database")');
     saved = await saveJsonDump(env, now);

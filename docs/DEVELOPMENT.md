@@ -614,11 +614,17 @@ Both are named in `wrangler.jsonc`, and the preview one also in `wrangler.previe
     Custom token, with the permission **Account · D1 · Edit**, for your account only. Add it to
     the `watchlog` Worker as a secret named `BACKUP_API_TOKEN` (Settings → Variables and
     Secrets, **Production** only; previews don't back up). `BACKUP_DATABASE_ID` is already in
-    `wrangler.jsonc` (a test keeps it equal to the production database). If the token can see more
-    than one account, also add a `BACKUP_ACCOUNT_ID` variable (the id in the dashboard's address).
-  - **Without the token** it still backs up, the old way: the Worker builds a JSON copy itself
-    (`d1/watchlog-<time>.json`), which a big database will make it run out of CPU on. The log
-    then says so.
+    `wrangler.jsonc` (a test keeps it equal to the production database). Also add your account
+    id (the long id in the dashboard's address) as a second **secret**, `BACKUP_ACCOUNT_ID`.
+    It's needed: a token with only the D1 permission can't list accounts, so without it the
+    backup can't find the database's account (the first real Sunday failed exactly so). Make it a
+    secret, not a plain variable: every deploy replaces the plain variables with the ones in
+    `wrangler.jsonc`, and the account id stays out of this public repository.
+  - **Checking it:** the admin page's **Backups → Back up now** (`POST /v1/admin/backup`, at most 6
+    an hour) runs the same backup straight away and says how it went.
+  - **Without the token, or when the export fails,** it still backs up, the old way: the Worker
+    builds a JSON copy itself (`d1/watchlog-<time>.json`), which a big database will make it run
+    out of CPU on. The log (and Back up now) then says why the export didn't work.
 - **Restoring a weekly copy:** download it from the R2 bucket in the dashboard. A `.sql` copy
   loads as it is: `npx wrangler d1 execute watchlog --remote --file <file>.sql`. A `.json` copy
   (made without the token) first needs `node tools/backup-to-sql.js <file>.json > restore.sql`.

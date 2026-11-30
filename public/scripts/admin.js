@@ -27,7 +27,7 @@ const SIGNUP_MODE_TEXT = {
 
 const ACTION_TEXT = {
   approve: 'Approved', decline: 'Declined', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
-  'sign-out': 'Signed out', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', settings: 'Changed settings',
+  'sign-out': 'Signed out', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', settings: 'Changed settings', backup: 'Backed up',
 };
 
 function adminRequest(method, path, body) {
@@ -455,7 +455,62 @@ function renderTmdb(settings) {
   return wrap;
 }
 
+// ---------- Database backups ----------
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function backupFileName(key) {
+  return String(key || '').replace(/^d1\//, '');
+}
+
+// "Back up now" runs the Sunday backup on the server (POST /v1/admin/backup) and says how it went:
+// D1's export, or a JSON copy because the export failed (with the reason, which usually points
+// at the token or BACKUP_ACCOUNT_ID).
+async function backUpNow(button) {
+  button.disabled = true;
+  button.textContent = 'Backing up…';
+  try {
+    const { backup } = await adminRequest('POST', '/backup');
+    const what = `${backupFileName(backup.key)}${backup.bytes ? `, ${formatBytes(backup.bytes)}` : ''}`;
+    if (backup.exportError) {
+      await confirmDialog({
+        title: 'Saved a JSON copy instead',
+        message: `D1's export didn't work, so the server saved its own JSON copy (${what}). The export said: ${backup.exportError}`,
+        confirmLabel: 'OK', cancelLabel: 'Close',
+      });
+    } else {
+      await confirmDialog({ title: 'Backup saved', message: `${what} is in the watchlog-backups bucket.`, confirmLabel: 'OK', cancelLabel: 'Close' });
+    }
+  } catch (err) {
+    await confirmDialog({ title: "The backup didn't work", message: err.message || 'Something went wrong. Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  await render().catch(() => {});
+}
+
+function renderBackups(overview) {
+  const { wrap, card } = section('Backups');
+  const last = overview.lastBackup;
+  const sub = last
+    ? `Last: ${last.at ? when(last.at) : backupFileName(last.key)}${last.bytes ? ` · ${formatBytes(last.bytes)}` : ''}. Weekly on Sundays, 03:00 UTC.`
+    : 'None yet. Weekly on Sundays, 03:00 UTC.';
+  const button = el('button', 'settings-row__btn', 'Back up');
+  button.type = 'button';
+  button.addEventListener('click', () => backUpNow(button));
+  card.appendChild(row('Back up now', sub, [button]));
+  return wrap;
+}
+
 function activityText(entry) {
+  if (entry.action === 'backup') {
+    const d = entry.details || {};
+    if (d.ok === false) return `Failed: ${d.error || 'unknown error'}`;
+    return `${backupFileName(d.key)}${d.exportError ? ' (JSON copy: the export failed)' : ''}`;
+  }
   const about = entry.targetName || (entry.details && entry.details.name) || (entry.details && entry.details.note) || '';
   return entry.action === 'settings' && entry.details ? Object.entries(entry.details).map(([k, v]) => `${k}: ${v}`).join(', ') : about;
 }
@@ -505,7 +560,7 @@ async function render() {
     const main = el('div', 'admin-main');
     const aside = el('aside', 'admin-aside');
     main.append(renderRequests(users), renderUsers(users), renderActivity(entries));
-    aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderPush(overview.push));
+    aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderBackups(overview), renderPush(overview.push));
     grid.append(main, aside);
     adminEl.appendChild(grid);
   } else {
@@ -517,6 +572,7 @@ async function render() {
       renderInvites(invites),
       renderUsers(users),
       renderTmdb(overview.settings),
+      renderBackups(overview),
       renderActivity(entries),
     );
   }
