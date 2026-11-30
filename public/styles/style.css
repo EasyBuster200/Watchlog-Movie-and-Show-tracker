@@ -985,11 +985,69 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
 .admin-mode-text { margin: 0; font-size: 13px; }
 .admin-user + .admin-user, .settings-row + .admin-user, .admin-user + .settings-row { border-top: 1px solid var(--border-subtle); }
 .admin-user__actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px; }
+.admin-fb .admin-row__actions { align-items: center; }
+.admin-fb--closed .settings-row__label, .admin-fb--fixed .settings-row__label { color: var(--text-secondary); }
+.admin-fb__body { display: flex; flex-direction: column; gap: 4px; padding: 4px 14px 14px; }
+.admin-fb__label { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.admin-fb__text { margin: 0; font-size: 14px; line-height: 21px; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-fb__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.admin-fb__select, .admin-fb__note { height: 36px; padding: 0 10px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-primary); font-family: var(--font-sans); font-size: 13px; }
+.admin-fb__note { flex: 1 1 180px; min-width: 0; }
+a.admin-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .admin-note { margin: var(--space-2) 0 0; }
 .admin-message { display: flex; flex-direction: column; gap: var(--space-3); padding: 20px; }
 .admin-message h2 { margin: 0; font-size: 18px; }
 .admin-message p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 20px; }
 .admin-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; padding: var(--space-2) var(--space-3); background: var(--bg-raised); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+
+/* ---------- About, What's new, Send feedback (about.html, news.html, feedback.html) ---------- */
+.info-page { gap: var(--space-5, 24px); }
+.info-lead { margin: 0; font-size: 15px; line-height: 24px; color: var(--text-secondary); }
+.info-section { display: flex; flex-direction: column; gap: var(--space-3); }
+.info-section h2 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--text-primary); }
+.info-section p, .info-list { margin: 0; font-size: 14px; line-height: 22px; color: var(--text-secondary); }
+.info-section a, .news-notes a, .empty-note a { color: var(--accent-text); }
+.info-list { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.info-list strong { color: var(--text-primary); font-weight: 600; }
+.info-cards { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
+.info-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.info-card__title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.info-card p { margin: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
+.info-links { display: flex; flex-wrap: wrap; gap: 12px; }
+a.tt-btn { text-decoration: none; }
+
+.news-list { display: flex; flex-direction: column; gap: var(--space-4); }
+.news-entry { display: flex; flex-direction: column; gap: 12px; padding: 20px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.news-entry__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.news-entry__title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--text-primary); }
+.news-entry__date { margin-left: auto; font-size: 13px; color: var(--text-muted); }
+.news-notes { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 22px; color: var(--text-secondary); }
+.news-notes h3 { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.news-notes p { margin: 0; }
+.news-notes ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.news-notes strong { color: var(--text-primary); font-weight: 600; }
+.news-notes code { font-size: 13px; padding: 0 4px; border-radius: 4px; background: var(--bg-raised); }
+.news-entry__link { align-self: flex-start; font-size: 13px; color: var(--text-secondary); }
+.news-entry__link:hover { color: var(--text-primary); }
+
+.fb-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.fb-kind .tt-seg__item { min-height: 40px; font-size: 14px; }
+.fb-textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-primary); font-family: var(--font-sans); font-size: 15px; line-height: 22px; resize: vertical; }
+.fb-textarea::placeholder { color: var(--text-muted); }
+.fb-textarea:focus { outline: 0; border-color: var(--accent-mark); }
+.tt-field--error .fb-textarea { border-color: var(--danger); }
+.fb-details { padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); font-size: 13px; color: var(--text-secondary); }
+.fb-details summary { cursor: pointer; color: var(--text-primary); font-weight: 500; }
+.fb-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 8px; }
+.fb-details dt { color: var(--text-muted); }
+.fb-details dd { margin: 0; overflow-wrap: anywhere; }
+.fb-details p { margin: 0; color: var(--text-muted); }
+.fb-error { margin: 0; font-size: 13px; color: var(--danger); }
+.fb-error[hidden] { display: none; }
+.fb-submit { min-height: 48px; font-size: 15px; }
+.fb-sent { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.fb-sent h2 { margin: 0; font-size: 20px; color: var(--text-primary); }
+.fb-sent p { margin: 0; font-size: 14px; line-height: 22px; color: var(--text-secondary); }
 
 /* ---------- Sync toast (sync.js: changes arrived from the account's other devices) ---------- */
 .sync-toast {
@@ -1065,7 +1123,13 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
     background: color-mix(in srgb, var(--bg-page) 88%, transparent); backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border-subtle); font-family: var(--font-sans);
   }
-  .tt-topnav__in { max-width: 1280px; margin: 0 auto; height: 64px; padding: 0 40px; display: flex; align-items: center; gap: 36px; box-sizing: content-box; }
+  /* About, What's new, Send feedback: one readable 760px column; About's cards three across. */
+  html:not(.is-native) .has-shell .info-page > * { max-width: 760px; }
+  .info-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fb-submit { align-self: flex-start; padding: 0 32px; }
+
+  /* Edge to edge (decided with the user): 40px from each side, not the 1280px content column. */
+  .tt-topnav__in { height: 64px; padding: 0 40px; display: flex; align-items: center; gap: 36px; box-sizing: border-box; }
   .tt-topnav__brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; color: var(--text-primary); text-decoration: none; flex-shrink: 0; }
   .tt-topnav__links { display: flex; align-items: stretch; gap: 4px; height: 100%; }
   .tt-topnav__link { position: relative; display: flex; align-items: center; padding: 0 12px; font-size: 14px; font-weight: 500; color: var(--text-secondary); text-decoration: none; }
@@ -1085,14 +1149,17 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
 
   /* SiteFooter */
   html:not(.is-native) .tt-footer { display: block; border-top: 1px solid var(--border-subtle); background: var(--bg-surface); font-family: var(--font-sans); }
-  .tt-footer__in { max-width: 1280px; margin: 0 auto; padding: 48px 40px 32px; display: flex; flex-direction: column; gap: 32px; box-sizing: content-box; }
+  .tt-footer__in { padding: 48px 40px 32px; display: flex; flex-direction: column; gap: 32px; box-sizing: border-box; } /* edge to edge, like the TopNav */
   .tt-footer__top { display: flex; flex-wrap: wrap; gap: 48px; }
   .tt-footer__about { flex: 1 1 280px; display: flex; flex-direction: column; gap: 12px; }
   .tt-footer__about p { margin: 0; max-width: 320px; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
   .tt-footer__col { flex: 0 0 140px; display: flex; flex-direction: column; gap: 10px; }
-  .tt-footer__h { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
-  .tt-footer__a { font-size: 14px; color: var(--text-secondary); text-decoration: none; }
-  .tt-footer__a:hover { color: var(--text-primary); }
+  /* Titles bright and bold, links lighter and underlined on hover, so the two can't be confused. */
+  .tt-footer__h { margin-bottom: 4px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text-primary); }
+  .tt-footer__a { width: fit-content; font-size: 14px; line-height: 20px; color: var(--text-secondary); text-decoration: none; text-underline-offset: 3px; }
+  .tt-footer__a:hover { color: var(--text-primary); text-decoration: underline; }
+  .tt-footer__btn { padding: 0; background: none; border: 0; font-family: inherit; text-align: left; cursor: pointer; }
+  .tt-footer__btn:disabled { cursor: progress; opacity: .6; }
   .tt-footer__tmdb { display: flex; align-items: center; gap: 16px; padding-top: 24px; border-top: 1px solid var(--border-subtle); }
   .tt-footer__logo { flex-shrink: 0; display: flex; align-items: center; }
   .tt-footer__logo img { height: 32px; width: auto; display: block; }
@@ -1211,20 +1278,42 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
   .tt-land__title { font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tt-land__meta { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tt-land:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; border-radius: var(--radius-md); }
-  .web-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 16px; }
-  .web-day { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-  .web-day__head { display: flex; align-items: baseline; gap: 6px; padding-bottom: 10px; border-bottom: 2px solid var(--border-subtle); }
-  .web-day__dow { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .web-day__date { font-size: 13px; color: var(--text-muted); }
-  .web-day--today .web-day__head { border-bottom-color: var(--accent-mark); }
-  .web-day--today .web-day__dow { color: var(--accent-text); }
-  .web-day__none { font-size: 12px; color: var(--text-muted); padding: 10px 0; }
-  .web-day__ep { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; color: var(--text-primary); }
-  .web-day__ep:hover { border-color: var(--border-strong); }
-  .web-day__ep:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-  .web-day__title { font-size: 13px; font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .web-day__sub { font-size: 12px; color: var(--text-secondary); }
-  .web-day--today .web-day__sub { color: var(--accent-text); }
+  /* Airing this week (the design's "Airing schedule"): only days with episodes, each a label over
+     a 2px line (accent-mark for today), then AiringCards 200px wide; a busy day shows two and a
+     dashed "+N more" tile as tall as the stills. */
+  .web-air { display: flex; gap: 32px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .web-air > .empty-note { margin: 0; }
+  .web-airday { display: flex; flex-direction: column; gap: 14px; flex-shrink: 0; }
+  .web-airday__h { display: flex; align-items: baseline; gap: 8px; padding-top: 10px; border-top: 2px solid var(--border-subtle); }
+  .web-airday--today .web-airday__h { border-top-color: var(--accent-mark); }
+  .web-airday__label { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .web-airday--today .web-airday__label { color: var(--accent-text); }
+  .web-airday__sub { font-size: 13px; color: var(--text-muted); }
+  .web-airday__eps { display: flex; gap: 16px; align-items: flex-start; }
+  .web-airday__eps > .tt-acard { width: 200px; flex-shrink: 0; }
+  .web-airmore { width: 120px; height: 113px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); text-decoration: none; font-size: 12px; line-height: 17px; color: var(--text-secondary); }
+  .web-airmore:hover { border-color: var(--accent-mark); }
+  .web-airmore__n { font-size: 20px; line-height: 26px; font-weight: 600; color: var(--text-primary); }
+  .web-airmore__names { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .web-sec__summary { font-size: 14px; color: var(--text-secondary); }
+  html:not(.is-native) .has-shell .web-sec .tt-section > h2:has(+ .web-sec__summary) { margin-right: 0; }
+  .web-sec .tt-section .web-sec__summary + .tt-link { margin-left: auto; }
+
+  /* AiringCard (the design's component). */
+  .tt-acard { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--font-sans); }
+  .tt-acard__media { position: relative; }
+  .tt-acard__still { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--radius-md); overflow: hidden; background: var(--bg-raised); }
+  .tt-acard__still img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tt-acard__still .tt-poster__ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+  .tt-acard--todo .tt-acard__still { box-shadow: inset 0 -3px 0 var(--accent-mark); }
+  .tt-acard__badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); font-size: 11px; font-weight: 600; line-height: 18px; color: var(--text-primary); }
+  .tt-acard__badge--accent { background: var(--accent); color: var(--on-accent); }
+  .tt-acard__badge--muted { color: var(--text-secondary); }
+  .tt-acard__link { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-decoration: none; color: var(--text-primary); }
+  .tt-acard__show { font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt-acard__ep { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt-acard__when { font-size: 12px; line-height: 17px; color: var(--text-muted); }
+  .tt-acard__link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: var(--radius-md); }
 
   /* Detail: a main column (episodes) and a 320px sidebar (next episode, details). */
   html:not(.is-native) .has-shell .web-detail { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 56px; align-items: start; margin-top: 32px; }

@@ -194,6 +194,67 @@ function buildLandscapeCard({ href, title, meta = null, image = null, badge = nu
   return card;
 }
 
+// The design's AiringCard (laptops, Home's Airing this week): a 16:9 still with a badge
+// ("Today", "Premiere", "Aired Mon"), then the show, the episode and an optional "when" line.
+// `aired` adds the round eye toggle in the still's top-right corner; an aired, unwatched episode
+// gets an accent-mark line under its still. onToggle(next) does the work and resolves the new
+// state (or throws, leaving it as it was).
+function buildAiringCard({ href, show, episode, when = null, badge = null, badgeTone = null, image = null, aired = false, watched = false, onToggle } = {}) {
+  const card = el('div', 'tt-acard');
+  const media = el('div', 'tt-acard__media');
+  const still = el(href ? 'a' : 'div', 'tt-acard__still');
+  if (href) {
+    still.href = href;
+    still.tabIndex = -1;
+    still.setAttribute('aria-hidden', 'true');
+  }
+  if (image) {
+    const img = document.createElement('img');
+    img.src = image;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    still.appendChild(img);
+  } else {
+    still.appendChild(el('span', 'tt-poster__ph', titleInitials(show)));
+  }
+  if (badge) still.appendChild(el('span', `tt-acard__badge${badgeTone ? ` tt-acard__badge--${badgeTone}` : ''}`, badge));
+  media.appendChild(still);
+  let isWatched = watched;
+  const setState = on => {
+    isWatched = on;
+    card.classList.toggle('tt-acard--todo', aired && !on);
+    if (toggle) {
+      toggle.setOn(on);
+      toggle.setAttribute('aria-label', `${on ? 'Unmark' : 'Mark'} ${show} ${episode} as watched`);
+    }
+  };
+  const toggle = aired ? buildToggle('eye', 'tr', 'tt-toggle--watch') : null;
+  if (toggle) {
+    media.appendChild(toggle);
+    toggle.addEventListener('click', async () => {
+      if (!onToggle) return setState(!isWatched);
+      toggle.disabled = true;
+      try {
+        setState(await onToggle(!isWatched));
+      } catch (error) {
+        console.error('Could not change the episode:', error);
+      }
+      toggle.disabled = false;
+    });
+  }
+  setState(watched);
+  card.appendChild(media);
+  const link = el(href ? 'a' : 'div', 'tt-acard__link');
+  if (href) link.href = href;
+  link.appendChild(el('span', 'tt-acard__show', show));
+  link.appendChild(el('span', 'tt-acard__ep', episode));
+  if (when) link.appendChild(el('span', 'tt-acard__when', when));
+  card.appendChild(link);
+  card.isWatched = () => isWatched;
+  return card;
+}
+
 // The design's EpisodeRow (laptops, the show page's season tabs): still with "E5", title, date
 // and runtime, synopsis, and a "Mark watched" / "Watched" pill. onToggle() does the work and
 // resolves the new state; an unaired episode's pill is disabled and dashed ("Coming soon", the
@@ -338,8 +399,21 @@ function buildTopNav(active) {
 }
 
 // SiteFooter: about blurb, Browse / Account / About columns, and the TMDB credit with TMDB's own
-// logo file. The design's About column has Privacy, Terms and Contact; the app has none of those
-// pages, so About links to the Licences page.
+// logo file. The design's About column has Privacy, Terms and Contact; the app has About
+// Watchlog (which covers your data), What's new, Send feedback and Licences instead. "Export data" downloads the backup right away
+// (backup.js's exportBackup) on pages that load backup.js, else it opens Settings.
+async function exportFromFooter(button) {
+  button.disabled = true;
+  try {
+    const profile = await getCurrentUser();
+    if (profile) await exportBackup(profile);
+  } catch (error) {
+    console.error('Backup export failed:', error);
+    await confirmDialog({ title: 'Export failed', message: 'Something went wrong creating the backup file.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  button.disabled = false;
+}
+
 function buildSiteFooter() {
   const footer = el('footer', 'tt-footer');
   const inner = el('div', 'tt-footer__in');
@@ -351,7 +425,14 @@ function buildSiteFooter() {
   const column = (title, items) => {
     const col = el('div', 'tt-footer__col');
     col.appendChild(el('span', 'tt-footer__h', title));
-    items.forEach(([label, href]) => {
+    items.forEach(([label, href, onClick]) => {
+      if (onClick) {
+        const button = el('button', 'tt-footer__a tt-footer__btn', label);
+        button.type = 'button';
+        button.addEventListener('click', () => onClick(button));
+        col.appendChild(button);
+        return;
+      }
       const a = el('a', 'tt-footer__a', label);
       a.href = href;
       col.appendChild(a);
@@ -359,8 +440,8 @@ function buildSiteFooter() {
     return col;
   };
   top.appendChild(column('Browse', [['Movies', 'movies.html'], ['Shows', 'shows.html'], ['Watchlist', 'bookmarks.html'], ['Lists', 'lists.html']]));
-  top.appendChild(column('Account', [['Profile', 'profile.html'], ['Settings', 'settings.html'], ['Export data', 'settings.html'], ['Switch profile', 'profile-picker.html']]));
-  top.appendChild(column('About', [['Licences', 'licences.html']]));
+  top.appendChild(column('Account', [['Profile', 'profile.html'], ['Settings', 'settings.html'], typeof exportBackup === 'function' ? ['Export data', null, exportFromFooter] : ['Export data', 'settings.html'], ['Switch profile', 'profile-picker.html']]));
+  top.appendChild(column('About', [['About Watchlog', 'about.html'], ["What's new", 'news.html'], ['Send feedback', 'feedback.html'], ['Licences', 'licences.html']]));
   inner.appendChild(top);
 
   const tmdb = el('div', 'tt-footer__tmdb');

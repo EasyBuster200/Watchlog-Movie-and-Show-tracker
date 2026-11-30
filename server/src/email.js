@@ -217,6 +217,25 @@ export function emailChangedEmail(newEmail) {
   };
 }
 
+// The owner's copy of a bug report (routes/feedback.js; decided with the user: bugs are emailed,
+// ideas wait on the admin page). `details` are the app facts the Feedback page attached.
+export function bugReportEmail({ title, message, expected, details, replyEmail, adminUrl }) {
+  const facts = Object.entries(details || {}).map(([key, value]) => `${key}: ${value}`).join('\n');
+  const summary = title || message.replace(/\s+/g, ' ').slice(0, 60);
+  const parts = [
+    title,
+    `What happened:\n${message}`,
+    expected ? `What they expected:\n${expected}` : null,
+    facts || null,
+    replyEmail ? `Reply to: ${replyEmail}` : 'No reply address given.',
+    `All reports: ${adminUrl}`,
+  ];
+  return {
+    subject: `Watchlog bug report: ${summary}`,
+    text: parts.filter(Boolean).join('\n\n') + SIGN_OFF,
+  };
+}
+
 export function joinRequestEmail({ displayName, note, email, adminUrl }) {
   return {
     subject: `${displayName} wants to join Watchlog`,

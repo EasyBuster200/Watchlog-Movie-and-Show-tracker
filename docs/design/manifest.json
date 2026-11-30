@@ -3,6 +3,7 @@
   "name": "TV Tracker",
   "namespace": "TVTracker",
   "files": [
+    "components/AiringCard/README.md",
     "components/AiringRow/README.md",
     "components/BackButton/README.md",
     "components/BottomNav/README.md",
@@ -188,6 +189,10 @@
       "name": "OptionCard",
       "group": "Inputs",
       "summary": "A radio choice with a description, for a few options that each need explaining (Admin's sign-up mode: Closed, Invite only, Approval, Open)."
+    },
+    {
+      "name": "AiringCard",
+      "group": "Media"
     }
   ],
   "assetGroups": []

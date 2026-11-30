@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"TVTracker","components":[{"name":"Icon"},{"name":"Button"},{"name":"SearchField"},{"name":"SectionHeader"},{"name":"BackButton"},{"name":"PosterArt"},{"name":"PosterCard"},{"name":"MediaRow"},{"name":"AiringRow"},{"name":"CastCard"},{"name":"Chip"},{"name":"Switch"},{"name":"TextField"},{"name":"BrowseHeader"},{"name":"ProgressBar"},{"name":"SeasonRow"},{"name":"EpisodeCard"},{"name":"StatTile"},{"name":"BottomNav"},{"name":"SideNav"},{"name":"TopNav"},{"name":"SiteFooter"},{"name":"LandscapeCard"},{"name":"EpisodeRow"},{"name":"SettingsRow"},{"name":"SegmentedControl"},{"name":"StatusPill"},{"name":"OptionCard"}]} */
+/* @ds-bundle: {"format":4,"namespace":"TVTracker","components":[{"name":"Icon"},{"name":"Button"},{"name":"SearchField"},{"name":"SectionHeader"},{"name":"BackButton"},{"name":"PosterArt"},{"name":"PosterCard"},{"name":"MediaRow"},{"name":"AiringRow"},{"name":"CastCard"},{"name":"Chip"},{"name":"Switch"},{"name":"TextField"},{"name":"BrowseHeader"},{"name":"ProgressBar"},{"name":"SeasonRow"},{"name":"EpisodeCard"},{"name":"StatTile"},{"name":"BottomNav"},{"name":"SideNav"},{"name":"TopNav"},{"name":"SiteFooter"},{"name":"LandscapeCard"},{"name":"EpisodeRow"},{"name":"SettingsRow"},{"name":"SegmentedControl"},{"name":"StatusPill"},{"name":"OptionCard"},{"name":"AiringCard"}]} */
 (function () {
   var React = window.React;
   var h = React.createElement;
@@ -576,9 +576,32 @@
         props.description ? h('span', { className: 'tt-option__desc' }, props.description) : null));
   }
 
+  // An upcoming or just-aired episode as a 16:9 card (Home's Airing this week, the calendar's day list).
+  function AiringCard(props) {
+    var _w = React.useState(!!props.watched);
+    var watched = props.watched != null && props.onToggle ? !!props.watched : _w[0];
+    var tag = props.href ? 'a' : 'div';
+    return h('div', { className: cx('tt-acard', props.aired && !watched && 'tt-acard--todo') },
+      h('div', { className: 'tt-acard__media' },
+        h(tag, { className: 'tt-acard__still', href: props.href, tabIndex: props.href ? -1 : undefined, 'aria-hidden': props.href ? 'true' : undefined },
+          props.image ? h('img', { src: props.image, alt: '' }) : h('span', { className: 'tt-poster__ph', 'aria-hidden': 'true' }, initials(props.show || '')),
+          props.badge ? h('span', { className: cx('tt-acard__badge', props.badgeTone && 'tt-acard__badge--' + props.badgeTone) }, props.badge) : null),
+        props.aired ? h('button', {
+          type: 'button', className: cx('tt-toggle', 'tt-toggle--watch', watched && 'tt-toggle--on'),
+          style: { top: 8, right: 8 }, 'aria-pressed': watched,
+          'aria-label': (watched ? 'Unmark ' : 'Mark ') + props.show + ' ' + props.episode + ' as watched',
+          onClick: function () { _w[1](!watched); if (props.onToggle) props.onToggle(!watched); }
+        }, h(Icon, { name: 'eye', size: 18, filled: watched })) : null),
+      h(tag, { className: 'tt-acard__link', href: props.href },
+        h('span', { className: 'tt-acard__show' }, props.show),
+        h('span', { className: 'tt-acard__ep' }, props.episode),
+        props.when ? h('span', { className: 'tt-acard__when' }, props.when) : null)
+    );
+  }
+
   window.TVTracker = {
     Icon: Icon, Button: Button, SearchField: SearchField, SectionHeader: SectionHeader,
     BackButton: BackButton, PosterArt: PosterArt, PosterCard: PosterCard, MediaRow: MediaRow, AiringRow: AiringRow, CastCard: CastCard, Chip: Chip, Switch: Switch, TextField: TextField, BrowseHeader: BrowseHeader, ProgressBar: ProgressBar, SeasonRow: SeasonRow,
-    EpisodeCard: EpisodeCard, StatTile: StatTile, BottomNav: BottomNav, SideNav: SideNav, TopNav: TopNav, SiteFooter: SiteFooter, LandscapeCard: LandscapeCard, EpisodeRow: EpisodeRow, SettingsRow: SettingsRow, SegmentedControl: SegmentedControl, StatusPill: StatusPill, OptionCard: OptionCard
+    EpisodeCard: EpisodeCard, StatTile: StatTile, BottomNav: BottomNav, SideNav: SideNav, TopNav: TopNav, SiteFooter: SiteFooter, LandscapeCard: LandscapeCard, EpisodeRow: EpisodeRow, SettingsRow: SettingsRow, SegmentedControl: SegmentedControl, StatusPill: StatusPill, OptionCard: OptionCard, AiringCard: AiringCard
   };
 })();

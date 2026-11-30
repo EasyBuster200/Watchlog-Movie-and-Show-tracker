@@ -414,6 +414,15 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
   unexpected API errors (`api.js`), failed notifications, cleanups and backups (`index.js`) and
   notice emails that couldn't be sent (`sendNotice`), the newest 100 (`ERROR_LOG_KEEP`), shown
   under Usage with Clear (`DELETE /v1/admin/errors`). Recording never throws.
+- **Feedback** (`server/src/routes/feedback.js`, table `feedback`, migration
+  `0010_feedback.sql`): the Send feedback page (`feedback.html`) posts `POST /v1/feedback`
+  `{ kind: 'bug' | 'idea', title, message, expected, email, details, turnstileToken }`. Anyone can
+  send, offline profiles included; a signed-in sender's account is linked. Turnstile when it's on,
+  the burst limit, 5 a day per address and 100 a day overall (`FEEDBACK_LIMITS`); `details` keeps
+  only version, platform, browser, page and profile. Reports go only to the owner (decided with
+  the user): the admin page's Feedback section (`GET /v1/admin/feedback`, `PATCH .../:id
+  { status: new|planned|fixed|closed, note }`, `DELETE .../:id`; `#feedback` scrolls to it), and
+  every **bug report** is emailed to the admins' account emails (`bugReportEmail`); ideas aren't.
 - **Part 2: locked-out people** (an account's Manage dialog). **Email them a new key**
   (`POST /v1/admin/users/:id/new-key`): a new account key goes to the account's own verified
   email (decided with the user: the owner never sees it; the reply only says where it went,

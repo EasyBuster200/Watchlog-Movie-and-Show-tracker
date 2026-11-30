@@ -782,8 +782,11 @@ route('GET', '/api/watched/shows/upcoming', async () => {
 // season plus any later announced seasons, so a season's whole schedule is listed - not just the
 // next episode. Today's episodes count as upcoming. Sorted by air date, then show title.
 // ?from=YYYY-MM-DD starts the list earlier than today (the laptop Home's week strip asks for
-// this Monday); without it, today onward. Days before that come from the same seasons, so an
-// episode is only included if its season is the next episode's or a later one.
+// this Monday); without it, today onward. Days before today come from the same seasons, plus the
+// last aired episode's season when that episode aired on or after `from` (so a finale earlier
+// this week is there even when nothing else is announced). Each episode says whether it's
+// `watched` and its TMDB `episodeType` ('finale', 'mid_season', ...), for the week strip's
+// badges and eye toggles.
 route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
   const db = await getDb();
   const groups = await groupWatchedShows(db);
@@ -792,15 +795,20 @@ route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
 
   const perShow = await Promise.all(groups.map(async group => {
     const show = await fetchLocalTmdb(`/tv/${group.showId}`);
-    if (!show || !show.next_episode_to_air) return [];
-    const fromSeason = show.next_episode_to_air.season_number;
+    if (!show) return [];
+    const next = show.next_episode_to_air;
+    const last = show.last_episode_to_air;
+    const recentLast = requested && last && last.air_date && last.air_date >= today ? last : null;
+    if (!next && !recentLast) return [];
+    const fromSeason = Math.min(...[next, recentLast].filter(Boolean).map(e => e.season_number));
+    const watchedKeys = new Set(group.rows.map(r => r.key));
     const seasonNumbers = (show.seasons || [])
       .map(s => s.season_number)
       .filter(n => n >= fromSeason);
     if (!seasonNumbers.includes(fromSeason)) seasonNumbers.push(fromSeason);
 
     const seasons = await Promise.all(seasonNumbers.map(n => fetchLocalTmdb(`/tv/${group.showId}/season/${n}`)));
-    const summary = summaryFromTmdbData(group.showId, 'tv', show);
+    const summary = { ...summaryFromTmdbData(group.showId, 'tv', show), backdropPath: show.backdrop_path || null };
     const episodes = [];
     seasons.forEach((season, i) => {
       ((season && season.episodes) || []).forEach(ep => {
@@ -812,14 +820,15 @@ route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
           name: ep.name,
           airDate: ep.air_date,
           stillPath: ep.still_path || null,
+          episodeType: ep.episode_type || null,
+          watched: watchedKeys.has(`${group.showId}:${seasonNumbers[i]}:${ep.episode_number}`),
         });
       });
     });
 
     // Fallback: TMDB sometimes lists next_episode_to_air before the season's episode list has it.
-    const next = show.next_episode_to_air;
-    const listed = episodes.some(e => e.seasonNumber === next.season_number && e.episodeNumber === next.episode_number);
-    if (!listed && next.air_date && next.air_date >= today) {
+    const listed = next && episodes.some(e => e.seasonNumber === next.season_number && e.episodeNumber === next.episode_number);
+    if (next && !listed && next.air_date && next.air_date >= today) {
       episodes.push({
         ...summary,
         seasonNumber: next.season_number,
@@ -827,6 +836,8 @@ route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
         name: next.name,
         airDate: next.air_date,
         stillPath: next.still_path || null,
+        episodeType: next.episode_type || null,
+        watched: false,
       });
     }
     return episodes;

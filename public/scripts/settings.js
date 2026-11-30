@@ -925,6 +925,9 @@ function renderSections() {
   ], 'account'));
 
   container.appendChild(settingsSection('About', [
+    settingsRow({ label: 'About Watchlog', onClick: () => { window.location.href = 'about.html'; } }),
+    settingsRow({ label: "What's new", onClick: () => { window.location.href = 'news.html'; } }),
+    settingsRow({ label: 'Send feedback', onClick: () => { window.location.href = 'feedback.html'; } }),
     settingsRow({ label: 'Licences', onClick: () => { window.location.href = 'licences.html'; } }),
   ], 'about'));
 }

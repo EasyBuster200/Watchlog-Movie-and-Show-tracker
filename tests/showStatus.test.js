@@ -206,3 +206,34 @@ test('schedule ?from= starts the list earlier, for the laptop week strip', async
   const junk = (await app.api('GET', '/api/watched/shows/schedule?from=yesterday')).body;
   assert.deepEqual(junk.map(e => e.episodeNumber), [2]);
 });
+
+test('schedule ?from= also lists a season that ended this week, with watched and episodeType', async () => {
+  const app = createApp({
+    tmdb: {
+      '/tv/1': { ...show(1, { counts: [3, 2], status: 'Ended' }), last_episode_to_air: { season_number: 2, episode_number: 2, air_date: dateOnly(daysFromNow(-2)) } },
+      '/tv/1/season/2': {
+        episodes: [
+          { episode_number: 1, air_date: dateOnly(daysFromNow(-9)), name: 'One' },
+          { episode_number: 2, air_date: dateOnly(daysFromNow(-2)), name: 'Two', episode_type: 'finale' },
+        ],
+      },
+      '/tv/2': show(2, { next: { season_number: 1, episode_number: 3, air_date: dateOnly(daysFromNow(1)) } }),
+      '/tv/2/season/1': {
+        episodes: [
+          { episode_number: 2, air_date: dateOnly(daysFromNow(-1)), name: 'Two' },
+          { episode_number: 3, air_date: dateOnly(daysFromNow(1)), name: 'Three' },
+        ],
+      },
+    },
+  });
+  await watch(app, 1, [[2, 1]], daysFromNow(-1));
+  await watch(app, 2, [[1, 1], [1, 2]], daysFromNow(-1));
+  const week = (await app.api('GET', `/api/watched/shows/schedule?from=${dateOnly(daysFromNow(-6))}`)).body;
+  assert.deepEqual(week.map(e => [e.tmdbId, e.episodeNumber, e.watched, e.episodeType]), [
+    [1, 2, false, 'finale'],
+    [2, 2, true, null],
+    [2, 3, false, null],
+  ]);
+  const plain = (await app.api('GET', '/api/watched/shows/schedule')).body;
+  assert.deepEqual(plain.map(e => [e.tmdbId, e.episodeNumber]), [[2, 3]], 'without ?from= an ended show stays out');
+});

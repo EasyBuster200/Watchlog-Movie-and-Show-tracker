@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#14151c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Watchlog">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+  <title>About Watchlog</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/style.css">
+  <script type="text/javascript" src="scripts/theme.js"></script>
+  <script type="text/javascript" src="scripts/pwa.js" defer></script>
+  <script type="text/javascript" src="scripts/vendor/capacitor.js"></script>
+  <script type="text/javascript" src="scripts/vendor/capacitor-filesystem.js"></script>
+  <script type="text/javascript" src="scripts/vendor/capacitor-local-notifications.js"></script>
+  <script type="text/javascript" src="scripts/standardItem.js" defer></script>
+  <script type="text/javascript" src="scripts/localDb.js" defer></script>
+  <script type="text/javascript" src="scripts/localApi.js" defer></script>
+  <script type="text/javascript" src="scripts/profiles.js" defer></script>
+  <script type="text/javascript" src="scripts/serverApi.js" defer></script>
+  <script type="text/javascript" src="scripts/sync.js" defer></script>
+  <script type="text/javascript" src="scripts/backup.js" defer></script>
+  <script type="text/javascript" src="scripts/autoBackup.js" defer></script>
+  <script type="text/javascript" src="scripts/notifications.js" defer></script>
+  <script type="text/javascript" src="scripts/appUpdate.js" defer></script>
+  <script type="text/javascript" src="scripts/auth.js" defer></script>
+  <script type="text/javascript" src="scripts/media.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <div class="page-header__row">
+      <button type="button" class="tt-back" data-back="settings.html" aria-label="Back to Settings">
+        <svg class="tt-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg>
+      </button>
+      <div class="page-header__titles"><h1>About Watchlog</h1></div>
+    </div>
+  </header>
+  <main class="page-body info-page">
+    <section class="info-intro">
+      <p class="info-lead">Watchlog keeps track of every show and movie you watch: which episode you're on, what's coming out, and what you want to see next. It works on your phone and in the browser.</p>
+    </section>
+
+    <section class="info-section">
+      <h2>How it works</h2>
+      <div class="info-cards">
+        <div class="info-card">
+          <span class="info-card__title">Offline profiles</span>
+          <p>Your library stays on this device. No account, no sign-in: you only need a free TMDB key for the movie and show details.</p>
+        </div>
+        <div class="info-card">
+          <span class="info-card__title">Online accounts</span>
+          <p>Sync your library across your devices and add friends. You sign in with an account key instead of a password, and your email lets you get back in if you lose it.</p>
+        </div>
+        <div class="info-card">
+          <span class="info-card__title">Everywhere</span>
+          <p>The Android app, iPhone (open the website in Safari and add it to your Home Screen), and any computer's browser.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="info-section">
+      <h2>Your data</h2>
+      <ul class="info-list">
+        <li>An offline profile's library and TMDB key never leave the device.</li>
+        <li>An online account's library is kept on the Watchlog server so your devices stay in step. Your account key is stored scrambled, so not even the server can read it back.</li>
+        <li>Friends only see what you choose to share (Settings &gt; Friends).</li>
+        <li>The owner's admin page shows how many accounts there are and how much the app is used, never anyone's library.</li>
+        <li><strong>Export data</strong> saves your whole library as a file at any time, and you can load it back into any profile.</li>
+      </ul>
+    </section>
+
+    <section class="info-section">
+      <h2>Why Watchlog</h2>
+      <p>A tracker that belongs to you: no ads, it keeps working without a connection, and your library is always yours to export.</p>
+    </section>
+
+    <section class="info-section">
+      <h2>Credits</h2>
+      <p>Movie and show information and images come from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a>. This app uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. See <a href="licences.html">Licences</a> for the software Watchlog is built with.</p>
+    </section>
+
+    <div class="info-links">
+      <a class="tt-btn tt-btn--secondary" href="news.html">What's new</a>
+      <a class="tt-btn tt-btn--secondary" href="feedback.html">Send feedback</a>
+    </div>
+  </main>
+  <nav class="tt-nav" data-active="profile"></nav>
+</body>
+</html>
