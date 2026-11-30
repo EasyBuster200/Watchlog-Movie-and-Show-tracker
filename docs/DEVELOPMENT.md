@@ -398,6 +398,22 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
 - **TMDB proxy:** an on/off switch and the daily cap (settings `tmdb_proxy`, `tmdb_daily_cap`),
   on top of the `TMDB_PROXY` var.
 - **Audit log:** every admin action, shown under Activity.
+- **Usage** (`server/src/usage.js`, `GET /v1/admin/usage`, cached 10 minutes, `?fresh=1` for the
+  page's Refresh): a meter per free-plan limit (`FREE_LIMITS`, days in UTC). Cloudflare's own
+  numbers come from its GraphQL Analytics API in one request, with the `USAGE_API_TOKEN`
+  secret: the Worker's requests, errors and CPU time (p50/p99) today
+  (`workersInvocationsAdaptive`, script `WORKER_NAME` or `watchlog`), D1's rows read and written
+  today (`d1AnalyticsAdaptiveGroups`, `BACKUP_DATABASE_ID`), and R2's Class A / Class B
+  operations this month (`r2OperationsAdaptiveGroups`, sorted by `classifyR2Operations` from R2's
+  pricing list). The account is `USAGE_ACCOUNT_ID`, else `BACKUP_ACCOUNT_ID`, else the token's
+  only account. These are Cloudflare's analytics, a few minutes behind and partly sampled, not
+  the bill. Without a token the section says what to add and still shows the database's size
+  (D1 reports it with every query, `meta.size_after`), the backups' size (listing the bucket),
+  and the app's own counters (TMDB proxy requests, emails) from `rate_limits`.
+- **Server errors** (`server/src/errors.js`, table `error_log`, migration `0009_error_log.sql`):
+  unexpected API errors (`api.js`), failed notifications, cleanups and backups (`index.js`) and
+  notice emails that couldn't be sent (`sendNotice`), the newest 100 (`ERROR_LOG_KEEP`), shown
+  under Usage with Clear (`DELETE /v1/admin/errors`). Recording never throws.
 - **Part 2: locked-out people** (an account's Manage dialog). **Email them a new key**
   (`POST /v1/admin/users/:id/new-key`): a new account key goes to the account's own verified
   email (decided with the user: the owner never sees it; the reply only says where it went,
@@ -447,6 +463,11 @@ Secrets, Production tab, type Secret):**
    as `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. Keep them in a password manager: new keys
    break every existing subscription. Optionally `VAPID_SUBJECT` (an `https://` or `mailto:`
    contact address for push services; the repository's address by default).
+4. For the Usage section's Cloudflare numbers: Cloudflare dashboard → My Profile → API Tokens →
+   Create Token → Custom token, permission **Account · Account Analytics · Read**, your account
+   only. Add it as `USAGE_API_TOKEN` (Production tab). It can only read analytics; keep it apart
+   from `BACKUP_API_TOKEN`, which can change the database. Without it the section still shows
+   sizes and the app's own counters.
 
 To try it on this machine: `npx wrangler d1 migrations apply DB --local`, put
 `ADMIN_ACCOUNT_IDS=...` (and VAPID keys) in a `.dev.vars` file (gitignored), and start the

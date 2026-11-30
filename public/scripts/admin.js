@@ -27,7 +27,7 @@ const SIGNUP_MODE_TEXT = {
 
 const ACTION_TEXT = {
   approve: 'Approved', decline: 'Declined', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
-  'sign-out': 'Signed out', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', settings: 'Changed settings', backup: 'Backed up',
+  'sign-out': 'Signed out', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', settings: 'Changed settings', backup: 'Backed up',
 };
 
 function adminRequest(method, path, body) {
@@ -461,7 +461,8 @@ function formatBytes(bytes) {
   if (!Number.isFinite(bytes)) return '';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
 function backupFileName(key) {
@@ -543,6 +544,110 @@ function renderActivity(entries) {
   return wrap;
 }
 
+// ---------- Usage and server errors (GET /v1/admin/usage) ----------
+// One meter per free-plan limit: Cloudflare's numbers (with the USAGE_API_TOKEN secret), the
+// database and backup sizes, and the app's own daily counters. Loaded after the rest of the page
+// (asking Cloudflare can take a second) and kept between re-renders; Refresh asks again.
+
+let lastUsage = null;
+
+function meterRow(label, value, max, { unit = '', extra = null, format = count } = {}) {
+  const r = el('div', 'settings-row admin-row admin-meter');
+  const text = el('span', 'settings-row__text');
+  text.appendChild(el('span', 'settings-row__label', label));
+  const pct = max ? Math.min(100, Math.round((100 * value) / max)) : 0;
+  const sub = `${format(value)} of ${format(max)}${unit ? ` ${unit}` : ''} · ${pct}%${extra ? ` · ${extra}` : ''}`;
+  text.appendChild(el('span', 'settings-row__sub', sub));
+  const bar = buildProgressBar(value, max || 1, label);
+  if (pct >= 80) r.classList.add('admin-meter--high');
+  text.appendChild(bar);
+  r.appendChild(text);
+  return r;
+}
+
+function ms(value) {
+  return value == null ? '?' : `${Math.round(value * 10) / 10} ms`;
+}
+
+function fillUsage(card, usage) {
+  card.innerHTML = '';
+  const { limits, cloudflare: cf, storage, app } = usage;
+  if (cf.workers) {
+    card.appendChild(meterRow('Worker requests today', cf.workers.requestsToday, limits.workersRequestsPerDay, {
+      extra: `${count(cf.workers.errorsToday)} errors · CPU ${ms(cf.workers.cpuP50)} typical, ${ms(cf.workers.cpuP99)} slowest (limit ${limits.workersCpuMsPerInvocation} ms)`,
+    }));
+  }
+  if (cf.d1) {
+    card.appendChild(meterRow('Database rows read today', cf.d1.rowsReadToday, limits.d1RowsReadPerDay, { extra: `${count(cf.d1.readQueriesToday)} queries` }));
+    card.appendChild(meterRow('Database rows written today', cf.d1.rowsWrittenToday, limits.d1RowsWrittenPerDay, { extra: `${count(cf.d1.writeQueriesToday)} queries` }));
+  }
+  if (cf.r2) {
+    card.appendChild(meterRow('Backup storage writes (Class A) this month', cf.r2.classA, limits.r2ClassAPerMonth));
+    card.appendChild(meterRow('Backup storage reads (Class B) this month', cf.r2.classB, limits.r2ClassBPerMonth));
+  }
+  if (cf.problem) card.appendChild(row("Cloudflare's numbers", cf.problem));
+  if (storage.databaseBytes != null) {
+    card.appendChild(meterRow('Database size', storage.databaseBytes, limits.d1DatabaseBytes, { format: formatBytes }));
+  } else {
+    card.appendChild(row('Database size', "Not reported here (the live server's database reports it)."));
+  }
+  if (storage.backups) {
+    card.appendChild(meterRow('Backup storage', storage.backups.bytes, limits.r2StorageBytes, {
+      format: formatBytes, extra: `${count(storage.backups.objects)} file${storage.backups.objects === 1 ? '' : 's'}`,
+    }));
+  }
+  if (app.tmdbDailyCap) card.appendChild(meterRow('TMDB requests today', app.tmdbToday, app.tmdbDailyCap, { extra: 'your daily cap' }));
+  if (app.emailsPerDay) card.appendChild(meterRow('Emails sent today', app.emailsToday, app.emailsPerDay, { extra: "Watchlog's own limit" }));
+}
+
+function renderUsage() {
+  const { wrap, head, card } = section('Usage', 'usage');
+  const updated = el('span', 'admin-usage__when', '');
+  const refresh = smallButton('Refresh', 'pill', () => loadUsage(card, updated, true));
+  head.append(updated, refresh);
+  if (lastUsage) {
+    fillUsage(card, lastUsage);
+    updated.textContent = `Updated ${when(lastUsage.fetchedAt)} · days in UTC`;
+  } else {
+    card.appendChild(row('Loading…', null));
+    loadUsage(card, updated, false);
+  }
+  return wrap;
+}
+
+async function loadUsage(card, updated, fresh) {
+  try {
+    lastUsage = await adminRequest('GET', `/usage${fresh ? '?fresh=1' : ''}`);
+    fillUsage(card, lastUsage);
+    updated.textContent = `Updated ${when(lastUsage.fetchedAt)} · days in UTC`;
+    const errors = document.getElementById('server-errors');
+    if (errors) errors.replaceWith(renderErrors(lastUsage.errors));
+  } catch (err) {
+    card.innerHTML = '';
+    card.appendChild(row("Couldn't load usage", err.message || 'Try again.'));
+  }
+}
+
+function renderErrors(errors) {
+  const { wrap, head, card } = section('Server errors', 'server-errors');
+  if (!errors) {
+    card.appendChild(row('Loading…', null));
+    return wrap;
+  }
+  if (!errors.length) {
+    card.appendChild(row('No errors recorded', 'Unexpected server errors, and failed notifications, backups and emails, show up here.'));
+    return wrap;
+  }
+  head.appendChild(smallButton('Clear', 'pill', async () => {
+    await act(() => adminRequest('DELETE', '/errors'));
+    lastUsage = { ...lastUsage, errors: [] };
+    const current = document.getElementById('server-errors');
+    if (current) current.replaceWith(renderErrors([]));
+  }));
+  errors.forEach(e => card.appendChild(row(e.source, `${e.message} · ${when(e.at)}`)));
+  return wrap;
+}
+
 // ---------- Drawing the page ----------
 
 async function render() {
@@ -559,7 +664,7 @@ async function render() {
     const grid = el('div', 'admin-grid');
     const main = el('div', 'admin-main');
     const aside = el('aside', 'admin-aside');
-    main.append(renderRequests(users), renderUsers(users), renderActivity(entries));
+    main.append(renderRequests(users), renderUsage(), renderUsers(users), renderActivity(entries), renderErrors(lastUsage && lastUsage.errors));
     aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderBackups(overview), renderPush(overview.push));
     grid.append(main, aside);
     adminEl.appendChild(grid);
@@ -568,12 +673,14 @@ async function render() {
       renderPush(overview.push),
       renderRequests(users),
       renderNumbers(overview),
+      renderUsage(),
       renderSignupMode(overview.settings),
       renderInvites(invites),
       renderUsers(users),
       renderTmdb(overview.settings),
       renderBackups(overview),
       renderActivity(entries),
+      renderErrors(lastUsage && lastUsage.errors),
     );
   }
   window.scrollTo(0, scroll);

@@ -11,6 +11,7 @@ import { handleApi, isApiPath } from './api.js';
 import { runBackup, BACKUP_CRON } from './backup.js';
 import { runCleanup } from './cleanup.js';
 import { runNotifications } from './notifications.js';
+import { recordError } from './errors.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -24,7 +25,10 @@ export default {
     if (controller.cron !== BACKUP_CRON) {
       ctx.waitUntil(runNotifications(env, { now })
         .then(result => console.log('Notifications', JSON.stringify(result)))
-        .catch(error => console.error('Notifications failed', error && error.stack ? error.stack : error)));
+        .catch(error => {
+          console.error('Notifications failed', error && error.stack ? error.stack : error);
+          return recordError(env, 'notifications', error);
+        }));
       return;
     }
     ctx.waitUntil((async () => {
@@ -33,11 +37,13 @@ export default {
         console.log('Cleanup done', JSON.stringify(await runCleanup(env, now)));
       } catch (error) {
         console.error('Cleanup failed', error && error.stack ? error.stack : error);
+        await recordError(env, 'cleanup', error);
       }
       try {
         console.log('Database backup saved', JSON.stringify(await runBackup(env, { now })));
       } catch (error) {
         console.error('Database backup failed', error && error.stack ? error.stack : error);
+        await recordError(env, 'backup', error);
       }
     })());
   },

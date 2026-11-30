@@ -16,6 +16,7 @@
 
 import { ApiError } from './router.js';
 import { sha256, rateLimit, nowIso, BURST_LIMITS } from './auth.js';
+import { recordError } from './errors.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
 const DEFAULT_FROM = 'Watchlog <no-reply@watchlogtracker.com>';
@@ -82,8 +83,9 @@ export async function sendEmail(env, { to, subject, text }, { fetchImpl = fetch 
 
 // For notices nobody is waiting on: a failure is logged, never thrown.
 export function sendNotice(env, message, options) {
-  return sendEmail(env, message, options).catch(error => {
+  return sendEmail(env, message, options).catch(async error => {
     console.error('Notice email not sent', error && error.code ? error.code : error);
+    await recordError(env, 'email', error);
     return { ok: false };
   });
 }

@@ -1047,6 +1047,13 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
 .page-head { display: flex; flex-direction: column; gap: var(--space-4); }
 .page-note { margin: 0; font-size: 13px; color: var(--text-muted); }
 
+/* Admin: Usage meters (admin.js renderUsage) and the server errors list. */
+.admin-usage__when { margin-left: auto; font-size: 12px; color: var(--text-muted); }
+.admin-meter .settings-row__text { gap: 4px; }
+.admin-meter .tt-progress { margin-top: 4px; }
+.admin-meter--high .tt-progress__fill { background: var(--danger); }
+.admin-meter--high .settings-row__sub { color: var(--danger); }
+
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   html:not(.is-native) body.has-shell { display: flex; flex-direction: column; min-height: 100vh; }
   html:not(.is-native) body.has-shell > main { flex-grow: 1; width: 100%; }

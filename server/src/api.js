@@ -20,6 +20,7 @@ import './routes/sync.js';
 import './routes/push.js';
 import './routes/admin.js';
 import './routes/friends.js';
+import { recordErrorLater } from './errors.js';
 
 export { API_PREFIX };
 
@@ -86,6 +87,7 @@ export async function handleApi(request, env, ctx) {
       response = apiError(error.status, error.error, error.message, error.extra);
     } else {
       console.error('API error', request.method, pathname, error && error.stack ? error.stack : error);
+      recordErrorLater(env, ctx, `${request.method} ${pathname}`, error);
       response = apiError(500, 'server_error', 'Something went wrong on the server.');
     }
   }
