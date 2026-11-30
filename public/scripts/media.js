@@ -375,7 +375,7 @@ function buildSiteFooter() {
   tmdb.appendChild(logo);
   const credit = el('p', null, 'This app uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Each profile uses its own TMDB API key. Get a free one at ');
   const link = el('a', null, 'themoviedb.org');
-  link.href = 'https://www.themoviedb.org/settings/api';
+  link.href = 'https://www.themoviedb.org';
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   credit.appendChild(link);
