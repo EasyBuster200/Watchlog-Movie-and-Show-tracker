@@ -94,6 +94,8 @@ const TT_ICON_PATHS = {
   star: ['M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'],
   chevron: ['M9 6l6 6-6 6'],
   'chevron-left': ['M15 6l-6 6 6 6'],
+  'chevron-up': ['M6 15l6-6 6 6'],
+  'chevron-down': ['M6 9l6 6 6-6'],
   play: ['M7 4.5v15l12-7.5z'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
   plus: ['M12 5v14', 'M5 12h14'],

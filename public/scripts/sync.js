@@ -58,7 +58,8 @@ function syncRecordForFavorite(row) {
   return {
     kind: 'favorite',
     key: row.key,
-    data: { mediaType: row.mediaType, tmdbId: row.tmdbId, favoritedAt: row.favoritedAt, ...pickSummaryFields(row) },
+    // featured: its place (1-7) among the favourites picked for Profile, or null.
+    data: { mediaType: row.mediaType, tmdbId: row.tmdbId, favoritedAt: row.favoritedAt, featured: row.featured || null, ...pickSummaryFields(row) },
   };
 }
 

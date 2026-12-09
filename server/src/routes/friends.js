@@ -342,9 +342,9 @@ route('GET', '/friends/:id/library', async ({ request, env, params }) => {
   const none = { results: [] };
   const [favorites, lists, items, movies, shows] = await Promise.all([
     share.favorites ? env.DB.prepare(`SELECT json_extract(data, '$.mediaType') AS mediaType, CAST(json_extract(data, '$.tmdbId') AS INTEGER) AS tmdbId,
-                           json_extract(data, '$.favoritedAt') AS favoritedAt, ${summary}
+                           json_extract(data, '$.favoritedAt') AS favoritedAt, json_extract(data, '$.featured') AS featured, ${summary}
                       FROM sync_records WHERE account_id = ? AND kind = 'favorite' AND deleted = 0
-                     ORDER BY favoritedAt DESC`).bind(id).all() : none,
+                     ORDER BY featured IS NULL, featured, favoritedAt DESC`).bind(id).all() : none,
     share.lists ? env.DB.prepare(`SELECT record_key AS syncId, json_extract(data, '$.name') AS name, json_extract(data, '$.createdAt') AS createdAt
                       FROM sync_records WHERE account_id = ? AND kind = 'list' AND deleted = 0 ORDER BY createdAt`).bind(id).all() : none,
     share.lists || share.watchlist ? env.DB.prepare(`SELECT json_extract(data, '$.list') AS list, json_extract(data, '$.mediaType') AS mediaType,

@@ -184,6 +184,9 @@ test('a friend library shows as much as they share, and only to friends', async 
   record(env, ana, 'watched_episode', '1399:1:1', { showId: 1399, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-11-03T00:00:00.000Z' });
   record(env, ana, 'watched_episode', '1399:1:2', { showId: 1399, seasonNumber: 1, episodeNumber: 2, watchedAt: '2026-11-04T00:00:00.000Z' });
   record(env, ana, 'favorite', 'tv:1399', { mediaType: 'tv', tmdbId: 1399, favoritedAt: '2026-11-05T00:00:00.000Z', title: 'Dragons' });
+  // Picked for Profile (featured): first, in their order, ahead of newer favourites.
+  record(env, ana, 'favorite', 'movie:11', { mediaType: 'movie', tmdbId: 11, favoritedAt: '2026-11-01T00:00:00.000Z', featured: 2, title: 'Picked second' });
+  record(env, ana, 'favorite', 'movie:12', { mediaType: 'movie', tmdbId: 12, favoritedAt: '2026-10-01T00:00:00.000Z', featured: 1, title: 'Picked first' });
   record(env, ana, 'list', 'l-1', { name: 'Horror', createdAt: '2026-11-01T00:00:00.000Z' });
   record(env, ana, 'list_item', 'l-1:movie:694', { list: 'l-1', mediaType: 'movie', tmdbId: 694, addedAt: '2026-11-06T00:00:00.000Z' });
   record(env, ana, 'list_item', 'watchlist:movie:603', { list: 'watchlist', mediaType: 'movie', tmdbId: 603, addedAt: '2026-11-07T00:00:00.000Z' });
@@ -197,7 +200,7 @@ test('a friend library shows as much as they share, and only to friends', async 
   assert.deepEqual(everything.shares, { watched: true, watchlist: true, lists: true, favorites: true });
   assert.deepEqual(everything.movies.map(m => [m.tmdbId, m.title]), [[550, 'Fight Club']], 'deleted records stay out');
   assert.deepEqual(everything.shows, [{ tmdbId: 1399, episodes: 2, lastWatchedAt: '2026-11-04T00:00:00.000Z' }]);
-  assert.deepEqual(everything.favorites.map(f => f.tmdbId), [1399]);
+  assert.deepEqual(everything.favorites.map(f => [f.tmdbId, f.featured]), [[12, 1], [11, 2], [1399, null]]);
   assert.deepEqual(everything.lists.map(l => [l.name, l.items.map(i => i.tmdbId)]), [['Horror', [694]]]);
   assert.deepEqual(everything.watchlist.map(i => i.tmdbId), [603]);
   assert.ok(!JSON.stringify(everything).includes('theme'), 'preferences are never shared');
@@ -208,7 +211,7 @@ test('a friend library shows as much as they share, and only to friends', async 
   assert.equal(lists.shows, undefined);
   assert.equal(lists.watchlist, undefined);
   assert.equal(lists.lists.length, 1);
-  assert.equal(lists.favorites.length, 1);
+  assert.equal(lists.favorites.length, 3);
 
   await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { watched: false, watchlist: false, lists: false, favorites: false, activity: false, titles: false } } });
   const nothing = (await api(env, 'GET', `/v1/friends/${ana.id}/library`, { token: rui.token })).body;

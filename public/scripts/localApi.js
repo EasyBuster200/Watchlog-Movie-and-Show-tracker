@@ -860,13 +860,51 @@ function invalidMediaType(mediaType) {
   return !['movie', 'tv'].includes(mediaType);
 }
 
+// The favourites picked for Profile (decided with the user: up to this many per type, in the
+// person's order; friends see them first too).
+const FEATURED_FAVORITES_MAX = 7;
+
+// Newest first. ?featured=true: only the picked ones, in their order, or, when none are picked,
+// the newest (Profile's rows). Each item carries favoritedAt (the see-all page mixes movies and
+// shows by it) and featured (its place, or null).
 async function enrichedFavorites(db, mediaType, searchParams) {
-  const rows = await dbGetAllByIndex(db, 'favorites', 'mediaType', mediaType);
-  // favoritedAt lets the see-all page put movies and shows together, newest first.
+  let rows = (await dbGetAllByIndex(db, 'favorites', 'mediaType', mediaType))
+    .sort((a, b) => String(b.favoritedAt || '').localeCompare(String(a.favoritedAt || '')));
+  if (searchParams.get('featured') === 'true') {
+    const featured = rows.filter(r => r.featured).sort((a, b) => a.featured - b.featured);
+    if (featured.length) rows = featured;
+  }
   return Promise.all(
-    applyLimit(rows, searchParams).map(async r => ({ ...(await summaryFromRowOrFetch(db, 'favorites', r, mediaType)), favoritedAt: r.favoritedAt || null }))
+    applyLimit(rows, searchParams).map(async r => ({
+      ...(await summaryFromRowOrFetch(db, 'favorites', r, mediaType)),
+      favoritedAt: r.favoritedAt || null,
+      featured: r.featured || null,
+    }))
   );
 }
+
+// Picks the favourites shown on Profile: { ids: [tmdbId, ...] } in order, at most
+// FEATURED_FAVORITES_MAX; an empty list goes back to the newest. Only changed rows sync.
+route('PUT', '/api/favorites/:mediaType/featured', async ({ mediaType }, searchParams, getBody) => {
+  if (invalidMediaType(mediaType)) return jsonResponse({ error: 'mediaType must be movie or tv' }, 400);
+  const body = (await getBody()) || {};
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(Number))].filter(Number.isInteger) : null;
+  if (!ids) return jsonResponse({ error: 'ids must be a list of TMDB ids' }, 400);
+  if (ids.length > FEATURED_FAVORITES_MAX) return jsonResponse({ error: `Pick at most ${FEATURED_FAVORITES_MAX}.` }, 400);
+  const db = await getDb();
+  const rows = await dbGetAllByIndex(db, 'favorites', 'mediaType', mediaType);
+  const changed = [];
+  for (const row of rows) {
+    const place = ids.indexOf(row.tmdbId) + 1 || null;
+    if ((row.featured || null) === place) continue;
+    const next = { ...row, featured: place };
+    if (!place) delete next.featured;
+    await dbPut(db, 'favorites', next);
+    changed.push(syncRecordForFavorite(next));
+  }
+  if (changed.length) await recordSyncChanges(db, changed);
+  return jsonResponse({ featured: ids.filter(id => rows.some(r => r.tmdbId === id)) });
+});
 
 route('GET', '/api/favorites/ids', async () => {
   const db = await getDb();

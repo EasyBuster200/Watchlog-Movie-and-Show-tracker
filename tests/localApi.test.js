@@ -169,6 +169,29 @@ test('favorites: POST/ids/list/DELETE round trip', async () => {
   assert.deepEqual((await api('GET', '/api/favorites/ids')).body, { movie: [], tv: [2] });
 });
 
+test('favorites: newest first, and the picked ones (featured) shown on Profile in their order', async () => {
+  const { api, put } = createApp();
+  for (let id = 1; id <= 9; id++) {
+    await put('favorites', { key: `movie:${id}`, mediaType: 'movie', tmdbId: id, title: `M${id}`, favoritedAt: `2026-01-0${id}T00:00:00.000Z` });
+  }
+  const titles = async path => (await api('GET', path)).body.map(m => m.title);
+  assert.deepEqual(await titles('/api/favorites/movies?limit=3'), ['M9', 'M8', 'M7']);
+  // Nothing picked: Profile gets the newest.
+  assert.deepEqual(await titles('/api/favorites/movies?featured=true&limit=7'), ['M9', 'M8', 'M7', 'M6', 'M5', 'M4', 'M3']);
+
+  assert.equal((await api('PUT', '/api/favorites/movie/featured', { ids: [1, 2, 3, 4, 5, 6, 7, 8] })).status, 400);
+  assert.equal((await api('PUT', '/api/favorites/movie/featured', { ids: [2, 5, 1] })).status, 200);
+  assert.deepEqual(await titles('/api/favorites/movies?featured=true&limit=7'), ['M2', 'M5', 'M1']);
+  const all = (await api('GET', '/api/favorites/movies')).body;
+  assert.deepEqual(all.filter(m => m.featured).map(m => [m.title, m.featured]), [['M5', 2], ['M2', 1], ['M1', 3]]);
+
+  // Re-picking moves and clears; an empty pick goes back to the newest.
+  await api('PUT', '/api/favorites/movie/featured', { ids: [5] });
+  assert.deepEqual(await titles('/api/favorites/movies?featured=true&limit=7'), ['M5']);
+  await api('PUT', '/api/favorites/movie/featured', { ids: [] });
+  assert.equal((await titles('/api/favorites/movies?featured=true&limit=7'))[0], 'M9');
+});
+
 // --- stats ----------------------------------------------------------------------------------
 
 test('the ratings store is removed from databases created before ratings were dropped', async () => {

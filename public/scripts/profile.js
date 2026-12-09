@@ -170,11 +170,15 @@ async function loadWebCharts() {
 // live episode counts), so the previews ask the API for only this many (?limit=).
 const WATCHED_PREVIEW_LIMIT = 8;
 
+// The favourite rows show the ones the person picked (Edit, up to FEATURED_FAVORITES on each),
+// in their order, or the newest when none are picked (decided with the user).
+const FEATURED_FAVORITES = 7;
+
 const MEDIA_SECTIONS = [
   { url: '/api/watched/movies/details', containerId: 'watched-movies-container', empty: 'No watched movies yet.' },
-  { url: '/api/favorites/movies', containerId: 'favorite-movies-container', empty: 'No favourite movies yet.' },
+  { url: '/api/favorites/movies', containerId: 'favorite-movies-container', empty: 'No favourite movies yet.', featured: 'movie' },
   { url: '/api/watched/shows', containerId: 'watched-shows-container', empty: 'No shows tracked yet.', showProgress: true },
-  { url: '/api/favorites/tv', containerId: 'favorite-shows-container', empty: 'No favourite shows yet.' },
+  { url: '/api/favorites/tv', containerId: 'favorite-shows-container', empty: 'No favourite shows yet.', featured: 'tv' },
 ];
 
 let actionContext = null;
@@ -183,8 +187,13 @@ async function renderSection(section) {
   const container = document.getElementById(section.containerId);
   if (section.showProgress && !container.children.length) renderSkeletonRow(container, 3);
 
-  const items = await fetchJson(`${section.url}?limit=${WATCHED_PREVIEW_LIMIT}`);
+  const query = section.featured ? `featured=true&limit=${FEATURED_FAVORITES}` : `limit=${WATCHED_PREVIEW_LIMIT}`;
+  const items = await fetchJson(`${section.url}?${query}`);
   container.innerHTML = '';
+  if (section.featured) {
+    const editBtn = document.querySelector(`.favorite-edit[data-featured="${section.featured}"]`);
+    if (editBtn) editBtn.hidden = items.length === 0;
+  }
   if (items.length === 0) {
     container.appendChild(el('p', 'empty-note', section.empty));
     return;
@@ -194,6 +203,100 @@ async function renderSection(section) {
     if (section.showProgress && item.total != null) addCardDetail(card, `${item.watched}/${item.total} episodes watched`);
     attachStandardActions(card, item, actionContext, { onChange: refreshAll });
     container.appendChild(card);
+  });
+}
+
+// ---------- Picking the favourites shown on Profile ----------
+// A dialog: "On your profile" (the picks, in order, with up / down / remove) over every other
+// favourite of that type (tap to add, while fewer than FEATURED_FAVORITES are picked). Save
+// sends the order (PUT /api/favorites/:type/featured), which syncs, so friends see it too.
+async function editFeaturedFavorites(mediaType) {
+  const all = await fetchJson(`/api/favorites/${mediaType === 'tv' ? 'tv' : 'movies'}`);
+  if (!all.length) return;
+  let picked = all.filter(i => i.featured).sort((a, b) => a.featured - b.featured).map(i => i.tmdbId);
+  const byId = new Map(all.map(i => [i.tmdbId, i]));
+  const noun = mediaType === 'tv' ? 'shows' : 'movies';
+
+  const { overlay, modal } = openDialog();
+  modal.classList.add('featured-picker');
+  modal.appendChild(el('h2', null, `Favourite ${noun} on your profile`));
+  modal.appendChild(el('p', null, `Pick up to ${FEATURED_FAVORITES}. They show in this order, to you and your friends. Pick none to show your newest.`));
+  const body = el('div', 'featured-picker__body');
+  modal.appendChild(body);
+
+  function itemRow(item, extra) {
+    const row = el('div', 'featured-picker__row');
+    const thumb = el('div', 'featured-picker__thumb');
+    thumb.appendChild(buildPosterArt(item.title, posterUrl(item.posterPath)));
+    row.appendChild(thumb);
+    const text = el('div', 'featured-picker__text');
+    text.appendChild(el('span', 'featured-picker__title', item.title));
+    if (item.year) text.appendChild(el('span', 'featured-picker__meta', String(item.year)));
+    row.appendChild(text);
+    extra(row);
+    return row;
+  }
+  function iconButton(icon, label, onClick, disabled = false) {
+    const b = el('button', 'tt-btn tt-btn--ghost tt-btn--icon featured-picker__btn');
+    b.type = 'button';
+    b.innerHTML = ttIcon(icon, { size: 18 });
+    b.setAttribute('aria-label', label);
+    b.disabled = disabled;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  const move = (index, by) => {
+    const next = picked.slice();
+    [next[index], next[index + by]] = [next[index + by], next[index]];
+    picked = next;
+    draw();
+  };
+
+  function draw() {
+    body.innerHTML = '';
+    body.appendChild(el('h3', 'featured-picker__label', `On your profile · ${picked.length}/${FEATURED_FAVORITES}`));
+    if (!picked.length) body.appendChild(el('p', 'featured-picker__empty', `None picked: your newest ${noun} show.`));
+    picked.forEach((id, index) => {
+      const item = byId.get(id);
+      body.appendChild(itemRow(item, row => {
+        row.prepend(el('span', 'featured-picker__place', String(index + 1)));
+        row.appendChild(iconButton('chevron-up', `Move ${item.title} up`, () => move(index, -1), index === 0));
+        row.appendChild(iconButton('chevron-down', `Move ${item.title} down`, () => move(index, 1), index === picked.length - 1));
+        row.appendChild(iconButton('close', `Take ${item.title} off your profile`, () => { picked = picked.filter(p => p !== id); draw(); }));
+      }));
+    });
+    const rest = all.filter(i => !picked.includes(i.tmdbId));
+    if (rest.length) {
+      body.appendChild(el('h3', 'featured-picker__label', `Your favourite ${noun}`));
+      const full = picked.length >= FEATURED_FAVORITES;
+      rest.forEach(item => {
+        body.appendChild(itemRow(item, row => {
+          row.appendChild(iconButton('plus', `Show ${item.title} on your profile`, () => { picked = [...picked, item.tmdbId]; draw(); }, full));
+        }));
+      });
+    }
+  }
+  draw();
+
+  const actions = el('div', 'confirm-actions');
+  const cancel = dialogButton('Cancel', 'secondary');
+  const save = dialogButton('Save', 'primary');
+  actions.append(cancel, save);
+  modal.appendChild(actions);
+  const close = () => overlay.remove();
+  cancel.addEventListener('click', close);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    const response = await fetch(`/api/favorites/${mediaType}/featured`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: picked }),
+    });
+    if (!response.ok) {
+      save.disabled = false;
+      return;
+    }
+    close();
+    MEDIA_SECTIONS.filter(s => s.featured === mediaType).forEach(renderSection);
   });
 }
 
@@ -295,6 +398,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   renderFriendsLink(user);
   renderAutoBackupStatus(user);
+  document.querySelectorAll('.favorite-edit').forEach(btn => btn.addEventListener('click', () => editFeaturedFavorites(btn.dataset.featured)));
   // The page-load run (autoBackup.js) may finish after this renders - refresh once it has.
   if (isNativeApp()) {
     setTimeout(async () => {
