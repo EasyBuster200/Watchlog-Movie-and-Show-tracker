@@ -631,12 +631,11 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .profile-card__name { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .profile-card__name h1 { font-size: 22px; line-height: 28px; font-weight: 600; }
 .profile-card__menu { align-self: flex-start; margin: -8px -8px 0 0; }
-.profile-card__status { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-top: 1px solid var(--border-subtle); }
-.profile-card__status-icon { color: var(--success); display: flex; padding-top: 1px; }
-.profile-card__status-icon.is-warning { color: var(--danger); }
-.profile-card__status-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.profile-card__status-title { font-size: 13px; font-weight: 500; }
-.profile-card__status-detail { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.profile-card__since { display: block; min-width: 0; }
+.profile-card__since .backup-mark { vertical-align: middle; margin-left: 6px; }
+.backup-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--success); color: #fff; cursor: pointer; }
+.backup-mark[hidden] { display: none; }
+.backup-mark.is-warning { background: var(--danger); }
 
 /* ---------- Stats ---------- */
 .chart-card {
@@ -1529,8 +1528,9 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .web-profile__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); }
   html:not(.is-native) .web-profile__backup { display: inline-flex; align-items: center; gap: 8px; }
   html:not(.is-native) .web-profile__dot { color: var(--text-muted); }
-  html:not(.is-native) .web-profile__backup-icon { display: inline-flex; color: var(--success); }
-  html:not(.is-native) .web-profile__backup.is-warning .web-profile__backup-icon { color: var(--danger); }
+  html:not(.is-native) .web-profile__backup-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--success); color: #fff; }
+  html:not(.is-native) .web-profile__backup-icon .tt-icon { stroke-width: 2.6; }
+  html:not(.is-native) .web-profile__backup.is-warning .web-profile__backup-icon { background: var(--danger); }
   html:not(.is-native) .web-profile__actions { margin-left: auto; display: flex; gap: 12px; }
   html:not(.is-native) .web-profile__actions a.tt-btn { text-decoration: none; color: var(--text-primary); }
   html:not(.is-native) .web-profile__stats { display: flex; margin-left: -28px; }

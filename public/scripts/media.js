@@ -1763,7 +1763,8 @@ function confirmDialog({ title = null, message, confirmLabel = 'OK', cancelLabel
     cancel.addEventListener('click', () => close(false));
     const ok = dialogButton(confirmLabel, danger ? 'danger' : 'primary');
     ok.addEventListener('click', () => close(true));
-    actions.appendChild(cancel);
+    // cancelLabel: null gives a one-button notice.
+    if (cancelLabel) actions.appendChild(cancel);
     actions.appendChild(ok);
     modal.appendChild(actions);
     overlay.addEventListener('click', event => { if (event.target === overlay) close(false); });

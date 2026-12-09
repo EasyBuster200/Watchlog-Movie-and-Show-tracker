@@ -35,7 +35,7 @@ const WEB_PROFILE_TABS = [
   ['Overview', 'profile.html'],
   ['Movies', 'media-list.html?source=watched&type=movie'],
   ['Shows', 'media-list.html?source=watched&type=tv'],
-  ['Favourites', 'media-list.html?source=favorites&type=movie'],
+  ['Favourites', 'media-list.html?source=favorites'],
   ['Lists', 'lists.html'],
 ];
 
@@ -202,21 +202,30 @@ async function refreshAll() {
   await Promise.all([loadStats(), ...MEDIA_SECTIONS.map(renderSection)]);
 }
 
-// The status row under the profile: last backup and where it went, or what went wrong.
+// The backup state: a green tick or a red × (decided with the user: no words beside it), with
+// the last backup and where it went, or what went wrong, in its tooltip / tap.
 function showBackupStatus(title, detail, { warning = false } = {}) {
   if (webProfile) {
     webProfile.backup.innerHTML = '';
     webProfile.backup.classList.toggle('is-warning', warning);
     webProfile.backup.appendChild(el('span', 'web-profile__dot', '·'));
+    // Just the state, as a round mark (decided with the user): green tick backed up, red × not.
+    // The words stay in the tooltip and for screen readers.
     const icon = el('span', 'web-profile__backup-icon');
-    icon.innerHTML = ttIcon('cloud', { size: 16 });
-    webProfile.backup.append(icon, el('span', null, title));
-    webProfile.backup.title = detail || '';
+    icon.innerHTML = ttIcon(warning ? 'close' : 'check', { size: 14 });
+    webProfile.backup.appendChild(icon);
+    const label = detail ? `${title}. ${detail}` : title;
+    webProfile.backup.title = label;
+    webProfile.backup.setAttribute('role', 'img');
+    webProfile.backup.setAttribute('aria-label', label);
   }
-  document.getElementById('backup-status').hidden = false;
-  document.getElementById('backup-status-title').textContent = title;
-  document.getElementById('backup-status-detail').textContent = detail || '';
-  document.getElementById('backup-status-icon').classList.toggle('is-warning', warning);
+  // Phones: the same mark beside "since …"; no hover on a phone, so tapping it says what it means.
+  const mark = document.getElementById('backup-status');
+  mark.hidden = false;
+  mark.classList.toggle('is-warning', warning);
+  mark.innerHTML = ttIcon(warning ? 'close' : 'check', { size: 14, strokeWidth: 2.6 });
+  mark.setAttribute('aria-label', detail ? `${title}. ${detail}` : title);
+  mark.onclick = () => confirmDialog({ title, message: detail || title, confirmLabel: 'OK', cancelLabel: null });
 }
 
 function formatBackupDate(iso) {

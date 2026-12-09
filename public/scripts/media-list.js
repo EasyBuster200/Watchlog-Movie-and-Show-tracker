@@ -1,6 +1,7 @@
 // The "See all" page: one grid template for every full list in the app, picked by ?source=.
 //   watched / favorites (&type=movie|tv)  - your watched or favourite movies/shows. Watched
-//                                           shows get status chips (?filter=).
+//                                           shows get status chips (?filter=). Favourites with
+//                                           no type: movies and shows together, newest first.
 //   list (&id=, optional &type=)          - one of your lists, or the Watchlist. Posters get a
 //                                           remove ×, a tile to add titles, and a Delete menu.
 //   trending / popular / upcoming / recommended (&type=), similar (&type=&id=)
@@ -74,7 +75,8 @@ function getState() {
     type = 'tv';
     filter = 'watching';
   }
-  if (source !== 'list' && !type) type = 'movie';
+  // Favourites with no type list movies and shows together (Profile's Favourites tab).
+  if (source !== 'list' && source !== 'favorites' && !type) type = 'movie';
   return { source, type, filter, id: params.get('id'), sort: 'recent', page: 1, items: [], totalPages: 1, genres: [], itemGenres: null, genreNames: new Map() };
 }
 
@@ -261,7 +263,7 @@ function renderGrid(state, context) {
   if (items.length === 0 && state.source !== 'list') {
     if (isShowList(state)) emptyEl.textContent = SHOW_FILTER_EMPTY[state.filter];
     else if (isFeed(state)) emptyEl.textContent = 'Nothing here yet.';
-    else emptyEl.textContent = `No ${state.source === 'favorites' ? 'favourite' : 'watched'} ${TYPE_LABELS[state.type].toLowerCase()} yet.`;
+    else emptyEl.textContent = `No ${state.source === 'favorites' ? 'favourite' : 'watched'} ${state.type ? TYPE_LABELS[state.type].toLowerCase() : 'movies or shows'} yet.`;
   }
 
   if (isShowList(state)) {
@@ -351,6 +353,9 @@ async function loadLocal(state, context) {
   if (state.source === 'list') {
     items = await fetchJson(`/api/lists/${state.listId}/items`);
     if (state.type) items = items.filter(item => item.mediaType === state.type);
+  } else if (state.source === 'favorites' && !state.type) {
+    const [movies, shows] = await Promise.all([fetchJson(LOCAL_ENDPOINTS['favorites:movie']), fetchJson(LOCAL_ENDPOINTS['favorites:tv'])]);
+    items = [...movies, ...shows].sort((a, b) => String(b.favoritedAt || '').localeCompare(String(a.favoritedAt || '')));
   } else {
     items = await fetchJson(LOCAL_ENDPOINTS[`${state.source}:${state.type}`]);
   }
@@ -448,7 +453,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     nav.dataset.active = state.type === 'tv' ? 'shows' : 'movies';
     document.querySelector('[data-back]').dataset.back = state.type === 'tv' ? 'shows.html' : 'movies.html';
   } else {
-    title = `${state.source === 'favorites' ? 'Favourite' : 'Watched'} ${TYPE_LABELS[state.type]}`;
+    title = state.type ? `${state.source === 'favorites' ? 'Favourite' : 'Watched'} ${TYPE_LABELS[state.type]}` : 'Favourites';
   }
   heading.textContent = title;
   document.title = title;

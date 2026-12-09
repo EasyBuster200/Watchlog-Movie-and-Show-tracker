@@ -862,8 +862,9 @@ function invalidMediaType(mediaType) {
 
 async function enrichedFavorites(db, mediaType, searchParams) {
   const rows = await dbGetAllByIndex(db, 'favorites', 'mediaType', mediaType);
+  // favoritedAt lets the see-all page put movies and shows together, newest first.
   return Promise.all(
-    applyLimit(rows, searchParams).map(r => summaryFromRowOrFetch(db, 'favorites', r, mediaType))
+    applyLimit(rows, searchParams).map(async r => ({ ...(await summaryFromRowOrFetch(db, 'favorites', r, mediaType)), favoritedAt: r.favoritedAt || null }))
   );
 }
 
