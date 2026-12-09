@@ -17,6 +17,9 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (isApiPath(url.pathname)) return handleApi(request, env, ctx);
+    // A friend's share link, /u/<username> (routes/friends.js), opens the Friends page on them.
+    const shareLink = /^\/u\/([A-Za-z0-9_.]{3,20})\/?$/.exec(url.pathname);
+    if (shareLink) return Response.redirect(`${url.origin}/friends?add=${encodeURIComponent(shareLink[1].toLowerCase())}`, 302);
     return env.ASSETS.fetch(request);
   },
 

@@ -1,13 +1,13 @@
 // The Watchlist (bookmarks.html): everything saved to the profile's default list, as a Movies
-// row and a Shows row, with a search field that filters both. Each poster's × removes it.
+// row and a Shows row (no search field, decided with the user; See all opens each in full, with
+// sorting and a genre filter). Each poster's × removes it.
 
 let watchlistItems = [];
 let watchlistId = null;
 let actionContext = null;
 
 function renderWatchlist() {
-  const query = document.getElementById('watchlist-search').value.trim().toLowerCase();
-  const visible = watchlistItems.filter(item => !query || item.title.toLowerCase().includes(query));
+  const visible = watchlistItems;
   document.getElementById('watchlist-count').textContent =
     `${watchlistItems.length} title${watchlistItems.length === 1 ? '' : 's'} to watch`;
 
@@ -44,7 +44,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (!watchlistId) return;
   watchlistItems = await fetchJson(`/api/lists/${watchlistId}/items`);
 
-  document.getElementById('watchlist-search').addEventListener('input', renderWatchlist);
   // Marking a movie watched here takes it off the Watchlist (localApi.js), so drop its card.
   document.addEventListener(TITLE_WATCHED_EVENT, ({ detail }) => {
     watchlistItems = watchlistItems.filter(i => !(i.tmdbId === detail.tmdbId && i.mediaType === detail.mediaType));

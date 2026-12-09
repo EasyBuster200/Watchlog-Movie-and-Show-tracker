@@ -270,3 +270,19 @@ a.tt-setrow:hover { background: var(--bg-raised); }
 .tt-option:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .tt-eprow__check:disabled { cursor: default; border-style: dashed; color: var(--text-muted); }
 .tt-eprow__check:disabled:hover { border-color: var(--border-subtle); color: var(--text-muted); }
+
+/* AiringCard */
+.tt-acard { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-family: var(--font-sans); }
+.tt-acard__media { position: relative; }
+.tt-acard__still { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--radius-md); overflow: hidden; background: var(--bg-raised); }
+.tt-acard__still img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tt-acard__still .tt-poster__ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.tt-acard--todo .tt-acard__still { box-shadow: inset 0 -3px 0 var(--accent-mark); }
+.tt-acard__badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); font-size: 11px; font-weight: 600; line-height: 18px; color: var(--text-primary); }
+.tt-acard__badge--accent { background: var(--accent); color: var(--on-accent); }
+.tt-acard__badge--muted { color: var(--text-secondary); }
+.tt-acard__link { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-decoration: none; color: var(--text-primary); }
+.tt-acard__show { font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-acard__ep { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-acard__when { font-size: 12px; line-height: 17px; color: var(--text-muted); }
+.tt-acard__link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: var(--radius-md); }

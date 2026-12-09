@@ -1,12 +1,16 @@
 // The "See all" page: one grid template for every full list in the app, picked by ?source=.
 //   watched / favorites (&type=movie|tv)  - your watched or favourite movies/shows. Watched
-//                                           shows get status chips (?filter=).
+//                                           shows get status chips (?filter=). Favourites with
+//                                           no type: movies and shows together, newest first.
 //   list (&id=, optional &type=)          - one of your lists, or the Watchlist. Posters get a
 //                                           remove ×, a tile to add titles, and a Delete menu.
 //   trending / popular / upcoming / recommended (&type=), similar (&type=&id=)
 //                                         - TMDB feeds, paged with Prev/Next.
-// Local sources can be sorted: Recently added / A–Z / Rating, from a BrowseHeader under the title
-// (sort menu; watched shows also get a Status filter in its sheet).
+// Local sources can be sorted (Recently added / Release date / Rating / A–Z) from a BrowseHeader
+// under the title (sort menu; watched shows also get a Status filter in its sheet). Lists (the
+// Watchlist and your own) also filter by genre (decided with the user, like Browse all): each
+// title's genres come from its TMDB details (the 7-day detail cache), looked up after the grid
+// shows, and only genres in the list are offered, with counts.
 
 const LOCAL_ENDPOINTS = {
   'watched:movie': '/api/watched/movies/details',
@@ -33,8 +37,9 @@ const SHOW_FILTER_EMPTY = {
 
 const SORTS = [
   { key: 'recent', label: 'Recently added' },
-  { key: 'title', label: 'A–Z' },
+  { key: 'release', label: 'Release date' },
   { key: 'rating', label: 'Rating' },
+  { key: 'title', label: 'A–Z' },
 ];
 
 const TYPE_LABELS = { movie: 'Movies', tv: 'Shows' };
@@ -45,6 +50,8 @@ function feedUrl(state, page) {
   if (source === 'trending') return `/api/tmdb/trending/${type}/day?language=en-US&page=${page}`;
   if (source === 'popular') return `/api/tmdb/discover/${type}?sort_by=popularity.desc&with_origin_country=${region}&language=en-US&page=${page}`;
   if (source === 'similar') return `/api/tmdb/${type}/${id}/recommendations?language=en-US&page=${page}`;
+  // A franchise universe from the detail page (TMDB keyword), in release order.
+  if (source === 'keyword') return `/api/tmdb/discover/${type}?with_keywords=${encodeURIComponent(id)}&sort_by=primary_release_date.asc&include_adult=false&language=en-US&page=${page}`;
   return null;
 }
 
@@ -54,6 +61,7 @@ const FEED_TITLES = {
   upcoming: () => 'Coming Soon',
   recommended: type => `Recommended ${TYPE_LABELS[type]}`,
   similar: () => 'More Like This',
+  keyword: () => new URLSearchParams(window.location.search).get('name') || 'Movies',
 };
 
 function getState() {
@@ -67,8 +75,9 @@ function getState() {
     type = 'tv';
     filter = 'watching';
   }
-  if (source !== 'list' && !type) type = 'movie';
-  return { source, type, filter, id: params.get('id'), sort: 'recent', page: 1, items: [], totalPages: 1 };
+  // Favourites with no type list movies and shows together (Profile's Favourites tab).
+  if (source !== 'list' && source !== 'favorites' && !type) type = 'movie';
+  return { source, type, filter, id: params.get('id'), sort: 'recent', page: 1, items: [], totalPages: 1, genres: [], itemGenres: null, genreNames: new Map() };
 }
 
 const isFeed = state => state.source in FEED_TITLES;
@@ -84,9 +93,42 @@ function sortedItems(state) {
     const status = SHOW_FILTERS.find(f => f.key === state.filter).status;
     if (status) items = items.filter(item => item.status === status);
   }
+  if (state.genres.length && state.itemGenres) {
+    items = items.filter(item => (state.itemGenres.get(itemKey(item)) || []).some(id => state.genres.includes(id)));
+  }
   if (state.sort === 'title') items = items.slice().sort((a, b) => sortKeyTitle(a.title).localeCompare(sortKeyTitle(b.title)));
+  if (state.sort === 'release') items = items.slice().sort((a, b) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')));
   if (state.sort === 'rating') items = items.slice().sort((a, b) => (Number(b.voteAverage) || 0) - (Number(a.voteAverage) || 0));
   return items;
+}
+
+const itemKey = item => `${item.mediaType}:${item.tmdbId}`;
+
+// A list's genres: each title's from its TMDB details, done once per page (a list is short, and
+// details come from the 7-day cache after the first time). Then the controls are drawn again.
+async function loadListGenres(state, context) {
+  if (state.source !== 'list' || state.itemGenres) return;
+  const pairs = await Promise.all(state.items.map(async item => {
+    try {
+      const details = await fetchJson(`/api/tmdb/${item.mediaType}/${item.tmdbId}`);
+      (details.genres || []).forEach(g => state.genreNames.set(g.id, g.name));
+      return [itemKey(item), (details.genres || []).map(g => g.id)];
+    } catch (error) {
+      return [itemKey(item), []];
+    }
+  }));
+  state.itemGenres = new Map(pairs);
+  renderControls(state, context);
+}
+
+// The genres in this list, most titles first, as { key, label, count }.
+function listGenreOptions(state) {
+  if (!state.itemGenres) return [];
+  const counts = new Map();
+  state.items.forEach(item => (state.itemGenres.get(itemKey(item)) || []).forEach(id => counts.set(id, (counts.get(id) || 0) + 1)));
+  return [...counts.entries()]
+    .map(([id, count]) => ({ key: id, label: state.genreNames.get(id) || 'Other', count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 // Laptops (the design's WebList): "Sort by" (and, for watched shows, "Show") as dropdowns in
@@ -110,6 +152,14 @@ function renderWebTools(state, context) {
   tools.innerHTML = '';
   if (!isFeed(state)) {
     tools.appendChild(webSelect('Sort by', SORTS, state.sort, sort => { state.sort = sort; renderGrid(state, context); }));
+  }
+  const genres = listGenreOptions(state);
+  if (genres.length) {
+    const options = [{ key: '', label: 'All genres' }, ...genres.map(g => ({ key: String(g.key), label: `${g.label} (${g.count})` }))];
+    tools.appendChild(webSelect('Genre', options, state.genres.length ? String(state.genres[0]) : '', value => {
+      state.genres = value ? [Number(value)] : [];
+      renderGrid(state, context);
+    }));
   }
   if (isShowList(state)) {
     tools.appendChild(webSelect('Show', SHOW_FILTERS, state.filter, filter => {
@@ -155,7 +205,7 @@ async function renameList(state) {
 async function deleteList(state) {
   const ok = await confirmDialog({
     title: 'Delete list?',
-    message: `Delete "${state.listName}"? The titles in it aren't affected. This can't be undone.`,
+    message: `Are you sure you want to delete "${state.listName}"? This action cannot be undone!`,
     confirmLabel: 'Delete',
     danger: true,
   });
@@ -171,13 +221,16 @@ function renderControls(state, context) {
   const sections = isShowList(state)
     ? [{ id: 'status', label: 'Status', kind: 'single', options: SHOW_FILTERS.map(f => ({ id: f.key, label: f.label })) }]
     : [];
+  const genres = listGenreOptions(state);
+  if (genres.length) sections.push({ id: 'genres', label: 'Genres', kind: 'multi', options: genres.map(g => ({ id: g.key, label: `${g.label} (${g.count})`, summary: g.label })) });
   const header = createBrowseHeader({
     sortOptions: SORTS.map(s => ({ id: s.key, label: s.label })),
     sort: state.sort,
     sections,
-    values: { status: state.filter },
+    values: { status: state.filter, genres: state.genres },
     onChange: ({ sort, values }) => {
       state.sort = sort;
+      if (genres.length) state.genres = values.genres || [];
       if (isShowList(state) && values.status !== state.filter) {
         state.filter = values.status;
         const url = new URL(window.location.href);
@@ -210,7 +263,7 @@ function renderGrid(state, context) {
   if (items.length === 0 && state.source !== 'list') {
     if (isShowList(state)) emptyEl.textContent = SHOW_FILTER_EMPTY[state.filter];
     else if (isFeed(state)) emptyEl.textContent = 'Nothing here yet.';
-    else emptyEl.textContent = `No ${state.source === 'favorites' ? 'favourite' : 'watched'} ${TYPE_LABELS[state.type].toLowerCase()} yet.`;
+    else emptyEl.textContent = `No ${state.source === 'favorites' ? 'favourite' : 'watched'} ${state.type ? TYPE_LABELS[state.type].toLowerCase() : 'movies or shows'} yet.`;
   }
 
   if (isShowList(state)) {
@@ -300,11 +353,16 @@ async function loadLocal(state, context) {
   if (state.source === 'list') {
     items = await fetchJson(`/api/lists/${state.listId}/items`);
     if (state.type) items = items.filter(item => item.mediaType === state.type);
+  } else if (state.source === 'favorites' && !state.type) {
+    const [movies, shows] = await Promise.all([fetchJson(LOCAL_ENDPOINTS['favorites:movie']), fetchJson(LOCAL_ENDPOINTS['favorites:tv'])]);
+    items = [...movies, ...shows].sort((a, b) => String(b.favoritedAt || '').localeCompare(String(a.favoritedAt || '')));
   } else {
     items = await fetchJson(LOCAL_ENDPOINTS[`${state.source}:${state.type}`]);
   }
   state.items = items;
+  state.itemGenres = null;
   renderGrid(state, context);
+  loadListGenres(state, context);
 }
 
 async function loadFeedPage(state, context) {
@@ -395,7 +453,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     nav.dataset.active = state.type === 'tv' ? 'shows' : 'movies';
     document.querySelector('[data-back]').dataset.back = state.type === 'tv' ? 'shows.html' : 'movies.html';
   } else {
-    title = `${state.source === 'favorites' ? 'Favourite' : 'Watched'} ${TYPE_LABELS[state.type]}`;
+    title = state.type ? `${state.source === 'favorites' ? 'Favourite' : 'Watched'} ${TYPE_LABELS[state.type]}` : 'Favourites';
   }
   heading.textContent = title;
   document.title = title;

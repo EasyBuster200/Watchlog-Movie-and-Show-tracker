@@ -90,8 +90,8 @@ async function loadFriendsActivity() {
 
 // ---------- Laptop (the design's browser Home) ----------
 // A full-width "Up next for you" hero (the most recently watched show in progress: its next
-// episode, its overview, the show's progress, Open episode / Show details), Continue watching
-// as four LandscapeCards, and "Airing this week" as a Monday-to-Sunday strip. Built only when the
+// episode, its overview, the show's progress, Show details), Continue watching as four
+// LandscapeCards, and "Airing this week" (renderWebWeek). Built only when the
 // laptop layout applies (media.js's isLaptopLayout); the phone's Continue Watching and Airing
 // Soon rows are hidden there by CSS (.phone-only).
 const WEB_CONTINUE_LIMIT = 4;
@@ -168,11 +168,10 @@ function renderWebHero(show, ep, details) {
     info.appendChild(progress);
   }
   const actions = el('div', 'web-hero__actions');
-  const open = el('a', 'tt-btn tt-btn--primary web-btn-lg', 'Open episode');
-  open.href = showSeasonUrl(show, ep.seasonNumber);
-  const more = el('a', 'tt-btn tt-btn--secondary web-btn-lg', 'Show details');
-  more.href = detailUrl(show);
-  actions.append(open, more);
+  // One button (decided with the user): "Open episode" went to the same page.
+  const more = el('a', 'tt-btn tt-btn--primary web-btn-lg', 'Show details');
+  more.href = showSeasonUrl(show, ep.seasonNumber);
+  actions.appendChild(more);
   info.appendChild(actions);
   wrap.appendChild(info);
   hero.appendChild(wrap);
@@ -210,40 +209,101 @@ async function renderWebContinue(main, watching) {
   if (episodes[0]) document.body.insertBefore(renderWebHero(shows[0], episodes[0], details[0]), main);
 }
 
+// "Airing this week" (the design's Airing schedule): this week's episodes of tracked shows, Monday
+// to Sunday, showing only days that have any. Aired episodes stay until they're watched, with the
+// eye toggle on the still; ones already watched aren't shown. A day with more than
+// AIR_DAY_MAX cards shows AIR_DAY_MAX - 1 and a "+N more" tile. TMDB has dates but no air times,
+// so badges say Today / Premiere / Finale / Aired <day> rather than a time.
+const AIR_DAY_MAX = 3;
+
+function airBadge(ep, { aired, isToday, dayName }) {
+  if (aired) return { badge: `Aired ${dayName}`, tone: 'muted' };
+  const tag = ep.episodeNumber === 1 ? 'Premiere' : ep.episodeType === 'finale' ? 'Finale' : null;
+  if (tag) return { badge: isToday ? `${tag} · Today` : tag, tone: 'accent' };
+  return isToday ? { badge: 'Today', tone: 'accent' } : { badge: null, tone: null };
+}
+
+async function setEpisodeWatched(ep, on) {
+  const response = await fetch(`/api/watched/shows/${ep.tmdbId}/season/${ep.seasonNumber}/episode/${ep.episodeNumber}`, { method: on ? 'POST' : 'DELETE' });
+  if (!response.ok) throw new Error(`Episode update failed (${response.status})`);
+  return on;
+}
+
 async function renderWebWeek(main) {
   const section = webSection('Airing this week', 'Full calendar', 'airing-soon.html');
-  const strip = el('div', 'web-week');
+  const head = section.querySelector('.tt-section');
+  const summary = el('span', 'web-sec__summary');
+  head.insertBefore(summary, head.querySelector('.tt-link'));
+  const strip = el('div', 'web-air');
   section.appendChild(strip);
   main.insertBefore(section, main.querySelector('.home-airing'));
   const days = weekDays();
-  const from = localDateString(days[0]);
   let schedule = [];
   try {
-    schedule = await fetchJson(`/api/watched/shows/schedule?from=${from}`);
+    schedule = await fetchJson(`/api/watched/shows/schedule?from=${localDateString(days[0])}`);
   } catch (error) {
     console.error('Failed to load this week:', error);
   }
   const today = localDateString(new Date());
+  const weekEnd = localDateString(days[6]);
+  const week = (schedule || []).filter(ep => ep.airDate <= weekEnd);
+  const updateSummary = () => {
+    const upcoming = week.filter(ep => ep.airDate >= today).length;
+    const todo = week.filter(ep => ep.airDate < today && !ep.watched).length;
+    if (!week.length) summary.textContent = '';
+    else summary.textContent = `${upcoming} still to air · ${todo ? `${todo} to catch up` : 'all caught up'}`;
+  };
+
   days.forEach(day => {
     const key = localDateString(day);
     const isToday = key === today;
-    const col = el('div', `web-day${isToday ? ' web-day--today' : ''}`);
-    const head = el('div', 'web-day__head');
-    head.appendChild(el('span', 'web-day__dow', day.toLocaleDateString(undefined, { weekday: 'short' })));
-    head.appendChild(el('span', 'web-day__date', `${day.getDate()}${isToday ? ' · Today' : ''}`));
-    col.appendChild(head);
-    const eps = (schedule || []).filter(ep => ep.airDate === key);
-    if (!eps.length) col.appendChild(el('span', 'web-day__none', 'Nothing airing'));
-    eps.forEach(ep => {
-      const card = el('a', 'web-day__ep');
-      card.href = showSeasonUrl(ep, ep.seasonNumber);
-      card.appendChild(el('span', 'web-day__title', ep.title));
-      const premiere = ep.episodeNumber === 1 ? ' · Premiere' : '';
-      card.appendChild(el('span', 'web-day__sub', `S${ep.seasonNumber} · E${ep.episodeNumber}${premiere}`));
-      col.appendChild(card);
+    const aired = key < today;
+    const eps = week.filter(ep => ep.airDate === key && (!aired || !ep.watched));
+    if (!eps.length) return;
+    const dayName = day.toLocaleDateString(undefined, { weekday: 'short' });
+    const shortDate = `${dayName} ${day.getDate()}`;
+    const col = el('div', `web-airday${isToday ? ' web-airday--today' : ''}`);
+    const h = el('div', 'web-airday__h');
+    h.appendChild(el('span', 'web-airday__label', isToday ? 'Today' : shortDate));
+    h.appendChild(el('span', 'web-airday__sub', isToday ? shortDate : aired ? 'Aired' : `${eps.length} episode${eps.length === 1 ? '' : 's'}`));
+    col.appendChild(h);
+    const row = el('div', 'web-airday__eps');
+    const busy = eps.length > AIR_DAY_MAX;
+    const shown = busy ? eps.slice(0, AIR_DAY_MAX - 1) : eps;
+    shown.forEach(ep => {
+      const { badge, tone } = airBadge(ep, { aired, isToday, dayName });
+      row.appendChild(buildAiringCard({
+        href: showSeasonUrl(ep, ep.seasonNumber),
+        show: ep.title,
+        episode: episodeLabel(ep),
+        badge,
+        badgeTone: tone,
+        image: stillUrl(ep.stillPath) || backdropUrl(ep.backdropPath),
+        aired,
+        watched: false,
+        onToggle: async on => {
+          const next = await setEpisodeWatched(ep, on);
+          ep.watched = next;
+          updateSummary();
+          return next;
+        },
+      }));
     });
+    if (busy) {
+      const rest = eps.slice(AIR_DAY_MAX - 1);
+      const more = el('a', 'web-airmore');
+      more.href = 'airing-soon.html';
+      const names = rest.map(ep => ep.title).join(', ');
+      more.setAttribute('aria-label', `${rest.length} more on ${shortDate}: ${names}`);
+      more.appendChild(el('span', 'web-airmore__n', `+${rest.length}`));
+      more.appendChild(el('span', 'web-airmore__names', names));
+      row.appendChild(more);
+    }
+    col.appendChild(row);
     strip.appendChild(col);
   });
+  if (!strip.children.length) strip.appendChild(el('p', 'empty-note', 'Nothing airing this week from the shows you watch.'));
+  updateSummary();
 }
 
 async function renderWebHome() {

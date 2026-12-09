@@ -104,20 +104,83 @@ test('without Resend, sign-up says email is unavailable; the daily cap is kept',
   assert.equal(inbox.length, 0);
 }));
 
-test('changing the email: a code to the new address, and a note to the old one', withMail(async inbox => {
+test('changing the email: proof it is the owner, a code to the new address, and a note to the old one', withMail(async inbox => {
   const env = mailEnv();
   const ana = await signUp(env);
   await signUp(env, 'rui@example.com', 'Rui');
-  assert.equal((await api(env, 'POST', '/v1/account/email-code', { token: ana.token, body: { email: 'rui@example.com' } })).body.error, 'email_taken');
-  assert.equal((await api(env, 'POST', '/v1/account/email-code', { token: ana.token, body: { email: 'ana@example.com' } })).body.error, 'same_email');
+  const ask = body => api(env, 'POST', '/v1/account/email-code', { token: ana.token, body });
+  assert.equal((await ask({ email: 'rui@example.com', accountKey: ana.accountKey })).body.error, 'email_taken');
+  assert.equal((await ask({ email: 'ana@example.com', accountKey: ana.accountKey })).body.error, 'same_email');
 
-  await api(env, 'POST', '/v1/account/email-code', { token: ana.token, body: { email: 'ana.new@example.com' } });
+  // A signed-in device alone isn't enough.
+  const before = inbox.length;
+  assert.equal((await ask({ email: 'ana.new@example.com' })).body.error, 'proof_required');
+  assert.equal((await ask({ email: 'ana.new@example.com', accountKey: 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA' })).body.error, 'wrong_key');
+  assert.equal(inbox.length, before, 'no code goes to the new address without proof');
+
+  // The key proves it.
+  await ask({ email: 'ana.new@example.com', accountKey: ana.accountKey });
   const code = codeIn(inbox.at(-1));
   assert.equal(inbox.at(-1).to, 'ana.new@example.com');
   const changed = await api(env, 'PUT', '/v1/account/email', { token: ana.token, body: { email: 'ana.new@example.com', code } });
   assert.equal(changed.body.account.email, 'ana.new@example.com');
   assert.equal(inbox.at(-1).to, 'ana@example.com');
   assert.match(inbox.at(-1).text, /now ana\.new@example\.com/);
+  assert.match(inbox.at(-1).text, /\/email-undo#[\w-]+/, 'with a link to change it back');
+  assert.equal((await api(env, 'GET', '/v1/account', { token: ana.token })).body.account.email, 'ana.new@example.com');
+
+  // Or a code sent to the current address.
+  await env.DB.prepare('DELETE FROM rate_limits').run(); // past the 5-an-hour change limit
+  await api(env, 'POST', '/v1/account/email-confirm-code', { token: ana.token });
+  assert.equal(inbox.at(-1).to, 'ana.new@example.com');
+  assert.match(inbox.at(-1).text, /confirm it's you/);
+  const confirmCode = codeIn(inbox.at(-1));
+  assert.equal((await ask({ email: 'ana.third@example.com', currentEmailCode: '000000' })).body.error, 'wrong_email_code');
+  assert.equal((await ask({ email: 'ana.third@example.com', currentEmailCode: confirmCode })).body.sent, true);
+  const third = codeIn(inbox.at(-1));
+  await api(env, 'PUT', '/v1/account/email', { token: ana.token, body: { email: 'ana.third@example.com', code: third } });
+  // The first change's link is still open, so this note has none of its own.
+  assert.equal(inbox.at(-1).to, 'ana.new@example.com');
+  assert.doesNotMatch(inbox.at(-1).text, /email-undo/);
+}));
+
+test('the old address can change the email back: every device is signed out, recovery works again', withMail(async inbox => {
+  const env = mailEnv();
+  const ana = await signUp(env);
+  await api(env, 'POST', '/v1/account/email-code', { token: ana.token, body: { email: 'thief@example.com', accountKey: ana.accountKey } });
+  await api(env, 'PUT', '/v1/account/email', { token: ana.token, body: { email: 'thief@example.com', code: codeIn(inbox.at(-1)) } });
+  const link = inbox.at(-1).text.match(/email-undo#([\w-]+)/)[1];
+
+  // Recovery with the new address is refused for 7 days.
+  await api(env, 'POST', '/v1/recovery/code', { body: { email: 'thief@example.com' }, ip: ip() });
+  const blocked = await api(env, 'POST', '/v1/recovery', { body: { email: 'thief@example.com', code: codeIn(inbox.at(-1)), deviceName: 'Laptop' }, ip: ip() });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.error, 'recovery_blocked');
+
+  assert.equal((await api(env, 'POST', '/v1/email-undo', { body: { token: 'nope' }, ip: ip() })).body.error, 'undo_expired');
+  const undone = await api(env, 'POST', '/v1/email-undo', { body: { token: link }, ip: ip() });
+  assert.deepEqual(undone.body, { restored: true, email: 'ana@example.com' });
+  assert.equal(inbox.at(-1).to, 'ana@example.com');
+  assert.match(inbox.at(-1).subject, /changed back/);
+  assert.equal((await api(env, 'GET', '/v1/account', { token: ana.token })).status, 401, 'signed out everywhere');
+  assert.equal((await api(env, 'POST', '/v1/email-undo', { body: { token: link }, ip: ip() })).body.error, 'undo_expired', 'only once');
+
+  // The owner gets back in with the key, or by recovery with their own address.
+  const signedIn = await api(env, 'POST', '/v1/sessions', { body: { accountKey: ana.accountKey, deviceName: 'Phone' }, ip: ip() });
+  assert.equal(signedIn.body.account.email, 'ana@example.com');
+  await api(env, 'POST', '/v1/recovery/code', { body: { email: 'ana@example.com' }, ip: ip() });
+  const started = await api(env, 'POST', '/v1/recovery', { body: { email: 'ana@example.com', code: codeIn(inbox.at(-1)), deviceName: 'Phone' }, ip: ip() });
+  assert.equal(started.status, 201);
+}));
+
+test('an expired undo link does nothing', withMail(async inbox => {
+  const env = mailEnv();
+  const ana = await signUp(env);
+  await api(env, 'POST', '/v1/account/email-code', { token: ana.token, body: { email: 'ana.new@example.com', accountKey: ana.accountKey } });
+  await api(env, 'PUT', '/v1/account/email', { token: ana.token, body: { email: 'ana.new@example.com', code: codeIn(inbox.at(-1)) } });
+  const link = inbox.at(-1).text.match(/email-undo#([\w-]+)/)[1];
+  await env.DB.prepare('UPDATE email_changes SET undo_until = ?').bind('2000-01-01T00:00:00.000Z').run();
+  assert.equal((await api(env, 'POST', '/v1/email-undo', { body: { token: link }, ip: ip() })).body.error, 'undo_expired');
   assert.equal((await api(env, 'GET', '/v1/account', { token: ana.token })).body.account.email, 'ana.new@example.com');
 }));
 

@@ -53,6 +53,12 @@ Settings-style pages are labelled sections (`tt-filter-label` on the phone, an 1
 
 The admin page leads with a strip of numbers (one `bg-card` split by hairlines; TMDB use against the daily cap gets a `ProgressBar`). Join requests are rows with Decline (secondary) and Approve (primary). Accounts and activity are grid "tables" (header row in uppercase `text-muted`, hairlines between rows) with `StatusPill`s: success = Active, warning = Recovering, danger = Suspended. Manage opens that account's actions in a row underneath, with Delete account last and red. The sign-up mode is a radio group of `OptionCard`s, each with the description of what it does. On the phone it's all one column of sections; in the browser the requests, accounts and activity take the main column and sign-up mode, invites, TMDB and this device sit in a 360px sidebar.
 
+## Airing schedule
+
+Home's "Airing this week" shows only days that have episodes: a day label over a 2px line (`accent-mark` for today), then `AiringCard`s, 200px wide. A day with more than three episodes shows two cards and a dashed "+N more" tile, exactly as tall as the stills, that opens that day in the calendar. Aired episodes stay on the strip until watched, with the eye toggle in the still's top-right corner (as on poster cards) and an `accent-mark` line under the still. Badges: "Tonight 21:00" and Premiere/Finale on `accent`, "Aired" muted, otherwise the time.
+
+The browser calendar is a Monday-first month grid on `bg-card` with hairline cells. Each day holds up to three show chips (two plus "+N more" when busy): aired-unwatched chips get an `accent-mark` left bar, premieres and finales `accent-subtle`, watched ones are struck through in `text-muted`. Today's date sits in an `accent` circle, and the selected day gets a 2px `accent-mark` inset ring. A 340px sidebar lists the selected day's episodes (poster, episode, time, Mark watched) and the next five coming up. The header has an All episodes / Not watched `SegmentedControl`, Today, and month arrows.
+
 ## Filters
 
 Filtering and sorting never take a row of their own. Every browsable list starts with `BrowseHeader`: a title and a one-line summary of what is applied, with a sort icon (opens a small menu) and a filter icon (opens a sheet with segmented choices and a genre checklist; a `accent-mark` dot marks active filters). In the app the sheet slides up from the bottom; on design frames taller than a phone use `placement="anchored"` so it drops below the header. `Chip` stays for in-place choices that are not filters (Settings theme).
@@ -69,7 +75,7 @@ Line icons, 24px grid, 1.8px stroke, round caps and joins, no fills. Inactive ic
 
 ## Components
 
-`Icon`, `Button`, `BackButton`, `SearchField`, `SectionHeader`, `PosterArt`, `PosterCard`, `MediaRow`, `AiringRow`, `CastCard`, `Chip`, `Switch`, `TextField`, `BrowseHeader`, `ProgressBar`, `SeasonRow`, `EpisodeCard`, `StatTile`, `BottomNav`, `SideNav`, `TopNav`, `SiteFooter`, `LandscapeCard`, `EpisodeRow`, `SettingsRow`, `SegmentedControl`, `StatusPill`, `OptionCard`. Each reads only tokens, so restyling the tokens restyles the app. Every show or movie artwork, at any size, is `PosterArt` (inside `PosterCard`, `MediaRow` and the show header), so posters look the same everywhere. Every screen below the top level uses `BackButton` at its top-left. Pass real poster/still URLs through `image`; without one, cards show a `bg-raised` placeholder with the title's initials.
+`Icon`, `Button`, `BackButton`, `SearchField`, `SectionHeader`, `PosterArt`, `PosterCard`, `MediaRow`, `AiringRow`, `CastCard`, `Chip`, `Switch`, `TextField`, `BrowseHeader`, `ProgressBar`, `SeasonRow`, `EpisodeCard`, `StatTile`, `BottomNav`, `SideNav`, `TopNav`, `SiteFooter`, `LandscapeCard`, `EpisodeRow`, `SettingsRow`, `SegmentedControl`, `StatusPill`, `OptionCard`, `AiringCard`. Each reads only tokens, so restyling the tokens restyles the app. Every show or movie artwork, at any size, is `PosterArt` (inside `PosterCard`, `MediaRow` and the show header), so posters look the same everywhere. Every screen below the top level uses `BackButton` at its top-left. Pass real poster/still URLs through `image`; without one, cards show a `bg-raised` placeholder with the title's initials.
 
 ## What's not here yet
 

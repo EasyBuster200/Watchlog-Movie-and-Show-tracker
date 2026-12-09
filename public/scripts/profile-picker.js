@@ -212,12 +212,15 @@ function renderHome() {
 // ---------- New offline profile / Edit / last step of a restore ----------
 
 function renderOfflineForm({ profile = null, restore = null, notice = null } = {}) {
-  // A signed-in online profile reaches TMDB through the server, so its own token is optional.
-  const tokenOptional = Boolean(profile && isSignedIn(profile));
+  // An online profile reaches TMDB through the server and can't add its own token (decided with
+  // the user), so its Edit is just the name.
+  const nameOnly = Boolean(profile && profile.account);
+  const tokenOptional = nameOnly;
   authEl.appendChild(backButton(() => show(restore ? 'restore' : 'home')));
   const title = restore ? 'Finish restoring' : profile ? 'Edit profile' : 'New offline profile';
   const text = restore
     ? "Backups don't include a TMDB token, so enter one to finish."
+    : nameOnly ? 'Change the name this profile shows.'
     : profile ? 'Change the name or the TMDB token this profile uses.'
       : 'No account, no email. Just a name and your own TMDB token.';
   authEl.appendChild(authHead({ title, text }));
@@ -242,7 +245,7 @@ function renderOfflineForm({ profile = null, restore = null, notice = null } = {
   });
   tokenField.input.spellcheck = false;
   form.appendChild(nameField);
-  form.appendChild(tokenField);
+  if (!nameOnly) form.appendChild(tokenField);
 
   if (!profile) {
     const note = el('div', 'auth__note');
@@ -262,7 +265,7 @@ function renderOfflineForm({ profile = null, restore = null, notice = null } = {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const displayName = nameField.input.value.trim();
-    const tmdbApiKey = tokenField.input.value.trim();
+    const tmdbApiKey = nameOnly ? '' : tokenField.input.value.trim();
     nameField.setError(displayName ? null : 'Enter a name.');
     tokenField.setError(tmdbApiKey || tokenOptional ? null : 'Paste your TMDB token.');
     error.show('');
@@ -288,7 +291,8 @@ function renderOfflineForm({ profile = null, restore = null, notice = null } = {
         window.location.href = 'main.html';
         return;
       }
-      if (profile) updateProfile(profile.id, { displayName, tmdbApiKey: tmdbApiKey || null });
+      if (profile && nameOnly) updateProfile(profile.id, { displayName });
+      else if (profile) updateProfile(profile.id, { displayName, tmdbApiKey: tmdbApiKey || null });
       else createProfile({ displayName, tmdbApiKey });
       if (notice && profile) { openProfileFromList(getProfiles().find(p => p.id === profile.id)); return; }
       show('home');
@@ -477,7 +481,8 @@ function renderSignIn({ restore = null } = {}) {
   }
 }
 
-function renderPair({ restore = null } = {}) {
+// `code`: from Settings' Add a device QR code (?screen=pair&code=), filled in and sent at once.
+function renderPair({ restore = null, code: scannedCode = null } = {}) {
   authEl.appendChild(backButton(() => show('signin', { restore })));
   authEl.appendChild(authHead({
     title: 'Use a code',
@@ -511,6 +516,10 @@ function renderPair({ restore = null } = {}) {
   });
   authEl.appendChild(form);
   authEl.appendChild(el('p', 'auth__fine', 'Codes work once and expire after 10 minutes.'));
+  if (scannedCode) {
+    codeField.input.value = scannedCode;
+    form.requestSubmit ? form.requestSubmit(submit) : submit.click();
+  }
 }
 
 // What the owner's sign-up mode asks for (serverApi.js's getSignupMode):
@@ -957,7 +966,8 @@ const SCREENS = {
 // Other pages can open a screen directly: ?screen=save-key&profile=<id>&next=settings.html
 // (Settings, after a new key), ?screen=offline&profile=<id>&notice=token (a signed-out copy
 // that needs its own token), ?screen=signin (a signed-out profile), ?screen=create&upgrade=<id>
-// (Settings' "Make this an online account") or ?screen=waiting&profile=<id> (waiting for approval).
+// (Settings' "Make this an online account"), ?screen=waiting&profile=<id> (waiting for approval)
+// or ?screen=pair&code=<code> (Settings' Add a device QR code: signs in with it straight away).
 (function start() {
   const params = new URLSearchParams(window.location.search);
   const screen = params.get('screen');
@@ -972,6 +982,11 @@ const SCREENS = {
     show('create', { upgrade: params.get('upgrade') });
   } else if (screen === 'signin') {
     show(screen);
+  } else if (screen === 'pair') {
+    const code = params.get('code');
+    // The code works once: keep it out of the history.
+    history.replaceState(null, '', window.location.pathname);
+    show('pair', { code });
   } else {
     show('home');
   }

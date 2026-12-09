@@ -1,7 +1,8 @@
 // Friends' activity (roadmap Phase 7, step 2): what friends watched, favourited and saved in the
 // last 30 days, from GET /v1/friends/activity (serverApi.js's getFriendActivity). Home shows the
-// newest few (app.js); activity.html shows them all. What appears follows each friend's "What
-// your friends see" (decided with the user): watching only from friends who share everything.
+// newest few (app.js); activity.html and the laptop Friends tab (friends.js) show them all. What
+// appears follows each friend's Privacy switches (Settings > Privacy): only friends who show up
+// in the feed, and of them only what they share (watching, Watchlist, lists, favourites).
 //
 // Watched movies and favourites carry their title and poster; shows and list additions are
 // looked up on TMDB (through the fetch shim and its 7-day cache).

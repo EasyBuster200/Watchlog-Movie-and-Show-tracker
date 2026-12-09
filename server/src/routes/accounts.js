@@ -10,11 +10,19 @@
 // Every account has a verified email (roadmap Phase 3c): sign-up first asks for a code sent to
 // it (POST /email-codes), and POST /accounts needs that code. The address can be changed later
 // (POST /account/email-code, then PUT /account/email). Recovery with it is in recovery.js.
+//
+// Changing it is guarded three ways (decided with the user; migration 0012):
+//   1. POST /account/email-code needs proof it's the owner, not just a signed-in device: the
+//      account key (`accountKey`), or a code sent to the current address (POST
+//      /account/email-confirm-code, then `currentEmailCode`).
+//   2. The old address gets a link to change it back for EMAIL_UNDO_DAYS (POST /email-undo, no
+//      sign-in): the email goes back, every device is signed out and any recovery is cancelled.
+//   3. Recovery is refused for 7 days after a change (recovery.js).
 
 import { route, json, noContent, readJson, ApiError } from '../router.js';
 import { verifyTurnstile, turnstileSiteKey } from '../turnstile.js';
 import {
-  generateAccountKey, accountKeyData, hashAccountKey,
+  generateAccountKey, accountKeyData, hashAccountKey, generateSessionToken, sha256,
   generatePairingCode, pairingCodeData, hashPairingCode, hashInviteCode, PAIRING_CODE_MINUTES,
   createSession, requireAuth, rateLimit, clientKey, cleanName, nowIso, burstLimit, BURST_LIMITS,
 } from '../auth.js';
@@ -23,7 +31,7 @@ import { isAdmin, adminIds } from '../admin.js';
 import { notifyAdmins } from '../push.js';
 import {
   normalizeEmail, hashEmail, sendEmail, sendNotice, issueEmailCode, useEmailCode,
-  codeEmail, alreadyHaveAccountEmail, emailChangedEmail, joinRequestEmail,
+  codeEmail, alreadyHaveAccountEmail, emailChangedEmail, emailRestoredEmail, joinRequestEmail,
 } from '../email.js';
 
 const NAME_MAX = 40;
@@ -42,7 +50,13 @@ export const LIMITS = {
   emailCodesPerClient: [10, HOUR],
   emailCodesPerAddress: [5, HOUR],
   emailChangesPerAccount: [5, HOUR],
+  emailConfirmCodesPerAccount: [5, HOUR],
+  emailUndoPerClient: [10, HOUR],
 };
+
+// How long the old address's "change it back" link works.
+export const EMAIL_UNDO_DAYS = 7;
+const hashUndoToken = token => sha256(`email-undo:${token}`);
 
 const limited = (env, key, [limit, seconds]) => rateLimit(env, key, limit, seconds);
 
@@ -248,21 +262,52 @@ route('GET', '/account', async ({ request, env }) => {
   });
 });
 
-// Changing the email, step 1: a code to the new address.
+// Changing the email, step 0 (when the device has no key, or the person prefers): a code to the
+// current address, to prove they still read it.
+route('POST', '/account/email-confirm-code', async ({ request, env }) => {
+  const { account } = await requireAuth(request, env, { allowPending: true });
+  if (!account.email) throw new ApiError(400, 'no_email', 'This account has no email yet.');
+  await limited(env, `email-confirm:account:${account.id}`, LIMITS.emailConfirmCodesPerAccount);
+  const code = await issueEmailCode(env, 'confirm', account.email, account.id);
+  await sendEmail(env, { to: account.email, ...codeEmail('confirm', code) });
+  return json({ sent: true });
+});
+
+// Proof that the person is the account's owner: its key, or the code sent to its current address.
+async function proveOwner(env, account, body) {
+  if (body.accountKey) {
+    const data = accountKeyData(body.accountKey);
+    const row = await env.DB.prepare('SELECT key_hash AS keyHash FROM accounts WHERE id = ?').bind(account.id).first();
+    if (!data || !row || await hashAccountKey(data) !== row.keyHash) throw new ApiError(403, 'wrong_key', "That isn't this account's key.");
+    return;
+  }
+  if (body.currentEmailCode && account.email) {
+    const { accountId } = await useEmailCode(env, 'confirm', account.email, body.currentEmailCode);
+    if (accountId !== account.id) throw new ApiError(400, 'wrong_email_code', 'That code is wrong or has expired. Ask for a new one.');
+    return;
+  }
+  // Only an account that somehow has no email can skip it (every account has one since 0006).
+  if (account.email) throw new ApiError(403, 'proof_required', 'Confirm it\'s you with your account key or a code sent to your current email.');
+}
+
+// Changing the email, step 1: proof it's the owner, then a code to the new address.
 route('POST', '/account/email-code', async ({ request, env }) => {
   const { account } = await requireAuth(request, env, { allowPending: true });
-  const email = normalizeEmail((await readJson(request)).email);
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
   if (!email) throw INVALID_EMAIL();
   await limited(env, `email-change:account:${account.id}`, LIMITS.emailChangesPerAccount);
   const owner = await accountIdByEmail(env, email);
   if (owner === account.id) throw new ApiError(400, 'same_email', 'That is already your email.');
   if (owner) throw EMAIL_TAKEN();
+  await proveOwner(env, account, body);
   const code = await issueEmailCode(env, 'change', email, account.id);
   await sendEmail(env, { to: email, ...codeEmail('change', code) });
   return json({ sent: true });
 });
 
-// Changing the email, step 2: the code proves the new address. The old one is told.
+// Changing the email, step 2: the code proves the new address. The old one is told, with a link
+// to change it back (kept from an earlier change while that one's still open).
 route('PUT', '/account/email', async ({ request, env }) => {
   const { account } = await requireAuth(request, env, { allowPending: true });
   const body = await readJson(request);
@@ -272,13 +317,56 @@ route('PUT', '/account/email', async ({ request, env }) => {
   if (accountId !== account.id) throw new ApiError(400, 'wrong_email_code', 'That code is wrong or has expired. Ask for a new one.');
   const now = nowIso();
   try {
-    await env.DB.prepare('UPDATE accounts SET email = ?, email_hash = ?, email_verified_at = ? WHERE id = ?').bind(email, emailHash, now, account.id).run();
+    await env.DB.prepare('UPDATE accounts SET email = ?, email_hash = ?, email_verified_at = ?, email_changed_at = ? WHERE id = ?').bind(email, emailHash, now, now, account.id).run();
   } catch (error) {
     if (/UNIQUE/i.test(String(error && error.message))) throw EMAIL_TAKEN();
     throw error;
   }
-  if (account.email && account.email !== email) await sendNotice(env, { to: account.email, ...emailChangedEmail(email) });
+  if (account.email && account.email !== email) {
+    let undoUrl = null;
+    let undoUntil = null;
+    const open = await env.DB.prepare('SELECT undo_until AS undoUntil FROM email_changes WHERE account_id = ?').bind(account.id).first();
+    if (!open || Date.parse(open.undoUntil) <= Date.now()) {
+      const token = generateSessionToken();
+      undoUntil = new Date(Date.now() + EMAIL_UNDO_DAYS * 24 * HOUR * 1000).toISOString();
+      await env.DB.prepare(
+        `INSERT INTO email_changes (account_id, old_email, undo_hash, changed_at, undo_until) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (account_id) DO UPDATE SET old_email = excluded.old_email, undo_hash = excluded.undo_hash,
+           changed_at = excluded.changed_at, undo_until = excluded.undo_until`
+      ).bind(account.id, account.email, await hashUndoToken(token), now, undoUntil).run();
+      undoUrl = `${new URL(request.url).origin}/email-undo#${token}`;
+    }
+    await sendNotice(env, { to: account.email, ...emailChangedEmail(email, { undoUrl, undoUntil }) });
+  }
   return json({ account: accountJson({ ...account, email }) });
+});
+
+// The old address's "change it back" link (no sign-in: whoever changed it may hold the devices).
+// The email goes back, every device is signed out (pairing codes and any recovery go too), and
+// recovery is allowed again, so the owner can sign in with their key or "Lost your key?".
+route('POST', '/email-undo', async ({ request, env }) => {
+  await burstLimit(env, request);
+  const body = await readJson(request);
+  await limited(env, `email-undo:client:${await clientKey(request)}`, LIMITS.emailUndoPerClient);
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  const gone = () => new ApiError(404, 'undo_expired', 'This link has expired or was already used.');
+  if (!token) throw gone();
+  const row = await env.DB.prepare('DELETE FROM email_changes WHERE undo_hash = ? AND undo_until > ? RETURNING account_id AS accountId, old_email AS oldEmail')
+    .bind(await hashUndoToken(token), nowIso()).first();
+  if (!row) throw gone();
+  const oldHash = await hashEmail(row.oldEmail);
+  const taken = await env.DB.prepare('SELECT id FROM accounts WHERE email_hash = ? AND id != ?').bind(oldHash, row.accountId).first();
+  if (taken) throw new ApiError(409, 'email_taken', 'Another account uses that address now, so it can\'t be changed back. Ask the owner of this Watchlog.');
+  const now = nowIso();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE accounts SET email = ?, email_hash = ?, email_verified_at = ?, email_changed_at = NULL WHERE id = ?').bind(row.oldEmail, oldHash, now, row.accountId),
+    env.DB.prepare('DELETE FROM sessions WHERE account_id = ?').bind(row.accountId),
+    env.DB.prepare('DELETE FROM pairing_codes WHERE account_id = ?').bind(row.accountId),
+    env.DB.prepare('DELETE FROM recoveries WHERE account_id = ?').bind(row.accountId),
+    env.DB.prepare('DELETE FROM email_codes WHERE account_id = ?').bind(row.accountId),
+  ]);
+  await sendNotice(env, { to: row.oldEmail, ...emailRestoredEmail() });
+  return json({ restored: true, email: row.oldEmail });
 });
 
 route('PATCH', '/account', async ({ request, env }) => {

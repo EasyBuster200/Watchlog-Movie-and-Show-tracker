@@ -31,13 +31,16 @@ function savePrefs(updates) {
 // ---------- Profile card / token ----------
 
 // Two copies of the card: the phone's (one tappable card) and the laptop's (a wider card with an
-// "Edit name and TMDB token" button, the design's WebSettings).
+// "Edit name and TMDB token" button, the design's WebSettings). Online profiles use Watchlog's
+// token and can't add their own (decided with the user), so theirs say just "Edit name".
 function renderProfileCard() {
+  const editLabel = user.account ? 'Edit name' : 'Edit name and TMDB token';
+  document.getElementById('settings-web-edit').textContent = editLabel;
   const initial = user.displayName.trim().charAt(0).toUpperCase();
   const kind = user.account ? 'Online account' : 'Offline profile';
   document.getElementById('settings-name').textContent = user.displayName;
   document.getElementById('settings-avatar').textContent = initial;
-  document.getElementById('settings-profile-sub').textContent = `${kind} · Edit name and TMDB token`;
+  document.getElementById('settings-profile-sub').textContent = `${kind} · ${editLabel}`;
   document.getElementById('settings-web-name').textContent = user.displayName;
   document.getElementById('settings-web-avatar').textContent = initial;
   document.getElementById('settings-web-sub').textContent = user.account
@@ -46,22 +49,22 @@ function renderProfileCard() {
 }
 
 // Name and TMDB token, as on the profile picker's Edit. A changed token is checked with TMDB
-// before it's saved.
+// before it's saved. Online profiles get the name only: they can't add a token.
 function openProfileDialog({ focusToken = false } = {}) {
+  const online = Boolean(user.account);
   const { overlay, modal } = openDialog();
   const form = el('form', 'dialog-form');
-  form.appendChild(el('h2', null, 'Edit profile'));
+  form.appendChild(el('h2', null, online ? 'Edit name' : 'Edit profile'));
 
   const nameField = buildTextField({ label: 'Display name', icon: 'user', value: user.displayName, required: true, maxLength: 40 });
   const nameInput = nameField.input;
-  const tokenOptional = isSignedIn(user);
-  const tokenField = buildTextField({
-    label: 'TMDB API Read Access Token', type: 'password', icon: 'lock', value: user.tmdbApiKey || '', required: !tokenOptional,
+  const tokenField = online ? null : buildTextField({
+    label: 'TMDB API Read Access Token', type: 'password', icon: 'lock', value: user.tmdbApiKey || '', required: true,
     autocomplete: 'off',
-    helper: tokenOptional ? "Optional: this online profile uses Watchlog's. Only needed to use it offline." : 'The long token on themoviedb.org → Settings → API',
+    helper: 'The long token on themoviedb.org → Settings → API',
   });
-  const tokenInput = tokenField.input;
-  tokenInput.spellcheck = false;
+  const tokenInput = tokenField && tokenField.input;
+  if (tokenInput) tokenInput.spellcheck = false;
 
   const error = el('p', 'auth-error');
   error.hidden = true;
@@ -73,15 +76,24 @@ function openProfileDialog({ focusToken = false } = {}) {
   actions.appendChild(cancel);
   actions.appendChild(save);
 
-  [nameField, tokenField, error, actions].forEach(node => form.appendChild(node));
+  [nameField, tokenField, error, actions].filter(Boolean).forEach(node => form.appendChild(node));
   modal.appendChild(form);
-  (focusToken ? tokenInput : nameInput).focus();
+  (focusToken && tokenInput ? tokenInput : nameInput).focus();
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const displayName = nameInput.value.trim();
+    if (online) {
+      if (!displayName) return;
+      updateProfile(user.id, { displayName });
+      user = getActiveProfile();
+      renderProfileCard();
+      renderSections();
+      overlay.remove();
+      return;
+    }
     const tmdbApiKey = tokenInput.value.trim();
-    if (!displayName || (!tmdbApiKey && !tokenOptional)) return;
+    if (!displayName || !tmdbApiKey) return;
     error.hidden = true;
     save.disabled = true;
     if (tmdbApiKey && tmdbApiKey !== user.tmdbApiKey) {
@@ -561,17 +573,34 @@ async function makeOnline() {
   window.location.href = `profile-picker.html?screen=create&upgrade=${encodeURIComponent(user.id)}`;
 }
 
-async function showAccountKey() {
-  if (user.account.accountKey) {
-    window.location.href = saveKeyUrl();
-    return;
+// "Account key": the key hidden (dots) under the label, Show / Hide reveals it in place, and New
+// makes a new one (decided with the user, replacing the separate "Make a new key" row). A device
+// signed in with a code has no key: only New.
+function accountKeyRow(account) {
+  const row = settingsRow({ label: 'Account key', sub: account.accountKey ? '••••-••••-••••-••••-••••-••••-••••' : 'Not on this device (signed in with a code)' });
+  const sub = row.querySelector('.settings-row__sub');
+  sub.classList.add('settings-row__key');
+  const buttons = el('div', 'settings-row__btns');
+  if (account.accountKey) {
+    const show = el('button', 'settings-row__btn', 'Show');
+    show.type = 'button';
+    show.setAttribute('aria-expanded', 'false');
+    show.addEventListener('click', () => {
+      const shown = show.getAttribute('aria-expanded') !== 'true';
+      sub.textContent = shown ? formatAccountKey(account.accountKey) : '••••-••••-••••-••••-••••-••••-••••';
+      sub.classList.toggle('is-shown', shown);
+      show.textContent = shown ? 'Hide' : 'Show';
+      show.setAttribute('aria-expanded', String(shown));
+    });
+    buttons.appendChild(show);
   }
-  const ok = await confirmDialog({
-    title: 'Account key',
-    message: "This device was signed in with a code, so it doesn't have the key. If you've lost it, make a new one: the old key stops working, and your signed-in devices stay signed in.",
-    confirmLabel: 'Make a new key',
-  });
-  if (ok) await newAccountKey({ confirmed: true });
+  const fresh = el('button', 'settings-row__btn', 'New');
+  fresh.type = 'button';
+  fresh.setAttribute('aria-label', 'Make a new account key');
+  fresh.addEventListener('click', () => newAccountKey());
+  buttons.appendChild(fresh);
+  row.appendChild(buttons);
+  return row;
 }
 
 async function newAccountKey({ confirmed = false } = {}) {
@@ -586,16 +615,58 @@ async function newAccountKey({ confirmed = false } = {}) {
   if (await accountAction(() => makeNewAccountKey(user), "Couldn't make a new key")) window.location.href = saveKeyUrl();
 }
 
-// The account's email (recovery, and notices about the account): a code to the new address.
+// The account's email (recovery, and notices about the account). Decided with the user: a
+// signed-in device isn't enough, so first prove it's the owner (a code to the current address,
+// or the account key), then a code to the new address. The old address is emailed a link to
+// change it back, and "Lost your key?" waits 7 days (the server's side).
 async function changeEmail() {
-  const email = await promptDialog({ title: 'Change your email', label: 'New email', placeholder: 'you@example.com', confirmLabel: 'Send code', value: '' });
+  const email = await promptDialog({ title: 'Change your email', label: 'New email', placeholder: 'you@example.com', confirmLabel: 'Next', value: '' });
   if (!email) return;
-  if (await accountAction(() => requestEmailChangeCode(user, email), "Couldn't send the code") === undefined) return;
+  const proof = await proveItsYou();
+  if (!proof) return;
+  if (await accountAction(() => requestEmailChangeCode(user, email, proof), "Couldn't change the email") === undefined) return;
   const code = await promptDialog({ title: 'Check your inbox', label: `The 6-digit code sent to ${email}`, placeholder: '123456', confirmLabel: 'Change email' });
   if (!code) return;
   if (await accountAction(() => confirmEmailChange(user, email, code), "Couldn't change the email") === undefined) return;
   user = getActiveProfile();
   renderSections();
+}
+
+// "Confirm it's you": a code to the current address (works on any device), or the account key.
+// Resolves the proof for requestEmailChangeCode, or null when cancelled.
+async function proveItsYou() {
+  const current = user.account.email;
+  const how = await new Promise(resolve => {
+    const { overlay, modal } = openDialog();
+    modal.appendChild(el('h2', null, "Confirm it's you"));
+    modal.appendChild(el('p', null, current
+      ? `To keep your account safe, changing the email needs a code sent to ${current}, or your account key.`
+      : 'To keep your account safe, changing the email needs your account key.'));
+    const actions = el('div', 'confirm-actions confirm-actions--stacked');
+    const close = result => { overlay.remove(); resolve(result); };
+    if (current) {
+      const code = dialogButton(`Email a code to ${current}`, 'primary');
+      code.addEventListener('click', () => close('code'));
+      actions.appendChild(code);
+    }
+    const key = dialogButton('Use my account key', current ? 'secondary' : 'primary');
+    key.addEventListener('click', () => close('key'));
+    const cancel = dialogButton('Cancel', 'secondary');
+    cancel.addEventListener('click', () => close(null));
+    actions.append(key, cancel);
+    modal.appendChild(actions);
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
+  });
+  if (how === 'code') {
+    if (await accountAction(() => requestCurrentEmailCode(user), "Couldn't send the code") === undefined) return null;
+    const code = await promptDialog({ title: 'Check your inbox', label: `The 6-digit code sent to ${current}`, placeholder: '123456', confirmLabel: 'Next' });
+    return code ? { currentEmailCode: code } : null;
+  }
+  if (how === 'key') {
+    const key = await promptDialog({ title: 'Your account key', label: 'Account key', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX', confirmLabel: 'Next' });
+    return key ? { accountKey: key } : null;
+  }
+  return null;
 }
 
 async function cancelRecoveryFromSettings() {
@@ -617,7 +688,18 @@ async function addDevice() {
   if (!pairing) return;
   const { overlay, modal } = openDialog();
   modal.appendChild(el('h2', null, 'Add a device'));
-  modal.appendChild(el('p', null, 'On the other device, open Watchlog, choose Sign in → "Use a code from it", and enter:'));
+  // A QR code first (decided with the user): the other device's camera opens a link that signs
+  // it in. The written code stays as the backup.
+  const qr = buildQrSvg(pairingLink(pairing.code), { size: 200, label: 'QR code to sign in on another device' });
+  if (qr) {
+    modal.appendChild(el('p', null, "Scan this with the other device's camera to sign it in."));
+    const box = el('div', 'pair-qr');
+    box.appendChild(qr);
+    modal.appendChild(box);
+    modal.appendChild(el('p', null, "Didn't work? Open Watchlog on it, choose Sign in → \"Use a code from it\", and enter:"));
+  } else {
+    modal.appendChild(el('p', null, 'On the other device, open Watchlog, choose Sign in → "Use a code from it", and enter:'));
+  }
   modal.appendChild(el('div', 'code-display', pairing.code));
   const minutes = Math.max(1, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 60000));
   modal.appendChild(el('p', 'settings-row__sub', `Works once, for the next ${minutes} minutes.`));
@@ -819,20 +901,8 @@ function onlineAccountSection() {
     recoveryRow,
     adminRow,
     syncRow,
-    settingsRow({
-      label: 'Friends',
-      sub: account.friendRequests ? `${account.friendRequests} waiting for an answer` : 'Your friend code, requests and what friends see',
-      badge: account.friendRequests || null,
-      onClick: () => { window.location.href = 'friends.html'; },
-    }),
-    settingsRow({ label: 'Email', sub: account.email ? `${account.email} · for getting back in if you lose your key` : 'For getting back in if you lose your key', action: 'Change', onClick: changeEmail }),
-    settingsRow({
-      label: 'Account key',
-      sub: account.keySavedAt ? 'Saved' : account.accountKey ? 'Not saved yet. Save it now.' : 'Not on this device',
-      action: account.accountKey ? 'Show' : null,
-      onClick: showAccountKey,
-    }),
-    settingsRow({ label: 'Make a new key', sub: 'If yours was lost or seen by someone else', onClick: () => newAccountKey() }),
+    settingsRow({ label: 'Email', sub: account.email || 'None yet', action: 'Change', onClick: changeEmail }),
+    accountKeyRow(account),
     settingsRow({ label: 'Add a device', sub: 'A one-time code to sign in on another device', onClick: addDevice }),
     settingsRow({ label: 'Signed-in devices', onClick: showDevices }),
     settingsRow({ label: 'Sign out of this device', sub: 'Keeps this profile here as an offline one', onClick: signOutThisDevice }),
@@ -878,6 +948,106 @@ async function resetAllData() {
 
 // ---------- Sections ----------
 
+// ---------- Privacy (online accounts; server/src/routes/friends.js) ----------
+// Decided with the user: who can add you (a public profile is added at once, a private one
+// approves each request), your @username, and one switch per thing friends can see
+// (serverApi.js's SHARE_SWITCHES). Read from the server each time Settings draws it.
+
+function privacyRows(data) {
+  const account = user.account;
+  const rows = [
+    settingsRow({
+      label: 'Friends',
+      sub: account.friendRequests ? `${account.friendRequests} waiting for an answer` : 'Find people, answer requests, see your friends',
+      badge: account.friendRequests || null,
+      onClick: () => { window.location.href = 'friends.html'; },
+    }),
+  ];
+  if (!data) return rows;
+  rows.push(settingsRow({
+    label: 'Username',
+    sub: data.username ? `@${data.username} · how people find you` : 'Not chosen yet. People find you by it.',
+    action: data.username ? 'Change' : 'Choose',
+    onClick: () => changeUsername(data.username),
+  }));
+  rows.push(settingsRow({
+    label: 'Private profile',
+    sub: data.profilePublic
+      ? 'Off: anyone can add you as a friend straight away'
+      : 'On: people send you a request, and you choose who to accept',
+    switchOn: !data.profilePublic,
+    onSwitch: on => changeProfilePrivacy(!on, data),
+  }));
+  SHARE_SWITCHES.forEach(item => rows.push(settingsRow({
+    label: item.label,
+    sub: item.sub,
+    switchOn: Boolean(data.share && data.share[item.key]),
+    onSwitch: on => savePrivacy({ share: { [item.key]: on } }),
+  })));
+  return rows;
+}
+
+function drawPrivacy(data, error = null) {
+  const old = document.getElementById('privacy');
+  if (!old) return;
+  const rows = privacyRows(data);
+  if (error) rows.push(settingsRow({ label: "Couldn't load your privacy settings", sub: error, action: 'Try again', onClick: () => loadPrivacy() }));
+  const fresh = settingsSection('Privacy', rows, 'privacy');
+  const note = el('p', 'settings-section__note', 'Only friends ever see your library, and only what is switched on here.');
+  fresh.appendChild(note);
+  old.replaceWith(fresh);
+}
+
+async function loadPrivacy() {
+  try {
+    drawPrivacy(await getFriends(user));
+  } catch (err) {
+    drawPrivacy(null, err.message || 'Try again in a moment.');
+  }
+}
+
+async function savePrivacy(changes) {
+  try {
+    await setPrivacy(user, changes);
+  } catch (err) {
+    await confirmDialog({ title: "Couldn't change it", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  await loadPrivacy();
+}
+
+async function changeProfilePrivacy(makePublic, data) {
+  if (makePublic && data.incoming && data.incoming.length) {
+    const n = data.incoming.length;
+    const ok = await confirmDialog({
+      title: 'Make your profile public?',
+      message: `Anyone can then add you straight away, and the ${n} request${n === 1 ? '' : 's'} waiting now will be accepted.`,
+      confirmLabel: 'Make public',
+    });
+    if (!ok) {
+      await loadPrivacy();
+      return;
+    }
+  }
+  await savePrivacy({ profilePublic: makePublic });
+}
+
+async function changeUsername(current) {
+  const value = await promptDialog({ title: current ? 'Change your username' : 'Choose a username', label: 'Username', placeholder: 'e.g. duarte.c', value: current || '', confirmLabel: 'Save' });
+  if (value == null || !value.trim() || value.trim().replace(/^@/, '') === current) return;
+  try {
+    await setUsername(user, value.trim());
+  } catch (err) {
+    await confirmDialog({ title: "Couldn't save it", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  await loadPrivacy();
+}
+
+function privacySection() {
+  if (!user.account || !isSignedIn(user)) return null;
+  loadPrivacy();
+  return settingsSection('Privacy', [...privacyRows(null), settingsRow({ label: 'Loading…' })], 'privacy');
+}
+
 function renderSections() {
   const current = prefs();
   const container = document.getElementById('settings-sections');
@@ -914,17 +1084,23 @@ function renderSections() {
 
   const online = onlineAccountSection();
   if (online) container.appendChild(online);
+  const privacy = privacySection();
+  if (privacy) container.appendChild(privacy);
+  const privacyLink = document.getElementById('settings-nav-privacy');
+  if (privacyLink) privacyLink.hidden = !privacy;
 
   container.appendChild(settingsSection('Account', [
-    isSignedIn(user)
-      ? settingsRow({ label: 'TMDB token', sub: "Not needed: this online profile uses Watchlog's", action: user.tmdbApiKey ? 'Change' : 'Add', onClick: () => openProfileDialog({ focusToken: true }) })
-      : settingsRow({ label: 'TMDB token', sub: 'The API Read Access Token this profile uses', action: 'Change', onClick: () => openProfileDialog({ focusToken: true }) }),
+    // Online profiles use Watchlog's token, so no row (they can't add one; decided with the user).
+    user.account ? null : settingsRow({ label: 'TMDB token', sub: 'The API Read Access Token this profile uses', action: 'Change', onClick: () => openProfileDialog({ focusToken: true }) }),
     settingsRow({ label: 'Switch profile', onClick: () => logout() }),
     settingsRow({ label: 'Reset all data', sub: user.account ? 'Empties this library on every signed-in device' : 'Empties this profile\'s library on this device', danger: true, action: 'Reset', onClick: resetAllData }),
     settingsRow({ label: 'Delete profile', sub: 'Removes the profile and all its data from this device', danger: true, action: 'Delete', onClick: deleteThisProfile }),
   ], 'account'));
 
   container.appendChild(settingsSection('About', [
+    settingsRow({ label: 'About Watchlog', onClick: () => { window.location.href = 'about.html'; } }),
+    settingsRow({ label: "What's new", onClick: () => { window.location.href = 'news.html'; } }),
+    settingsRow({ label: 'Send feedback', onClick: () => { window.location.href = 'feedback.html'; } }),
     settingsRow({ label: 'Licences', onClick: () => { window.location.href = 'licences.html'; } }),
   ], 'about'));
 }
@@ -993,4 +1169,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   initImport();
   renderVersion();
   initSectionNav();
+  // Friends' "Privacy" link: the section is drawn after the page loads.
+  if (window.location.hash === '#privacy') {
+    const target = document.getElementById('privacy');
+    if (target) setTimeout(() => target.scrollIntoView(), 50);
+  }
 });

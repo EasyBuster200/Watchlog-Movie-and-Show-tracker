@@ -315,8 +315,14 @@ async function refreshOnlineAccount(profile) {
 
 // Changing it: a code goes to the new address, then confirmEmailChange with it. The old address
 // is told.
-function requestEmailChangeCode(profile, email) {
-  return accountRequest(profile, 'POST', '/v1/account/email-code', { email });
+// Changing the email needs proof it's the owner (server/src/routes/accounts.js): `proof` is
+// { accountKey } or { currentEmailCode } (from requestCurrentEmailCode).
+function requestEmailChangeCode(profile, email, proof = {}) {
+  return accountRequest(profile, 'POST', '/v1/account/email-code', { email, ...proof });
+}
+
+function requestCurrentEmailCode(profile) {
+  return accountRequest(profile, 'POST', '/v1/account/email-confirm-code', {});
 }
 
 async function confirmEmailChange(profile, email, code) {
@@ -326,31 +332,60 @@ async function confirmEmailChange(profile, email, code) {
 }
 
 // ---------- Friends (roadmap Phase 7; server/src/routes/friends.js) ----------
-// Found by friend code only (decided with the user). What friends see is the account's share
-// level: 'everything' (the default), 'lists' (lists and favourites) or 'nothing'.
+// People find each other by @username or name search, or a share link (decided with the user:
+// no friend codes). A public profile's requests are accepted at once; a private one approves
+// each. What friends see is one switch per thing (SHARE_SWITCHES), set in Settings > Privacy.
 
-const SHARE_LEVELS = [
-  { value: 'everything', label: 'Everything', sub: 'Your watched movies and shows, favourites, lists and Watchlist' },
-  { value: 'lists', label: 'Lists and favourites', sub: 'Not what you watch' },
-  { value: 'nothing', label: 'Nothing', sub: 'Friends only see your name' },
+const SHARE_SWITCHES = [
+  { key: 'watched', label: 'What you watch', sub: 'Watched movies and episodes, and your taste match' },
+  { key: 'watchlist', label: 'Your Watchlist', sub: 'What you want to watch' },
+  { key: 'lists', label: 'Your lists', sub: 'The lists you made' },
+  { key: 'favorites', label: 'Your favourites', sub: 'Shows and movies you marked as favourites' },
+  { key: 'activity', label: "Friends' activity feed", sub: 'Show what you do in their feed' },
+  { key: 'titles', label: 'On show and movie pages', sub: '"2 friends watched this" can include you' },
 ];
 
-// { code, shareLevel, friends, incoming, outgoing, blocked }
+// The share link for a username (the server sends /u/<name> to friends.html?add=<name>).
+// Settings' Add a device: a link that opens the sign-in screen with the code filled in and signs
+// in at once (profile-picker.js, ?screen=pair&code=), for its QR code. Phone cameras open it in
+// the browser, so on Android it signs in the web app, not the installed app.
+function pairingLink(code) {
+  const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
+  return `${base}/profile-picker.html?screen=pair&code=${encodeURIComponent(code)}`;
+}
+
+function friendShareLink(username) {
+  const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
+  return `${base}/u/${encodeURIComponent(username)}`;
+}
+
+// { username, profilePublic, share, friends, incoming, outgoing, blocked }
 function getFriends(profile) {
   return accountRequest(profile, 'GET', '/v1/friends');
 }
 
-function makeNewFriendCode(profile) {
-  return accountRequest(profile, 'POST', '/v1/friends/code');
+function setUsername(profile, username) {
+  return accountRequest(profile, 'PUT', '/v1/friends/username', { username });
 }
 
-function setShareLevel(profile, shareLevel) {
-  return accountRequest(profile, 'PUT', '/v1/friends/settings', { shareLevel });
+// { profilePublic?, share?: { watched, watchlist, lists, favorites, activity, titles } } (any of them).
+function setPrivacy(profile, changes) {
+  return accountRequest(profile, 'PUT', '/v1/friends/settings', changes);
 }
 
-// Resolves { status: 'sent' | 'friends', friend: { id, displayName } }.
-function sendFriendRequest(profile, code) {
-  return accountRequest(profile, 'POST', '/v1/friends/requests', { code });
+// { people: [{ id, displayName, username, profilePublic, relation: 'none' | 'requested' | 'incoming' | 'friends' }] }
+function searchPeople(profile, query) {
+  return accountRequest(profile, 'GET', `/v1/friends/search?q=${encodeURIComponent(query)}`);
+}
+
+// The person behind a share link: { person } (relation 'self' for your own).
+function getPersonByUsername(profile, username) {
+  return accountRequest(profile, 'GET', `/v1/friends/people/${encodeURIComponent(username)}`);
+}
+
+// Resolves { status: 'sent' | 'friends', friend: { id, displayName, username } }.
+function sendFriendRequest(profile, { accountId = null, username = null } = {}) {
+  return accountRequest(profile, 'POST', '/v1/friends/requests', username ? { username } : { accountId });
 }
 
 function acceptFriendRequest(profile, accountId) {
@@ -374,7 +409,7 @@ function unblockAccount(profile, accountId) {
   return accountRequest(profile, 'DELETE', `/v1/friends/blocks/${encodeURIComponent(accountId)}`);
 }
 
-// What a friend shares: { friend, shareLevel, favorites?, lists?, watchlist?, movies?, shows?, tasteMatch? }.
+// What a friend shares: { friend, shares: { watched, watchlist, lists, favorites }, favorites?, lists?, watchlist?, movies?, shows?, tasteMatch? }.
 function getFriendLibrary(profile, accountId) {
   return accountRequest(profile, 'GET', `/v1/friends/${encodeURIComponent(accountId)}/library`);
 }

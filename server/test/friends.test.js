@@ -23,8 +23,8 @@ async function person(env, name) {
 }
 
 const friends = (env, who) => api(env, 'GET', '/v1/friends', { token: who.token }).then(r => r.body);
-const codeOf = async (env, who) => (await friends(env, who)).code;
-const ask = async (env, from, to) => api(env, 'POST', '/v1/friends/requests', { token: from.token, body: { code: await codeOf(env, to) } });
+const ask = (env, from, to) => api(env, 'POST', '/v1/friends/requests', { token: from.token, body: { accountId: to.id } });
+const setUsername = (env, who, username) => api(env, 'PUT', '/v1/friends/username', { token: who.token, body: { username } });
 
 let seq = 1;
 function record(env, who, kind, key, data, deleted = 0) {
@@ -32,17 +32,81 @@ function record(env, who, kind, key, data, deleted = 0) {
     .run(who.id, kind, key, deleted ? null : JSON.stringify(data), deleted, '2026-11-20T12:00:00.000Z', seq++);
 }
 
-test('friend codes: made on first look, XXXX-XXXX, and a new one replaces the old', async () => {
+test('usernames: checked, lower case, unique; private and everything shared by default', async () => {
   const env = createEnv();
   const ana = await person(env, 'Ana');
-  const first = await friends(env, ana);
-  assert.match(first.code, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-  assert.equal((await friends(env, ana)).code, first.code, 'stable');
-  assert.equal(first.shareLevel, 'everything', 'everything by default');
-  const fresh = await api(env, 'POST', '/v1/friends/code', { token: ana.token });
-  assert.notEqual(fresh.body.code, first.code);
   const rui = await person(env, 'Rui');
-  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: rui.token, body: { code: first.code } })).body.error, 'no_such_code', 'the old code stops working');
+  const first = await friends(env, ana);
+  assert.equal(first.username, null);
+  assert.equal(first.profilePublic, false, 'private by default');
+  assert.deepEqual(first.share, { watched: true, watchlist: true, lists: true, favorites: true, activity: true, titles: true });
+  assert.equal(first.code, undefined, 'no friend codes');
+  assert.equal((await setUsername(env, ana, 'a')).body.error, 'invalid_username');
+  assert.equal((await setUsername(env, ana, 'ana smith')).body.error, 'invalid_username');
+  assert.equal((await setUsername(env, ana, 'admin')).body.error, 'username_taken', 'reserved');
+  assert.deepEqual((await setUsername(env, ana, '@Ana.Silva')).body, { username: 'ana.silva' });
+  assert.equal((await friends(env, ana)).username, 'ana.silva');
+  assert.equal((await setUsername(env, rui, 'ANA.SILVA')).status, 409, 'taken, whatever the case');
+  assert.ok((await api(env, 'POST', '/v1/friends/code', { token: ana.token })).status >= 400, 'the old code route is gone');
+});
+
+test('search finds everyone by username or name (public or private), never blocked accounts', async () => {
+  const env = createEnv();
+  const ana = await person(env, 'Ana Silva');
+  const rui = await person(env, 'Rui');
+  const bea = await person(env, 'Beatriz Anaya');
+  const zé = await person(env, 'Zé');
+  await setUsername(env, rui, 'ruimovies');
+  await setUsername(env, bea, 'bea');
+  await api(env, 'PUT', '/v1/friends/settings', { token: bea.token, body: { profilePublic: true } });
+  const search = (who, q) => api(env, 'GET', `/v1/friends/search?q=${encodeURIComponent(q)}`, { token: who.token }).then(r => r.body.people);
+
+  assert.deepEqual(await search(zé, 'a'), [], 'two characters at least');
+  assert.deepEqual((await search(zé, 'ana')).map(p => p.displayName), ['Ana Silva', 'Beatriz Anaya'], 'names match anywhere');
+  const byUsername = await search(zé, '@rui');
+  assert.deepEqual(byUsername.map(p => [p.displayName, p.username, p.relation]), [['Rui', 'ruimovies', 'none']]);
+  assert.equal((await search(zé, 'bea'))[0].profilePublic, true);
+  assert.deepEqual(await search(ana, '%'), [], 'LIKE wildcards are literal');
+  assert.ok(!(await search(ana, 'ana')).some(p => p.id === ana.id), 'never yourself');
+
+  await ask(env, ana, rui);
+  assert.equal((await search(ana, 'rui'))[0].relation, 'requested');
+  assert.equal((await search(rui, 'ana'))[0].relation, 'incoming');
+  await api(env, 'POST', `/v1/friends/${ana.id}/block`, { token: rui.token });
+  assert.deepEqual(await search(ana, 'rui'), [], 'blocked accounts vanish, both ways');
+  assert.deepEqual(await search(rui, 'silva'), []);
+
+  const link = await api(env, 'GET', '/v1/friends/people/bea', { token: zé.token });
+  assert.equal(link.body.person.displayName, 'Beatriz Anaya');
+  assert.equal((await api(env, 'GET', '/v1/friends/people/ruimovies', { token: ana.token })).body.error, 'no_such_user', 'blocked');
+  assert.equal((await api(env, 'GET', '/v1/friends/people/nobody', { token: ana.token })).status, 404);
+});
+
+test('public profiles accept requests at once; going public accepts everyone waiting', async () => {
+  const env = createEnv();
+  const ana = await person(env, 'Ana');
+  const rui = await person(env, 'Rui');
+  const bea = await person(env, 'Bea');
+  await setUsername(env, ana, 'ana');
+  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { profilePublic: true } });
+  const added = await api(env, 'POST', '/v1/friends/requests', { token: rui.token, body: { username: '@ANA' } });
+  assert.equal(added.body.status, 'friends');
+  assert.deepEqual((await friends(env, ana)).friends.map(f => [f.displayName, f.username]), [['Rui', null]]);
+
+  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { profilePublic: false } });
+  assert.equal((await ask(env, bea, ana)).body.status, 'sent', 'private again: requests wait');
+  const pub = await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { profilePublic: true } });
+  assert.equal(pub.body.accepted, 1);
+  assert.deepEqual((await friends(env, bea)).friends.map(f => f.displayName), ['Ana']);
+  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: rui.token, body: { username: 'nobody' } })).body.error, 'no_such_user');
+  assert.equal((await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { profilePublic: 'yes' } })).body.error, 'invalid_setting');
+});
+
+test('the share link /u/<username> opens the Friends page on that person', async () => {
+  const env = createEnv();
+  const response = await worker.fetch(new Request(`${ORIGIN}/u/Ana.Silva`), env, createCtx());
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('Location'), `${ORIGIN}/friends?add=ana.silva`);
 });
 
 test('requests: send, see both sides, accept; asking someone who already asked you is a yes', async () => {
@@ -51,8 +115,8 @@ test('requests: send, see both sides, accept; asking someone who already asked y
   const rui = await person(env, 'Rui');
   const bea = await person(env, 'Bea');
 
-  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { code: 'nope' } })).body.error, 'invalid_code_format');
-  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { code: await codeOf(env, ana) } })).body.error, 'own_code');
+  assert.equal((await api(env, 'POST', '/v1/friends/requests', { token: ana.token, body: { accountId: 'nope' } })).body.error, 'no_such_user');
+  assert.equal((await ask(env, ana, ana)).body.error, 'own_account');
   const sent = await ask(env, ana, rui);
   assert.equal(sent.status, 201);
   assert.equal(sent.body.status, 'sent');
@@ -94,7 +158,7 @@ test('declining, cancelling, removing', async () => {
   assert.equal((await friends(env, ana)).friends.length, 0, 'removed for both');
 });
 
-test('blocking ends the friendship, and the blocked account is told nobody has that code', async () => {
+test('blocking ends the friendship, and the blocked account is told the account is gone', async () => {
   const env = createEnv();
   const ana = await person(env, 'Ana');
   const rui = await person(env, 'Rui');
@@ -103,8 +167,8 @@ test('blocking ends the friendship, and the blocked account is told nobody has t
   assert.equal((await api(env, 'POST', `/v1/friends/${ana.id}/block`, { token: rui.token })).status, 204);
   assert.equal((await friends(env, ana)).friends.length, 0);
   assert.deepEqual((await friends(env, rui)).blocked.map(b => b.displayName), ['Ana']);
-  assert.equal((await ask(env, ana, rui)).body.error, 'no_such_code');
-  assert.equal((await ask(env, rui, ana)).body.error, 'no_such_code', 'either way');
+  assert.equal((await ask(env, ana, rui)).body.error, 'no_such_user');
+  assert.equal((await ask(env, rui, ana)).body.error, 'no_such_user', 'either way');
   assert.equal((await api(env, 'GET', `/v1/friends/${rui.id}/library`, { token: ana.token })).body.error, 'not_friends');
   await api(env, 'DELETE', `/v1/friends/blocks/${ana.id}`, { token: rui.token });
   assert.equal((await ask(env, ana, rui)).status, 201, 'unblocked');
@@ -120,6 +184,9 @@ test('a friend library shows as much as they share, and only to friends', async 
   record(env, ana, 'watched_episode', '1399:1:1', { showId: 1399, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-11-03T00:00:00.000Z' });
   record(env, ana, 'watched_episode', '1399:1:2', { showId: 1399, seasonNumber: 1, episodeNumber: 2, watchedAt: '2026-11-04T00:00:00.000Z' });
   record(env, ana, 'favorite', 'tv:1399', { mediaType: 'tv', tmdbId: 1399, favoritedAt: '2026-11-05T00:00:00.000Z', title: 'Dragons' });
+  // Picked for Profile (featured): first, in their order, ahead of newer favourites.
+  record(env, ana, 'favorite', 'movie:11', { mediaType: 'movie', tmdbId: 11, favoritedAt: '2026-11-01T00:00:00.000Z', featured: 2, title: 'Picked second' });
+  record(env, ana, 'favorite', 'movie:12', { mediaType: 'movie', tmdbId: 12, favoritedAt: '2026-10-01T00:00:00.000Z', featured: 1, title: 'Picked first' });
   record(env, ana, 'list', 'l-1', { name: 'Horror', createdAt: '2026-11-01T00:00:00.000Z' });
   record(env, ana, 'list_item', 'l-1:movie:694', { list: 'l-1', mediaType: 'movie', tmdbId: 694, addedAt: '2026-11-06T00:00:00.000Z' });
   record(env, ana, 'list_item', 'watchlist:movie:603', { list: 'watchlist', mediaType: 'movie', tmdbId: 603, addedAt: '2026-11-07T00:00:00.000Z' });
@@ -130,26 +197,26 @@ test('a friend library shows as much as they share, and only to friends', async 
   await api(env, 'POST', `/v1/friends/requests/${rui.id}/accept`, { token: ana.token });
 
   const everything = (await api(env, 'GET', `/v1/friends/${ana.id}/library`, { token: rui.token })).body;
-  assert.equal(everything.shareLevel, 'everything');
+  assert.deepEqual(everything.shares, { watched: true, watchlist: true, lists: true, favorites: true });
   assert.deepEqual(everything.movies.map(m => [m.tmdbId, m.title]), [[550, 'Fight Club']], 'deleted records stay out');
   assert.deepEqual(everything.shows, [{ tmdbId: 1399, episodes: 2, lastWatchedAt: '2026-11-04T00:00:00.000Z' }]);
-  assert.deepEqual(everything.favorites.map(f => f.tmdbId), [1399]);
+  assert.deepEqual(everything.favorites.map(f => [f.tmdbId, f.featured]), [[12, 1], [11, 2], [1399, null]]);
   assert.deepEqual(everything.lists.map(l => [l.name, l.items.map(i => i.tmdbId)]), [['Horror', [694]]]);
   assert.deepEqual(everything.watchlist.map(i => i.tmdbId), [603]);
   assert.ok(!JSON.stringify(everything).includes('theme'), 'preferences are never shared');
 
-  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { shareLevel: 'lists' } });
+  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { watched: false, watchlist: false } } });
   const lists = (await api(env, 'GET', `/v1/friends/${ana.id}/library`, { token: rui.token })).body;
   assert.equal(lists.movies, undefined);
   assert.equal(lists.shows, undefined);
   assert.equal(lists.watchlist, undefined);
   assert.equal(lists.lists.length, 1);
-  assert.equal(lists.favorites.length, 1);
+  assert.equal(lists.favorites.length, 3);
 
-  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { shareLevel: 'nothing' } });
+  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { watched: false, watchlist: false, lists: false, favorites: false, activity: false, titles: false } } });
   const nothing = (await api(env, 'GET', `/v1/friends/${ana.id}/library`, { token: rui.token })).body;
-  assert.deepEqual(Object.keys(nothing).sort(), ['friend', 'shareLevel']);
-  assert.equal((await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { shareLevel: 'all' } })).body.error, 'invalid_share_level');
+  assert.deepEqual(Object.keys(nothing).sort(), ['friend', 'shares']);
+  assert.equal((await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { all: true } } })).body.error, 'invalid_setting');
 });
 
 test('a friend request is pushed to devices that want them', async () => {
@@ -217,9 +284,9 @@ test('friends on a title: who watched it, how far, favourites and Watchlist, as 
   episode(env, ana, 13990, 1, 1); // a different show whose id starts the same
   recent(env, rui, 'favorite', 'tv:1399', { mediaType: 'tv', tmdbId: 1399, favoritedAt: daysAgo(3) });
   episode(env, rui, 1399, 1, 1); // Rui shares lists only: the favourite shows, the watching doesn't
-  await api(env, 'PUT', '/v1/friends/settings', { token: rui.token, body: { shareLevel: 'lists' } });
+  await api(env, 'PUT', '/v1/friends/settings', { token: rui.token, body: { share: { watched: false, watchlist: false } } });
   episode(env, bea, 1399, 1, 1);
-  await api(env, 'PUT', '/v1/friends/settings', { token: bea.token, body: { shareLevel: 'nothing' } });
+  await api(env, 'PUT', '/v1/friends/settings', { token: bea.token, body: { share: { watched: false, watchlist: false, lists: false, favorites: false, activity: false, titles: false } } });
   episode(env, stranger, 1399, 1, 1);
 
   const tv = await api(env, 'GET', '/v1/friends/title/tv/1399', { token: me.token });
@@ -262,7 +329,7 @@ test('activity: recent watching grouped per show and day, favourites, lists, as 
   recent(env, rui, 'list_item', 'watchlist:movie:1', { list: 'watchlist', mediaType: 'movie', tmdbId: 1, addedAt: daysAgo(4) });
   recent(env, rui, 'favorite', 'movie:603', { mediaType: 'movie', tmdbId: 603, favoritedAt: daysAgo(5), title: 'The Matrix' });
   movie(env, rui, 552);
-  await api(env, 'PUT', '/v1/friends/settings', { token: rui.token, body: { shareLevel: 'lists' } });
+  await api(env, 'PUT', '/v1/friends/settings', { token: rui.token, body: { share: { watched: false, watchlist: false } } });
   movie(env, stranger, 553);
 
   const feed = await api(env, 'GET', '/v1/friends/activity', { token: me.token });
@@ -281,7 +348,7 @@ test('activity: recent watching grouped per show and day, favourites, lists, as 
   assert.equal(list.listName, 'Horror');
   assert.equal(fav.title, 'The Matrix');
 
-  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { shareLevel: 'nothing' } });
+  await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { watched: false, watchlist: false, lists: false, favorites: false, activity: false, titles: false } } });
   assert.deepEqual((await api(env, 'GET', '/v1/friends/activity', { token: me.token })).body.items.map(i => i.friend.displayName), ['Rui', 'Rui']);
 });
 

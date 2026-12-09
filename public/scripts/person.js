@@ -1,5 +1,5 @@
-// An actor's or crew member's page (?id=<tmdbId>), opened from a cast card or search: photo with
-// department, name, birth date and place; biography; Known For (their most-voted titles); and the
+// An actor's or crew member's page (?id=<tmdbId>), opened from a cast card or search: photo,
+// name, birth date and place (no department above the name, decided with the user); biography; Known For (their most-voted titles); and the
 // filmography - every movie and show credit, newest release first, with All / Movies / Shows
 // chips and paging.
 
@@ -35,8 +35,6 @@ function renderHeader(data) {
   } else {
     photo.textContent = titleInitials(data.name);
   }
-
-  document.getElementById('person-dept').textContent = data.known_for_department || '';
   document.getElementById('person-name').textContent = data.name;
 
   const age = calculateAge(data.birthday, data.deathday);

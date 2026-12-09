@@ -27,7 +27,7 @@ const SIGNUP_MODE_TEXT = {
 
 const ACTION_TEXT = {
   approve: 'Approved', decline: 'Declined', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
-  'sign-out': 'Signed out', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', settings: 'Changed settings', backup: 'Backed up',
+  'sign-out': 'Signed out', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', 'feedback.update': 'Updated feedback', 'feedback.delete': 'Deleted feedback', settings: 'Changed settings', backup: 'Backed up',
 };
 
 function adminRequest(method, path, body) {
@@ -648,14 +648,112 @@ function renderErrors(errors) {
   return wrap;
 }
 
+// ---------- Feedback (GET /v1/admin/feedback; the Feedback page, feedback.html) ----------
+// Bug reports and ideas, newest first, only ever shown here. Open shows the whole report, a
+// reply link when they left an email, and a status (New / Planned / Fixed / Closed) with a note.
+
+const FEEDBACK_STATUS_TEXT = { new: 'New', planned: 'Planned', fixed: 'Fixed', closed: 'Closed' };
+const FEEDBACK_SHOWN = 50;
+let openFeedbackId = null;
+
+function feedbackPill(item) {
+  const tone = { new: 'warning', fixed: 'success' }[item.status];
+  return el('span', `tt-pill tt-pill--${tone || 'neutral'}`, FEEDBACK_STATUS_TEXT[item.status] || item.status);
+}
+
+function feedbackBody(item) {
+  const box = el('div', 'admin-fb__body');
+  const add = (label, text) => {
+    if (!text) return;
+    box.appendChild(el('span', 'admin-fb__label', label));
+    box.appendChild(el('p', 'admin-fb__text', text));
+  };
+  add(item.kind === 'bug' ? 'What happened' : 'The idea', item.message);
+  add('What they expected', item.expected);
+  add('Details', Object.entries(item.details || {}).map(([k, v]) => `${k}: ${v}`).join(' · '));
+  add('From', [item.accountName ? `${item.accountName} (online account)` : 'Not signed in', item.replyEmail].filter(Boolean).join(' · '));
+
+  const controls = el('div', 'admin-fb__controls');
+  const status = document.createElement('select');
+  status.className = 'admin-fb__select';
+  status.setAttribute('aria-label', 'Status');
+  Object.entries(FEEDBACK_STATUS_TEXT).forEach(([value, label]) => {
+    const option = el('option', null, label);
+    option.value = value;
+    option.selected = value === item.status;
+    status.appendChild(option);
+  });
+  const note = document.createElement('input');
+  note.className = 'admin-fb__note';
+  note.placeholder = 'Your note (only you see it)';
+  note.setAttribute('aria-label', 'Your note');
+  note.value = item.note || '';
+  note.maxLength = 1000;
+  controls.append(status, note);
+  controls.appendChild(smallButton('Save', 'primary', () => act(() => adminRequest('PATCH', `/feedback/${item.id}`, { status: status.value, note: note.value }))));
+  if (item.replyEmail) {
+    const reply = el('a', 'admin-btn admin-btn--secondary', 'Reply');
+    const subject = `Re: your Watchlog ${item.kind === 'bug' ? 'bug report' : 'idea'}${item.title ? `: ${item.title}` : ''}`;
+    reply.href = `mailto:${item.replyEmail}?subject=${encodeURIComponent(subject)}`;
+    controls.appendChild(reply);
+  }
+  controls.appendChild(smallButton('Delete', 'danger', () => act(async () => {
+    const ok = await confirmDialog({ title: 'Delete this report?', message: 'It is removed for good.', confirmLabel: 'Delete', danger: true });
+    if (ok) await adminRequest('DELETE', `/feedback/${item.id}`);
+  })));
+  box.appendChild(controls);
+  return box;
+}
+
+function renderFeedback(feedback) {
+  const items = (feedback && feedback.items) || [];
+  const fresh = (feedback && feedback.newCount) || 0;
+  const { wrap, card } = section(fresh ? `Feedback (${fresh} new)` : 'Feedback', 'feedback');
+  if (!feedback) {
+    card.appendChild(row("Couldn't load feedback", 'Try again in a moment.'));
+    return wrap;
+  }
+  if (!items.length) {
+    card.appendChild(row('No feedback yet', 'Bug reports and ideas from the Send feedback page show up here. Bug reports are also emailed to you.'));
+    return wrap;
+  }
+  items.slice(0, FEEDBACK_SHOWN).forEach(item => {
+    const group = el('div', 'admin-user admin-fb');
+    const label = item.title || item.message.replace(/\s+/g, ' ').slice(0, 80);
+    const sub = [item.kind === 'bug' ? 'Bug' : 'Idea', when(item.createdAt), item.accountName || item.replyEmail || 'anonymous'].join(' · ');
+    const r = row(label, sub);
+    r.classList.add(`admin-fb--${item.status}`);
+    const end = el('span', 'admin-row__actions');
+    end.appendChild(feedbackPill(item));
+    const open = el('button', 'settings-row__btn', 'Open');
+    open.type = 'button';
+    open.setAttribute('aria-expanded', openFeedbackId === item.id ? 'true' : 'false');
+    open.addEventListener('click', () => {
+      openFeedbackId = openFeedbackId === item.id ? null : item.id;
+      const existing = group.querySelector('.admin-fb__body');
+      if (existing) existing.remove();
+      open.setAttribute('aria-expanded', openFeedbackId === item.id ? 'true' : 'false');
+      if (openFeedbackId === item.id) group.appendChild(feedbackBody(item));
+    });
+    end.appendChild(open);
+    r.appendChild(end);
+    group.appendChild(r);
+    if (openFeedbackId === item.id) group.appendChild(feedbackBody(item));
+    card.appendChild(group);
+  });
+  if (items.length > FEEDBACK_SHOWN) card.appendChild(row(`And ${items.length - FEEDBACK_SHOWN} older`, 'Delete old ones to see them.'));
+  return wrap;
+}
+
 // ---------- Drawing the page ----------
 
 async function render() {
-  const [overview, { users }, { invites }, { entries }] = await Promise.all([
+  const [overview, { users }, { invites }, { entries }, feedback] = await Promise.all([
     adminRequest('GET', '/overview'),
     adminRequest('GET', '/users'),
     adminRequest('GET', '/invites'),
     adminRequest('GET', '/audit'),
+    adminRequest('GET', '/feedback').catch(() => null),
   ]);
   const scroll = window.scrollY;
   adminEl.innerHTML = '';
@@ -664,7 +762,7 @@ async function render() {
     const grid = el('div', 'admin-grid');
     const main = el('div', 'admin-main');
     const aside = el('aside', 'admin-aside');
-    main.append(renderRequests(users), renderUsage(), renderUsers(users), renderActivity(entries), renderErrors(lastUsage && lastUsage.errors));
+    main.append(renderRequests(users), renderFeedback(feedback), renderUsage(), renderUsers(users), renderActivity(entries), renderErrors(lastUsage && lastUsage.errors));
     aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderBackups(overview), renderPush(overview.push));
     grid.append(main, aside);
     adminEl.appendChild(grid);
@@ -672,6 +770,7 @@ async function render() {
     adminEl.append(
       renderPush(overview.push),
       renderRequests(users),
+      renderFeedback(feedback),
       renderNumbers(overview),
       renderUsage(),
       renderSignupMode(overview.settings),
@@ -684,9 +783,10 @@ async function render() {
     );
   }
   window.scrollTo(0, scroll);
-  if (window.location.hash === '#requests' && !render.scrolled) {
+  const target = { '#requests': 'requests', '#feedback': 'feedback' }[window.location.hash];
+  if (target && !render.scrolled) {
     render.scrolled = true;
-    document.getElementById('requests').scrollIntoView();
+    document.getElementById(target).scrollIntoView();
   }
 }
 

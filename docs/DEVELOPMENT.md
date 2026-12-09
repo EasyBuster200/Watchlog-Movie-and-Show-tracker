@@ -246,7 +246,9 @@ Online accounts (roadmap Phase 3) sign in with an **account key**, not a passwor
 | `POST /v1/sessions` `{ accountKey, deviceName }` | no | Signs a device in with the key |
 | `POST /v1/sessions/pair` `{ code, deviceName }` | no | Signs a device in with a pairing code |
 | `GET /v1/account` | yes, pending too | `{ account, session, isAdmin, recovery }`; how a waiting device sees it was approved |
-| `POST /v1/account/email-code` `{ email }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: a code to the new address, then the change (the old address is told) |
+| `POST /v1/account/email-confirm-code` | yes, pending too | A code to the **current** address (`confirm`), to prove it's the owner before changing the email |
+| `POST /v1/account/email-code` `{ email, accountKey | currentEmailCode }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: proof it's the owner (the account key or the `confirm` code; `403 proof_required` / `wrong_key` without), a code to the new address, then the change. The old address gets a link (`/email-undo#<token>`, `EMAIL_UNDO_DAYS` 7; table `email_changes`, migration 0012; while one is open a later change keeps it), and recovery is refused for 7 days (`403 recovery_blocked`, `accounts.email_changed_at`) |
+| `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, every session, pairing code, recovery and email code of the account is deleted, recovery is allowed again; `404 undo_expired`, `409 email_taken` |
 | `POST /v1/recovery/code` `{ email }` | no | "Lost your key?": a code to the address, if it has an account (same answer either way) |
 | `POST /v1/recovery` `{ email, code, deviceName }` | no | Starts a recovery: `{ recoveryToken, completesAt, displayName }`, 24 hours later |
 | `POST /v1/recovery/complete` `{ recoveryToken, deviceName }` | no | After the hold: a new key, every other device signed out; returns a sign-in with `accountKey`. `409 recovery_waiting` before, `404 recovery_cancelled` if cancelled or replaced |
@@ -281,27 +283,42 @@ before the backup.
 Roadmap Phase 7, step 1 (`server/src/routes/friends.js`, migration `0007_friends.sql`). Its route
 list is at the top of that file.
 
-- **Friend codes:** `XXXX-XXXX` (8 Crockford characters, `accounts.friend_code`, unique), made the
-  first time `GET /v1/friends` is asked; **New code** replaces it. People find each other only
-  this way (decided with the user): no search, no usernames.
+- **Part 3: usernames, search, public/private, switches** (migration `0011_usernames_privacy.sql`,
+  decided with the user). Friend codes are gone (`friend_code` emptied). Each account picks an
+  `@username` (`accounts.username`, 3-20 of a-z 0-9 _ ., lower case, unique, a few reserved;
+  `PUT /v1/friends/username`, 10 changes a day). `GET /v1/friends/search?q=` finds **every**
+  active account (public or private) by username prefix or display name anywhere, 20 at most,
+  exact username first, never yourself or blocked accounts either way, 60 searches a minute; each
+  result carries `relation` (none / requested / incoming / friends). The **share link** is
+  `/u/<username>`: `index.js` redirects it to `/friends?add=<username>`, and the page asks
+  `GET /v1/friends/people/:username`. `accounts.profile_public` (0 = private, the default): a
+  request to a **public** profile makes you friends at once (they get a push); a private one
+  waits for an answer; going public accepts everyone waiting. What friends see is one switch
+  each (`share_watched`, `share_watchlist`, `share_lists`, `share_favorites`,
+  `share_activity` = shows up in friends' feed, `share_titles` = shows up on title pages),
+  set with `PUT /v1/friends/settings { profilePublic?, share? }`; `share_level` was carried
+  over into them and is no longer read.
 - **Requests** (`friend_requests`): sending to someone who already asked you makes you friends
   at once. Accept, decline, cancel. Up to 30 requests a day per account and 200 friends.
   **Friendships** are one row with the smaller account id first (`friendships`).
 - **Blocking** (`blocks`) ends the friendship and any requests; the blocked account is told
-  "Nobody has that friend code" either way.
-- **What friends see** (`accounts.share_level`, decided with the user: `everything` by
-  default; `lists` = lists and favourites; `nothing`). `GET /v1/friends/:id/library` checks the
-  friendship and the level on every request, reads `sync_records` with `json_extract` so D1
+  the account doesn't exist, either way, and blocked accounts don't find each other in search.
+- **What friends see** (the switches above). `GET /v1/friends/:id/library` checks the
+  friendship and the switches on every request (its reply's `shares` says which), reads `sync_records` with `json_extract` so D1
   does the work (watched episodes come back as one row per show with a count), and never
   includes preferences.
 - **Hearing about requests:** sync replies carry `friends: { incoming }` (banner on every device,
   `sync.js`'s `noteFriendRequests`), and the recipient's devices get a push of kind `friends`
   (`push_subscriptions.notify_friends`, Settings → Notifications → Friend requests, web only).
-- **App:** `friends.html` (requests, friends, your code with Copy/Share/New code, Add a friend,
-  What your friends see, Blocked) and `friend.html?id=` (numbers, then poster rows: watched
-  shows, watched movies, favourites, Watchlist, lists; cards have the usual buttons; Remove
-  friend and Block). Reached from Profile's Friends row and Settings → Online account →
-  Friends. Offline profiles are offered "Make this an online account".
+- **App:** `friends.html` (a share link's person, requests, choose a username, Find people
+  (search as you type), Share your profile (a QR code of the link, drawn with the vendored
+  `qrcode-generator` 1.4.4, the link, Copy, Share), friends, Blocked, a link to
+  Settings → Privacy; on laptops it's the TopNav's **Friends** tab: the activity feed in the main
+  column and all of that in a 380px side column) and `friend.html?id=` (numbers, then poster
+  rows: watched shows, watched movies, favourites, Watchlist, lists, as shared; Remove friend
+  and Block). **Settings → Privacy** (online accounts): Friends, Username, Private profile, and
+  the six switches (`serverApi.js`'s `SHARE_SWITCHES`). Offline profiles are offered "Make this
+  an online account".
 - **Step 2** (no new setting: it all follows the share level, decided with the user;
   `everything` shares watching, favourites, the Watchlist and lists, `lists` only favourites and
   list additions):
@@ -414,6 +431,15 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
   unexpected API errors (`api.js`), failed notifications, cleanups and backups (`index.js`) and
   notice emails that couldn't be sent (`sendNotice`), the newest 100 (`ERROR_LOG_KEEP`), shown
   under Usage with Clear (`DELETE /v1/admin/errors`). Recording never throws.
+- **Feedback** (`server/src/routes/feedback.js`, table `feedback`, migration
+  `0010_feedback.sql`): the Send feedback page (`feedback.html`) posts `POST /v1/feedback`
+  `{ kind: 'bug' | 'idea', title, message, expected, email, details, turnstileToken }`. Anyone can
+  send, offline profiles included; a signed-in sender's account is linked. Turnstile when it's on,
+  the burst limit, 5 a day per address and 100 a day overall (`FEEDBACK_LIMITS`); `details` keeps
+  only version, platform, browser, page and profile. Reports go only to the owner (decided with
+  the user): the admin page's Feedback section (`GET /v1/admin/feedback`, `PATCH .../:id
+  { status: new|planned|fixed|closed, note }`, `DELETE .../:id`; `#feedback` scrolls to it), and
+  every **bug report** is emailed to the admins' account emails (`bugReportEmail`); ideas aren't.
 - **Part 2: locked-out people** (an account's Manage dialog). **Email them a new key**
   (`POST /v1/admin/users/:id/new-key`): a new account key goes to the account's own verified
   email (decided with the user: the owner never sees it; the reply only says where it went,

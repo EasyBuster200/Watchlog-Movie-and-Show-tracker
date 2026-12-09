@@ -84,6 +84,8 @@ const TT_ICON_PATHS = {
   film: ['M4.5 3.5h15v17h-15z', 'M8.5 3.5v17', 'M15.5 3.5v17', 'M4.5 8h4', 'M4.5 16h4', 'M15.5 8h4', 'M15.5 16h4'],
   tv: ['M3 7.5h18v12H3z', 'M8 3l4 4.5L16 3'],
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20.5a7.5 7.5 0 0 1 15 0'],
+  // Not in the design system's set: two people, drawn the same way, for the Friends tab.
+  users: ['M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M2.5 20.5a6.5 6.5 0 0 1 13 0', 'M15.5 4.6a3.5 3.5 0 0 1 0 6.8', 'M17.5 14.3a6.5 6.5 0 0 1 4 6.2'],
   eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
   heart: ['M12 20s-7.5-4.6-9.2-9.4A4.6 4.6 0 0 1 12 7.2a4.6 4.6 0 0 1 9.2 3.4C19.5 15.4 12 20 12 20z'],
   search: ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M20.5 20.5l-4.5-4.5'],
@@ -92,6 +94,8 @@ const TT_ICON_PATHS = {
   star: ['M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'],
   chevron: ['M9 6l6 6-6 6'],
   'chevron-left': ['M15 6l-6 6 6 6'],
+  'chevron-up': ['M6 15l6-6 6 6'],
+  'chevron-down': ['M6 9l6 6 6-6'],
   play: ['M7 4.5v15l12-7.5z'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
   plus: ['M12 5v14', 'M5 12h14'],
@@ -140,7 +144,9 @@ const NAV_ITEMS = [
   { id: 'lists', icon: 'folder', label: 'Lists', href: 'lists.html' },
   { id: 'movies', icon: 'film', label: 'Movies', href: 'movies.html' },
   { id: 'shows', icon: 'tv', label: 'Shows', href: 'shows.html' },
-  { id: 'profile', icon: 'user', label: 'Profile', href: 'profile.html' },
+  // Friends took Profile's place (decided with the user); Profile is the avatar at the top right
+  // of each tab's page (addPhoneProfileButton), as in the laptop TopNav.
+  { id: 'friends', icon: 'users', label: 'Friends', href: 'friends.html' },
 ];
 
 // The Android app always keeps the phone layout, even on a large tablet: style.css's laptop
@@ -191,6 +197,67 @@ function buildLandscapeCard({ href, title, meta = null, image = null, badge = nu
   card.appendChild(still);
   card.appendChild(el('span', 'tt-land__title', title));
   if (meta) card.appendChild(el('span', 'tt-land__meta', meta));
+  return card;
+}
+
+// The design's AiringCard (laptops, Home's Airing this week): a 16:9 still with a badge
+// ("Today", "Premiere", "Aired Mon"), then the show, the episode and an optional "when" line.
+// `aired` adds the round eye toggle in the still's top-right corner; an aired, unwatched episode
+// gets an accent-mark line under its still. onToggle(next) does the work and resolves the new
+// state (or throws, leaving it as it was).
+function buildAiringCard({ href, show, episode, when = null, badge = null, badgeTone = null, image = null, aired = false, watched = false, onToggle } = {}) {
+  const card = el('div', 'tt-acard');
+  const media = el('div', 'tt-acard__media');
+  const still = el(href ? 'a' : 'div', 'tt-acard__still');
+  if (href) {
+    still.href = href;
+    still.tabIndex = -1;
+    still.setAttribute('aria-hidden', 'true');
+  }
+  if (image) {
+    const img = document.createElement('img');
+    img.src = image;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    still.appendChild(img);
+  } else {
+    still.appendChild(el('span', 'tt-poster__ph', titleInitials(show)));
+  }
+  if (badge) still.appendChild(el('span', `tt-acard__badge${badgeTone ? ` tt-acard__badge--${badgeTone}` : ''}`, badge));
+  media.appendChild(still);
+  let isWatched = watched;
+  const setState = on => {
+    isWatched = on;
+    card.classList.toggle('tt-acard--todo', aired && !on);
+    if (toggle) {
+      toggle.setOn(on);
+      toggle.setAttribute('aria-label', `${on ? 'Unmark' : 'Mark'} ${show} ${episode} as watched`);
+    }
+  };
+  const toggle = aired ? buildToggle('eye', 'tr', 'tt-toggle--watch') : null;
+  if (toggle) {
+    media.appendChild(toggle);
+    toggle.addEventListener('click', async () => {
+      if (!onToggle) return setState(!isWatched);
+      toggle.disabled = true;
+      try {
+        setState(await onToggle(!isWatched));
+      } catch (error) {
+        console.error('Could not change the episode:', error);
+      }
+      toggle.disabled = false;
+    });
+  }
+  setState(watched);
+  card.appendChild(media);
+  const link = el(href ? 'a' : 'div', 'tt-acard__link');
+  if (href) link.href = href;
+  link.appendChild(el('span', 'tt-acard__show', show));
+  link.appendChild(el('span', 'tt-acard__ep', episode));
+  if (when) link.appendChild(el('span', 'tt-acard__when', when));
+  card.appendChild(link);
+  card.isWatched = () => isWatched;
   return card;
 }
 
@@ -266,6 +333,7 @@ const BROWSER_SECTIONS = {
   lists: { label: 'Lists', href: 'lists.html' },
   movies: { label: 'Movies', href: 'movies.html' },
   shows: { label: 'Shows', href: 'shows.html' },
+  friends: { label: 'Friends', href: 'friends.html' },
   profile: { label: 'Profile', href: 'profile.html' },
 };
 
@@ -290,7 +358,7 @@ function buildTopNav(active) {
 
   const links = el('nav', 'tt-topnav__links');
   links.setAttribute('aria-label', 'Main');
-  NAV_ITEMS.filter(item => item.id !== 'profile').forEach(item => {
+  NAV_ITEMS.forEach(item => {
     const on = item.id === active;
     const link = el('a', `tt-topnav__link${on ? ' tt-topnav__link--on' : ''}`, item.label);
     link.href = item.href;
@@ -338,8 +406,21 @@ function buildTopNav(active) {
 }
 
 // SiteFooter: about blurb, Browse / Account / About columns, and the TMDB credit with TMDB's own
-// logo file. The design's About column has Privacy, Terms and Contact; the app has none of those
-// pages, so About links to the Licences page.
+// logo file. The design's About column has Privacy, Terms and Contact; the app has About
+// Watchlog (which covers your data), What's new, Send feedback and Licences instead. "Export data" downloads the backup right away
+// (backup.js's exportBackup) on pages that load backup.js, else it opens Settings.
+async function exportFromFooter(button) {
+  button.disabled = true;
+  try {
+    const profile = await getCurrentUser();
+    if (profile) await exportBackup(profile);
+  } catch (error) {
+    console.error('Backup export failed:', error);
+    await confirmDialog({ title: 'Export failed', message: 'Something went wrong creating the backup file.', confirmLabel: 'OK', cancelLabel: 'Close' });
+  }
+  button.disabled = false;
+}
+
 function buildSiteFooter() {
   const footer = el('footer', 'tt-footer');
   const inner = el('div', 'tt-footer__in');
@@ -351,7 +432,14 @@ function buildSiteFooter() {
   const column = (title, items) => {
     const col = el('div', 'tt-footer__col');
     col.appendChild(el('span', 'tt-footer__h', title));
-    items.forEach(([label, href]) => {
+    items.forEach(([label, href, onClick]) => {
+      if (onClick) {
+        const button = el('button', 'tt-footer__a tt-footer__btn', label);
+        button.type = 'button';
+        button.addEventListener('click', () => onClick(button));
+        col.appendChild(button);
+        return;
+      }
       const a = el('a', 'tt-footer__a', label);
       a.href = href;
       col.appendChild(a);
@@ -359,8 +447,8 @@ function buildSiteFooter() {
     return col;
   };
   top.appendChild(column('Browse', [['Movies', 'movies.html'], ['Shows', 'shows.html'], ['Watchlist', 'bookmarks.html'], ['Lists', 'lists.html']]));
-  top.appendChild(column('Account', [['Profile', 'profile.html'], ['Settings', 'settings.html'], ['Export data', 'settings.html'], ['Switch profile', 'profile-picker.html']]));
-  top.appendChild(column('About', [['Licences', 'licences.html']]));
+  top.appendChild(column('Account', [['Profile', 'profile.html'], ['Settings', 'settings.html'], typeof exportBackup === 'function' ? ['Export data', null, exportFromFooter] : ['Export data', 'settings.html'], ['Switch profile', 'profile-picker.html']]));
+  top.appendChild(column('About', [['About Watchlog', 'about.html'], ["What's new", 'news.html'], ['Send feedback', 'feedback.html'], ['Licences', 'licences.html']]));
   inner.appendChild(top);
 
   const tmdb = el('div', 'tt-footer__tmdb');
@@ -404,6 +492,8 @@ function renderBreadcrumbs(active) {
   if (old) old.remove();
   const trail = [];
   const section = BROWSER_SECTIONS[active];
+  // A tab's own page (Friends, reached by a back button on phones) needs no trail to itself.
+  if (section && !back.dataset.crumb && pageTitleForCrumbs() === section.label) return;
   if (!section || active === 'movies' || active === 'shows') trail.push(BROWSER_SECTIONS.home);
   if (section && active !== 'home') trail.push(section);
   // A page under another page (Admin, under Settings) names its parent on the back button.
@@ -434,6 +524,9 @@ function renderBreadcrumbs(active) {
   const host = back.parentElement;
   if (host.classList.contains('detail-hero') || getComputedStyle(back).position === 'absolute') {
     crumbs.classList.add('tt-crumbs--over');
+    host.insertBefore(crumbs, back);
+  } else if (host.tagName === 'MAIN') {
+    // A back button straight inside <main> (the actor page): keep the trail in the content column.
     host.insertBefore(crumbs, back);
   } else {
     host.parentElement.insertBefore(crumbs, host);
@@ -498,11 +591,40 @@ function renderBrowserShell(active) {
   document.querySelectorAll('.poster-row, .cast-row').forEach(addPosterRowArrows);
 }
 
+// Phones (and the Android app): the profile avatar at the top right of each tab's own page,
+// to the right of its search bar (Home, Watchlist, Movies, Shows) or its title (Lists,
+// Friends). Laptops have the TopNav's avatar instead, so it's .phone-only.
+function addPhoneProfileButton(active) {
+  if (document.querySelector('.phone-me')) return;
+  const item = NAV_ITEMS.find(i => i.id === active);
+  const page = window.location.pathname.split('/').pop().replace(/\.html$/, '') || 'index';
+  if (!item || item.href.replace(/\.html$/, '') !== page) return;
+  const main = document.querySelector('main');
+  if (!main) return;
+  const profile = typeof getActiveProfile === 'function' ? getActiveProfile() : null;
+  const name = profile && profile.displayName ? profile.displayName.trim() : '';
+  const me = el('a', 'phone-me phone-only');
+  me.href = 'profile.html';
+  me.setAttribute('aria-label', name ? `${name}, profile` : 'Profile');
+  if (name) me.textContent = name.charAt(0).toUpperCase();
+  else me.innerHTML = ttIcon('user', { size: 20 });
+  const search = main.querySelector('.search-bar');
+  if (search) {
+    const bar = el('div', 'phone-topbar');
+    search.parentNode.insertBefore(bar, search);
+    bar.append(search, me);
+    return;
+  }
+  const titleRow = main.querySelector('.title-row');
+  if (titleRow) titleRow.appendChild(me);
+}
+
 // Every page has an empty <nav class="tt-nav" data-active="..."> - filled in here so the six
 // icons are defined once. It also builds the laptop shell (top bar, footer, breadcrumbs) to match.
 function renderBottomNav(nav) {
   const active = nav.dataset.active;
   renderBrowserShell(active);
+  addPhoneProfileButton(active);
   nav.setAttribute('aria-label', 'Main');
   nav.innerHTML = '';
   NAV_ITEMS.forEach(item => {
@@ -1348,8 +1470,12 @@ function attachSaveButton(actionsEl, item, context, { button = null } = {}) {
     if (!(await ensureProfileOrRedirect())) return;
 
     // On a card the popover goes on the card itself - the poster art clips its overflow.
-    const anchor = btn.closest('.tt-poster') || btn.parentElement;
-    if (anchor.querySelector('.save-popover')) {
+    // Anywhere else (the detail page's buttons) it floats over the page, placed at the button,
+    // so a hero with overflow: hidden can't cut it off.
+    const card = btn.closest('.tt-poster');
+    const anchor = card || btn.parentElement;
+    const open = document.querySelector('.save-popover');
+    if (open && open.saveButton === btn) {
       closeExistingPopover();
       return;
     }
@@ -1360,7 +1486,8 @@ function attachSaveButton(actionsEl, item, context, { button = null } = {}) {
       fetchJson(`/api/lists/membership/${item.mediaType}/${item.tmdbId}`),
     ]);
 
-    const popover = el('div', 'save-popover');
+    const popover = el('div', `save-popover${card ? '' : ' save-popover--floating'}`);
+    popover.saveButton = btn;
     popover.addEventListener('click', e => e.stopPropagation());
 
     lists
@@ -1400,15 +1527,74 @@ function attachSaveButton(actionsEl, item, context, { button = null } = {}) {
         popover.appendChild(row);
       });
 
-    anchor.appendChild(popover);
-
-    document.addEventListener('click', function outsideClick(e) {
-      if (!popover.contains(e.target) && !btn.contains(e.target)) {
-        popover.remove();
-        document.removeEventListener('click', outsideClick);
+    // Last: make a new list with this title in it (decided with the user).
+    const newList = el('button', 'save-popover-new');
+    newList.type = 'button';
+    newList.innerHTML = `${ttIcon('plus', { size: 18 })}<span>New list</span>`;
+    newList.addEventListener('click', async () => {
+      popover.remove();
+      const name = await promptDialog({ title: 'New list', label: 'Name', placeholder: 'e.g. Weekend movies', confirmLabel: `Create and add` });
+      if (!name || !name.trim()) return;
+      const made = await fetch('/api/lists', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      const list = await made.json().catch(() => ({}));
+      if (!made.ok || !list.id) {
+        await confirmDialog({ title: "Couldn't make the list", message: list.error || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+        return;
       }
+      await fetch(`/api/lists/${list.id}/items`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tmdbId: item.tmdbId, mediaType: item.mediaType }),
+      });
+      await confirmDialog({ title: 'Added', message: `${item.title} is in your new list "${list.name || name.trim()}".`, confirmLabel: 'OK', cancelLabel: 'Close' });
     });
+    popover.appendChild(newList);
+
+    if (card) {
+      anchor.appendChild(popover);
+    } else {
+      document.body.appendChild(popover);
+      placeFloatingPopover(popover, btn);
+    }
+
+    const close = () => {
+      popover.remove();
+      document.removeEventListener('click', outsideClick);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+    };
+    // Scrolling inside the popover (a long list of lists) keeps it open.
+    const onScroll = e => { if (!popover.contains(e.target)) close(); };
+    function outsideClick(e) {
+      if (!popover.isConnected) return close();
+      if (!popover.contains(e.target) && !btn.contains(e.target)) close();
+      return undefined;
+    }
+    document.addEventListener('click', outsideClick);
+    if (!card) {
+      // A floating popover would drift from its button: close it when the page moves.
+      window.addEventListener('scroll', onScroll, true);
+      window.addEventListener('resize', close);
+    }
   });
+}
+
+// Below the button, or above it when there's no room below; kept inside the window.
+function placeFloatingPopover(popover, btn) {
+  const rect = btn.getBoundingClientRect();
+  const box = popover.getBoundingClientRect();
+  const gap = 6;
+  let top = rect.bottom + gap;
+  if (top + box.height > window.innerHeight - 8 && rect.top - gap - box.height > 8) top = rect.top - gap - box.height;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8));
+  popover.style.top = `${Math.round(top)}px`;
+  popover.style.left = `${Math.round(left)}px`;
 }
 
 // The remove (×) toggle on list pages, top-left of the poster.
@@ -1567,6 +1753,34 @@ function dialogButton(label, variant) {
   return btn;
 }
 
+// A QR code for `text` as an SVG string (black on white, with the standard quiet zone), drawn
+// with the vendored qrcode-generator (MIT, scripts/vendor/qrcode-generator.js), which only the
+// pages that show one load (Friends' share link, Settings' Add a device). Null without it.
+function buildQrSvg(text, { size = 168, label = 'QR code' } = {}) {
+  if (typeof qrcode !== 'function') return null;
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const quiet = 4;
+  let path = '';
+  for (let r = 0; r < n; r += 1) {
+    for (let c = 0; c < n; c += 1) {
+      if (qr.isDark(r, c)) path += `M${c + quiet} ${r + quiet}h1v1h-1z`;
+    }
+  }
+  const box = n + quiet * 2;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${box} ${box}`);
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.innerHTML = `<rect width="${box}" height="${box}" fill="#ffffff"/><path d="${path}" fill="#000000"/>`;
+  return svg;
+}
+
 // Yes/no dialog. Resolves true when confirmed.
 function confirmDialog({ title = null, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
   return new Promise(resolve => {
@@ -1579,7 +1793,8 @@ function confirmDialog({ title = null, message, confirmLabel = 'OK', cancelLabel
     cancel.addEventListener('click', () => close(false));
     const ok = dialogButton(confirmLabel, danger ? 'danger' : 'primary');
     ok.addEventListener('click', () => close(true));
-    actions.appendChild(cancel);
+    // cancelLabel: null gives a one-button notice.
+    if (cancelLabel) actions.appendChild(cancel);
     actions.appendChild(ok);
     modal.appendChild(actions);
     overlay.addEventListener('click', event => { if (event.target === overlay) close(false); });

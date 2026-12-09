@@ -20,6 +20,7 @@ import './routes/sync.js';
 import './routes/push.js';
 import './routes/admin.js';
 import './routes/friends.js';
+import './routes/feedback.js';
 import { recordErrorLater } from './errors.js';
 
 export { API_PREFIX };

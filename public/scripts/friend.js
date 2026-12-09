@@ -109,21 +109,24 @@ async function renderLibrary(library) {
   const sections = document.getElementById('friend-sections');
   sections.innerHTML = '';
 
-  if (library.shareLevel === 'nothing') {
-    sub.textContent = 'Friend';
+  const shares = library.shares || {};
+  const handle = library.friend.username ? `@${library.friend.username}` : null;
+  if (!shares.watched && !shares.watchlist && !shares.lists && !shares.favorites) {
+    sub.textContent = [handle, 'Friend'].filter(Boolean).join(' · ');
     sections.appendChild(el('p', 'empty-note', `${name} keeps their library private.`));
     return;
   }
-  sub.textContent = library.shareLevel === 'lists' ? 'Shares lists and favourites' : 'Friend';
+  sub.textContent = [handle, shares.watched ? 'Friend' : 'Shares some of their library'].filter(Boolean).join(' · ');
   const context = await fetchStandardActionContext();
 
-  if (library.shareLevel === 'everything') renderNumbers(library);
+  if (shares.watched) renderNumbers(library);
 
-  const favMovies = library.favorites.filter(f => f.mediaType === 'movie');
-  const favShows = library.favorites.filter(f => f.mediaType === 'tv');
+  const favorites = library.favorites || [];
+  const favMovies = favorites.filter(f => f.mediaType === 'movie');
+  const favShows = favorites.filter(f => f.mediaType === 'tv');
   const pending = [];
 
-  if (library.shareLevel === 'everything') {
+  if (shares.watched) {
     if (library.tasteMatch) renderTasteMatch(library.tasteMatch, name, context, pending);
     if (library.shows.length) {
       pending.push(fillRowFromTmdb(rowSection('Watched shows', library.shows.length), library.shows.map(s => ({ ...s, mediaType: 'tv' })), context,
@@ -137,7 +140,7 @@ async function renderLibrary(library) {
   if (favShows.length) fillRow(rowSection('Favourite shows', favShows.length), favShows.slice(0, ROW_LIMIT).map(f => itemFromSummary(f, 'tv')), context);
   if (favMovies.length) fillRow(rowSection('Favourite movies', favMovies.length), favMovies.slice(0, ROW_LIMIT).map(f => itemFromSummary(f, 'movie')), context);
   if (library.watchlist && library.watchlist.length) pending.push(fillRowFromTmdb(rowSection('Watchlist', library.watchlist.length), library.watchlist, context));
-  library.lists.forEach(list => {
+  (library.lists || []).forEach(list => {
     if (list.items.length) pending.push(fillRowFromTmdb(rowSection(list.name, list.items.length), list.items, context));
   });
   if (!sections.children.length) sections.appendChild(el('p', 'empty-note', `${name} hasn't added anything yet.`));
@@ -147,7 +150,7 @@ async function renderLibrary(library) {
 async function confirmRemove(name) {
   const ok = await confirmDialog({
     title: `Remove ${name}?`,
-    message: "You stop seeing each other's libraries. You can add each other again with a friend code.",
+    message: "You stop seeing each other's libraries. You can add each other again later.",
     confirmLabel: 'Remove',
     danger: true,
   });
