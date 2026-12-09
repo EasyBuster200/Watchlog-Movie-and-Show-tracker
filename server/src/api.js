@@ -16,6 +16,7 @@ import './routes/health.js';
 import './routes/accounts.js';
 import './routes/recovery.js';
 import './routes/tmdb.js';
+import './routes/tmdbToken.js';
 import './routes/sync.js';
 import './routes/push.js';
 import './routes/admin.js';

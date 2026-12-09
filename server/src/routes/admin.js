@@ -4,7 +4,9 @@
 //
 //   GET    /v1/admin/overview               counts, settings, today's TMDB use, the last backup
 //   GET    /v1/admin/users                  every account, sign-up requests first
-//   POST   /v1/admin/users/:id/approve      a request becomes an account (they're emailed)
+//   POST   /v1/admin/users/:id/approve      a request becomes an account (they're emailed);
+//                                           { tmdbMode: 'own' }: it has to use its own TMDB token
+//   POST   /v1/admin/users/:id/tmdb-mode    { mode: 'shared' | 'own' }: whose TMDB token it uses
 //   POST   /v1/admin/users/:id/suspend      signed out everywhere, can't sign in
 //   POST   /v1/admin/users/:id/unsuspend
 //   POST   /v1/admin/users/:id/sign-out     signs out all its devices
@@ -28,7 +30,8 @@ import {
   generateAccountKey, accountKeyData, hashAccountKey, rateLimit,
 } from '../auth.js';
 import {
-  sendEmail, sendNotice, emailConfigured, adminNewKeyEmail, adminRecoveryCancelledEmail, requestApprovedEmail, requestDeclinedEmail, EMAIL_LIMITS,
+  sendEmail, sendNotice, emailConfigured, adminNewKeyEmail, adminRecoveryCancelledEmail, requestApprovedEmail, requestDeclinedEmail,
+  ownTokenRequiredEmail, EMAIL_LIMITS,
 } from '../email.js';
 import { requireAdmin, isAdmin, adminIds, audit } from '../admin.js';
 import { getSettings, updateSettings } from '../settings.js';
@@ -116,16 +119,17 @@ route('GET', '/admin/users', async ({ request, env }) => {
             (SELECT COUNT(*) FROM sessions s WHERE s.account_id = a.id AND s.expires_at > ?) AS devices,
             (SELECT COUNT(*) FROM sync_records r WHERE r.account_id = a.id AND r.deleted = 0) AS records,
             (SELECT count FROM rate_limits l WHERE l.key = 'tmdb:account:' || a.id AND l.window_start = ?) AS tmdbToday,
-            (SELECT completes_at FROM recoveries r WHERE r.account_id = a.id) AS recoveryUntil
+            (SELECT completes_at FROM recoveries r WHERE r.account_id = a.id) AS recoveryUntil,
+            a.tmdb_mode AS tmdbMode, a.tmdb_token_set_at IS NOT NULL AS hasOwnToken
        FROM accounts a
       ORDER BY a.status = 'pending' DESC, a.created_at DESC
       LIMIT 1000`
   ).bind(now, dayWindow()).all();
-  return json({ users: results.map(u => ({ ...u, tmdbToday: u.tmdbToday || 0, isAdmin: isAdmin(env, u.id) })) });
+  return json({ users: results.map(u => ({ ...u, tmdbToday: u.tmdbToday || 0, tmdbMode: u.tmdbMode || 'shared', hasOwnToken: Boolean(u.hasOwnToken), isAdmin: isAdmin(env, u.id) })) });
 });
 
 async function targetAccount(env, id) {
-  const row = await env.DB.prepare('SELECT id, display_name AS displayName, status, email FROM accounts WHERE id = ?').bind(id).first();
+  const row = await env.DB.prepare('SELECT id, display_name AS displayName, status, email, tmdb_mode AS tmdbMode FROM accounts WHERE id = ?').bind(id).first();
   if (!row) throw new ApiError(404, 'not_found', 'There is no such account.');
   if (isAdmin(env, row.id)) throw new ApiError(400, 'is_admin', "That's an admin account; change it in ADMIN_ACCOUNT_IDS first.");
   return row;
@@ -140,14 +144,42 @@ function tellRequester(ctx, env, email, message) {
   return notice;
 }
 
+const TMDB_MODES = ['shared', 'own'];
+const INVALID_TMDB_MODE = () => new ApiError(400, 'invalid_tmdb_mode', "Choose 'shared' (your token) or 'own' (theirs).");
+
+// Decided with the user: the owner picks when approving whether the person may use the owner's
+// TMDB token ('shared', through the proxy) or has to add their own ('own': the app asks for it
+// before anything else, and the approval email says how to get one).
 route('POST', '/admin/users/:id/approve', async ({ request, env, params, ctx }) => {
   const { account: admin } = await requireAdmin(request, env);
+  const body = await readJson(request);
+  const tmdbMode = body.tmdbMode === undefined ? 'shared' : body.tmdbMode;
+  if (!TMDB_MODES.includes(tmdbMode)) throw INVALID_TMDB_MODE();
   const target = await targetAccount(env, params.id);
   if (target.status !== 'pending') throw new ApiError(400, 'not_pending', 'That account is not waiting for approval.');
-  await env.DB.prepare("UPDATE accounts SET status = 'active' WHERE id = ?").bind(target.id).run();
-  await audit(env, admin.id, 'approve', target.id, { name: target.displayName });
-  tellRequester(ctx, env, target.email, requestApprovedEmail(target.displayName));
+  await env.DB.prepare("UPDATE accounts SET status = 'active', tmdb_mode = ? WHERE id = ?").bind(tmdbMode, target.id).run();
+  await audit(env, admin.id, 'approve', target.id, { name: target.displayName, tmdbMode });
+  tellRequester(ctx, env, target.email, requestApprovedEmail(target.displayName, { ownToken: tmdbMode === 'own' }));
   return json({ ok: true });
+});
+
+// Switching later (the Manage panel). To 'own': their devices ask for a token on the next open
+// (the proxy refuses them, and sync replies say so) and they're emailed how to get one. Back to
+// 'shared': the saved token is deleted, since it's no longer needed.
+route('POST', '/admin/users/:id/tmdb-mode', async ({ request, env, params, ctx }) => {
+  const { account: admin } = await requireAdmin(request, env);
+  const body = await readJson(request);
+  if (!TMDB_MODES.includes(body.mode)) throw INVALID_TMDB_MODE();
+  const target = await targetAccount(env, params.id);
+  if ((target.tmdbMode || 'shared') === body.mode) return json({ ok: true, tmdbMode: body.mode });
+  if (body.mode === 'own') {
+    await env.DB.prepare("UPDATE accounts SET tmdb_mode = 'own' WHERE id = ?").bind(target.id).run();
+    if (target.status === 'active') tellRequester(ctx, env, target.email, ownTokenRequiredEmail(target.displayName));
+  } else {
+    await env.DB.prepare("UPDATE accounts SET tmdb_mode = 'shared', tmdb_token_enc = NULL, tmdb_token_set_at = NULL WHERE id = ?").bind(target.id).run();
+  }
+  await audit(env, admin.id, 'tmdb-mode', target.id, { name: target.displayName, mode: body.mode });
+  return json({ ok: true, tmdbMode: body.mode });
 });
 
 route('POST', '/admin/users/:id/suspend', async ({ request, env, params }) => {

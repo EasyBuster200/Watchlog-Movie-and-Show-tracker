@@ -1781,6 +1781,25 @@ function buildQrSvg(text, { size = 168, label = 'QR code' } = {}) {
   return svg;
 }
 
+// How to get a TMDB token, as a short numbered list (the picker's tmdb-token screen and
+// Settings' "Turn into an offline profile"). Same steps as the server's emails (email.js).
+function buildTmdbTokenHowTo() {
+  const box = el('div', 'tmdb-howto');
+  box.appendChild(el('p', 'tmdb-howto__title', 'How to get one (free, about 5 minutes)'));
+  const list = el('ol', 'tmdb-howto__steps');
+  const link = (href, text) => { const a = el('a', null, text); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
+  const step = (...parts) => {
+    const li = el('li');
+    parts.forEach(p => li.appendChild(typeof p === 'string' ? document.createTextNode(p) : p));
+    list.appendChild(li);
+  };
+  step('Make a free account at ', link('https://www.themoviedb.org/signup', 'themoviedb.org'), ' and confirm your email.');
+  step('Open ', link('https://www.themoviedb.org/settings/api', 'Settings → API'), ' and ask for an API key: choose Developer, accept the terms and fill in the short form (a personal app).');
+  step('Copy the long "API Read Access Token" (not the short "API Key") and paste it below.');
+  box.appendChild(list);
+  return box;
+}
+
 // Yes/no dialog. Resolves true when confirmed.
 function confirmDialog({ title = null, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
   return new Promise(resolve => {

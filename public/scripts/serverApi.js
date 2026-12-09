@@ -158,6 +158,10 @@ function linkProfileToAccount(profileId, signIn, { accountKey = null, keySaved =
     recovery: sameAccount ? existing.recovery || null : null,
     isAdmin: sameAccount ? Boolean(existing.isAdmin) : false,
     pendingRequests: sameAccount ? existing.pendingRequests || 0 : 0,
+    tmdbMode: signIn.account.tmdbMode || 'shared',
+    // When this device last fetched the account's own TMDB token (null: never), compared with
+    // the sync reply's tokenSetAt (noteTmdbMode in sync.js).
+    tmdbTokenSetAt: sameAccount ? existing.tmdbTokenSetAt || null : null,
     linkedAt: sameAccount && existing.linkedAt ? existing.linkedAt : new Date().toISOString(),
   };
   return updateProfile(profileId, { account });
@@ -181,6 +185,105 @@ function isSignedIn(profile) {
 // Waiting for the owner to approve it: it can't sync or use TMDB yet.
 function isPendingAccount(profile) {
   return Boolean(profile && profile.account && profile.account.status === 'pending');
+}
+
+// ---------- Whose TMDB token an online account uses (server/src/routes/tmdbToken.js) ----------
+// Decided with the user: the owner picks, when approving someone or later on the admin page,
+// whether they use the owner's token through the proxy ('shared') or their own ('own'). An own
+// token is saved to the account (encrypted on the server), so it's typed once and every device
+// fetches it; on the device it's the profile's tmdbApiKey, and localApi.js's tmdbAccess then calls
+// TMDB directly with it.
+
+function usesOwnTmdbToken(profile) {
+  return Boolean(profile && profile.account && profile.account.tmdbMode === 'own');
+}
+
+// An own-token account with no token on this device yet: auth.js sends every page to the
+// picker's tmdb-token screen, which fetches it from the account or asks for it.
+function needsTmdbToken(profile) {
+  return usesOwnTmdbToken(profile) && isSignedIn(profile) && !isPendingAccount(profile) && !profile.tmdbApiKey;
+}
+
+// Fetches the token saved to the account onto this device. Resolves the token, or null.
+async function fetchSavedTmdbToken(profile) {
+  const data = await accountRequest(profile, 'GET', '/v1/account/tmdb-token');
+  const current = getProfiles().find(p => p.id === profile.id);
+  if (!current || !current.account) return null;
+  const account = { ...current.account, tmdbMode: data.mode || current.account.tmdbMode };
+  if (data.token) {
+    updateProfile(profile.id, { tmdbApiKey: data.token, account: { ...account, tmdbTokenSetAt: data.setAt } });
+    return data.token;
+  }
+  updateProfile(profile.id, { account });
+  return null;
+}
+
+// Saves a token (already checked with TMDB: profiles.js's validateTmdbApiKey) to the account and
+// to this device.
+async function saveOwnTmdbToken(profile, token) {
+  const data = await accountRequest(profile, 'PUT', '/v1/account/tmdb-token', { token });
+  const current = getProfiles().find(p => p.id === profile.id);
+  return updateProfile(profile.id, { tmdbApiKey: token, account: { ...current.account, tmdbTokenSetAt: data.setAt } });
+}
+
+// A sync reply's { mode, tokenSetAt }: switches this device over when the owner changed it, and
+// fetches the account's token when another device saved a newer one.
+async function noteTmdbMode(profile, tmdb) {
+  if (!tmdb || !tmdb.mode) return;
+  const current = getProfiles().find(p => p.id === profile.id);
+  if (!current || !current.account) return;
+  if (tmdb.mode === 'shared') {
+    // Back on the owner's token: the own one isn't used any more (the server deleted it).
+    if (current.account.tmdbMode !== 'shared' || current.tmdbApiKey) {
+      updateProfile(profile.id, { tmdbApiKey: null, account: { ...current.account, tmdbMode: 'shared', tmdbTokenSetAt: null } });
+    }
+    return;
+  }
+  if (current.account.tmdbMode !== 'own') updateAccountFields(profile.id, { tmdbMode: 'own' });
+  if (tmdb.tokenSetAt && tmdb.tokenSetAt !== current.account.tmdbTokenSetAt) {
+    await fetchSavedTmdbToken(getProfiles().find(p => p.id === profile.id)).catch(() => null);
+  }
+}
+
+// ---------- Signed out means gone from the device ----------
+// Decided with the user: signing out removes the account's profile and library from the device,
+// like any other sign-out (everything is in the account; signing in again brings it back). That
+// includes a device signed out from elsewhere (another device's Signed-in devices, a new key by
+// email, an expired session): the next time it opens, its profile is removed and the picker
+// says why. Changes it hadn't synced yet are lost, since it can no longer send them.
+
+const SIGNED_OUT_NOTICE_KEY = 'watchlog_signed_out_notice';
+
+// Removes every online profile on this device whose session the server ended. Returns their names.
+// One exception: a request to join that was declined, made from an offline profile with its own
+// token (Settings' "Make this an online account"), goes back to being that offline profile.
+function removeSignedOutProfiles() {
+  const signedOut = getProfiles().filter(p => p.account && !p.account.sessionToken);
+  const gone = [];
+  signedOut.forEach(p => {
+    forgetDevicePush(p);
+    if (p.account.status === 'pending' && p.tmdbApiKey) {
+      unlinkProfileAccount(p.id);
+      return;
+    }
+    deleteProfile(p.id);
+    gone.push(p);
+  });
+  if (gone.length) {
+    try { sessionStorage.setItem(SIGNED_OUT_NOTICE_KEY, JSON.stringify(gone.map(p => p.displayName))); } catch (error) { /* only the notice is lost */ }
+  }
+  return gone.map(p => p.displayName);
+}
+
+// The picker's note about profiles removed that way (once).
+function takeSignedOutNotice() {
+  try {
+    const names = JSON.parse(sessionStorage.getItem(SIGNED_OUT_NOTICE_KEY) || 'null');
+    sessionStorage.removeItem(SIGNED_OUT_NOTICE_KEY);
+    return Array.isArray(names) && names.length ? names : null;
+  } catch (error) {
+    return null;
+  }
 }
 
 function updateAccountFields(profileId, fields) {
@@ -306,7 +409,7 @@ async function refreshOnlineAccount(profile) {
   const data = await accountRequest(profile, 'GET', '/v1/account');
   updateAccountFields(profile.id, {
     displayName: data.account.displayName, status: data.account.status || 'active', isAdmin: Boolean(data.isAdmin),
-    email: data.account.email || null, recovery: data.recovery || null,
+    email: data.account.email || null, recovery: data.recovery || null, tmdbMode: data.account.tmdbMode || 'shared',
   });
   return data;
 }
@@ -510,8 +613,9 @@ function signOutAccountDevice(profile, sessionId) {
   return accountRequest(profile, 'DELETE', `/v1/sessions/${encodeURIComponent(sessionId)}`);
 }
 
-// Signs this device out and turns the profile back into an offline one. The library stays.
-// The profile is unlinked even if the server can't be reached or already signed it out.
+// Signs this device out; the caller then removes the profile (signing out removes the account
+// from the device, decided with the user). The profile is unlinked even if the server can't be
+// reached or already signed it out.
 async function signOutOnlineAccount(profile) {
   forgetDevicePush(profile);
   try {
@@ -522,8 +626,9 @@ async function signOutOnlineAccount(profile) {
   return unlinkProfileAccount(profile.id);
 }
 
-// Deletes the account on the server (every device is signed out); this profile stays as an
-// offline profile with its library.
+// Deletes the account on the server (every device is signed out). The profile is unlinked:
+// Settings then either keeps it as an offline profile with a TMDB token ("Turn into an offline
+// profile") or deletes it ("Delete account and this library").
 async function deleteOnlineAccount(profile) {
   await accountRequest(profile, 'DELETE', '/v1/account');
   forgetDevicePush(profile);

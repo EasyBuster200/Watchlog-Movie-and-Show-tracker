@@ -5,12 +5,14 @@
 //   - Notifications: new episodes, release reminders, weekly recap (notifications.js)
 //   - Library: region and language (used for TMDB requests - localApi.js, profiles.js)
 //   - Data & backup: auto-backup on/off, back up now, export, import (autoBackup.js, backup.js)
-//   - Online account (serverApi.js, hidden until syncing exists): sync status and Sync now
-//     (sync.js), the account key, a new key,
-//     add a device (a one-time code), the device list, sign out, delete the account; or, for an
-//     offline profile, "Make this an online account"
-//   - Account: TMDB token, switch profile, delete profile, reset all data
-//   - About: licences, and the installed version
+//   - Account (decided with the user: one section for both kinds of profile).
+//     Online (serverApi.js): sync status and Sync now (sync.js), email, the account key, the
+//     TMDB token when the owner made it use its own, add a device, the device list, switch
+//     profile, sign out (removes it from the device), reset, turn into an offline profile, delete
+//     the account. Offline: make it an online account, TMDB token, switch profile, reset, delete.
+//   - Privacy (online accounts): friends, username, what friends see
+//   - About: about, what's new, feedback, licences, and the installed version
+//   - Admin (the owner only): the admin page
 
 const THEME_OPTIONS = [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match device']];
 const ACCENT_NAMES = { burgundy: 'Burgundy', indigo: 'Indigo', ocean: 'Ocean', teal: 'Teal', coral: 'Coral', magenta: 'Magenta', amber: 'Amber' };
@@ -544,15 +546,20 @@ function showServerError(err, title = 'Something went wrong') {
   return confirmDialog({ title, message: (err && err.message) || 'Try again in a moment.', confirmLabel: 'OK', cancelLabel: 'Close' });
 }
 
-// Runs an account action; a "signed out" reply re-renders the section (the profile keeps its
-// account, minus the session) instead of only showing an error.
+// Runs an account action. A "signed out" reply means the server ended this device's session:
+// the profile is removed from the device (decided with the user) and the picker says why.
 async function accountAction(action, title) {
   try {
     return await action();
   } catch (err) {
+    if (err && err.code === 'signed_out') {
+      removeSignedOutProfiles();
+      window.location.href = 'profile-picker.html';
+      return undefined;
+    }
     user = getActiveProfile();
     renderSections();
-    await showServerError(err, err && err.code === 'signed_out' ? 'Signed out' : title);
+    await showServerError(err, title);
     return undefined;
   }
 }
@@ -745,7 +752,7 @@ async function showDevices() {
     list.appendChild(row);
   });
   modal.appendChild(list);
-  modal.appendChild(el('p', 'settings-row__sub', 'Signing a device out ends its sign-in. What it already has stays on it as an offline profile.'));
+  modal.appendChild(el('p', 'settings-row__sub', 'Signing a device out removes the account and its library from that device. Everything stays in your account, so signing in again brings it back.'));
   const actions = el('div', 'confirm-actions');
   const done = dialogButton('Done', 'primary');
   done.addEventListener('click', () => overlay.remove());
@@ -753,68 +760,145 @@ async function showDevices() {
   modal.appendChild(actions);
 }
 
-// "Keep a copy" or "Remove it" when signing out (decided with the user: ask each time). Resolves
-// 'keep', 'remove', or null when cancelled.
-function keepOrRemoveDialog({ title, message, danger = false }) {
-  return new Promise(resolve => {
-    const { overlay, modal } = openDialog();
-    modal.appendChild(el('h2', null, title));
-    modal.appendChild(el('p', null, message));
-    const actions = el('div', 'confirm-actions confirm-actions--stacked');
-    const close = result => { overlay.remove(); resolve(result); };
-    const keep = dialogButton(isNativeApp() ? 'Keep a copy on this device' : 'Keep a copy in this browser', danger ? 'secondary' : 'primary');
-    keep.addEventListener('click', () => close('keep'));
-    const remove = dialogButton(isNativeApp() ? 'Remove it from this device' : 'Remove it from this browser', danger ? 'danger' : 'secondary');
-    remove.addEventListener('click', () => close('remove'));
-    const cancel = dialogButton('Cancel', 'secondary');
-    cancel.addEventListener('click', () => close(null));
-    [keep, remove, cancel].forEach(b => actions.appendChild(b));
-    modal.appendChild(actions);
-    overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
-  });
-}
-
-// After signing out or deleting the account: keep the profile as an offline one (it then needs
-// its own TMDB token, since the server's is for signed-in accounts), or remove it.
-function afterLeavingAccount(choice) {
-  if (choice === 'remove') {
-    deleteProfile(user.id);
-    window.location.href = 'profile-picker.html';
-    return;
-  }
-  user = getActiveProfile();
-  if (!user.tmdbApiKey) {
-    window.location.href = `profile-picker.html?screen=offline&profile=${encodeURIComponent(user.id)}&notice=token`;
-    return;
-  }
-  renderSections();
-}
+// ---------- Leaving the account ----------
+// Decided with the user: signing out removes the profile from the device, like any sign-out
+// (everything is in the account). Leaving for good is "Turn into an offline profile" (keeps the
+// library here, with a TMDB token, and deletes the account) or "Delete account and this library".
 
 async function signOutThisDevice() {
-  const choice = await keepOrRemoveDialog({
-    title: 'Sign out of the online account?',
-    message: `Keep "${user.displayName}" here as a separate offline profile, with everything in it (it then needs your own TMDB token), or remove it, for example on a shared computer. Signing in again later starts from what's on your account; a kept copy stays separate.`,
+  const ok = await confirmDialog({
+    title: 'Sign out of this device?',
+    message: `"${user.displayName}" and its library are removed from ${isNativeApp() ? 'this device' : 'this browser'}. Everything is saved to your account: sign in again to get it back.`,
+    confirmLabel: 'Sign out',
   });
-  if (!choice) return;
+  if (!ok) return;
+  // Send anything still waiting first, so nothing is lost.
+  await syncNow().catch(() => {});
   if ((await accountAction(() => signOutOnlineAccount(user).then(() => true), "Couldn't sign out")) === undefined) return;
-  afterLeavingAccount(choice);
+  deleteProfile(user.id);
+  window.location.href = 'profile-picker.html';
 }
 
-async function deleteAccount() {
+// Asks for a TMDB token with the how-to, checks it, and resolves it (null when cancelled).
+// An account that already uses its own token skips the question.
+function offlineTokenDialog() {
+  return new Promise(resolve => {
+    const { overlay, modal } = openDialog();
+    const form = el('form', 'dialog-form');
+    form.appendChild(el('h2', null, 'Turn into an offline profile?'));
+    form.appendChild(el('p', null, `"${user.displayName}" stays on this device with everything in it, but:`));
+    const ownToken = usesOwnTmdbToken(user) && user.tmdbApiKey;
+    const list = el('ul', 'dialog-list');
+    [
+      "it's no longer backed up to your account or synced. Back up with Export data (Data & backup) from now on;",
+      'the online account is deleted: your other devices are signed out and remove it, your friends lose you, and the account key stops working;',
+      ownToken ? 'it keeps using your own TMDB token.' : 'it needs its own TMDB token, because Watchlog\'s is only for online accounts.',
+    ].forEach(text => list.appendChild(el('li', null, text)));
+    form.appendChild(list);
+    let tokenField = null;
+    if (!ownToken) {
+      form.appendChild(buildTmdbTokenHowTo());
+      tokenField = buildTextField({ label: 'TMDB API Read Access Token', type: 'password', icon: 'lock', placeholder: 'Paste your token', autocomplete: 'off' });
+      tokenField.input.spellcheck = false;
+      form.appendChild(tokenField);
+    }
+    const actions = el('div', 'confirm-actions');
+    const close = result => { overlay.remove(); resolve(result); };
+    const cancel = dialogButton('Cancel', 'secondary');
+    cancel.addEventListener('click', () => close(null));
+    const go = dialogButton('Turn offline', 'danger');
+    go.type = 'submit';
+    actions.append(cancel, go);
+    form.appendChild(actions);
+    modal.appendChild(form);
+    if (tokenField) tokenField.input.focus();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (ownToken) { close(user.tmdbApiKey); return; }
+      const token = tokenField.input.value.trim();
+      if (!token) { tokenField.setError('Paste your TMDB token.'); return; }
+      tokenField.setError(null);
+      go.disabled = true;
+      go.textContent = 'Checking token…';
+      const check = await validateTmdbApiKey(token);
+      go.disabled = false;
+      go.textContent = 'Turn offline';
+      if (!check.ok) { tokenField.setError(check.message); return; }
+      close(token);
+    });
+  });
+}
+
+async function turnIntoOfflineProfile() {
+  const token = await offlineTokenDialog();
+  if (!token) return;
+  // Everything the account has comes down first, so the offline profile is complete.
+  await syncNow().catch(() => {});
+  if ((await accountAction(() => deleteOnlineAccount(user).then(() => true), "Couldn't delete the online account")) === undefined) return;
+  updateProfile(user.id, { tmdbApiKey: token });
+  user = getActiveProfile();
+  renderProfileCard();
+  renderSections();
+  await confirmDialog({
+    title: 'Now an offline profile',
+    message: `"${user.displayName}" lives on this device only from now on, and isn't backed up anywhere. Use Export data now and then to keep a copy.`,
+    confirmLabel: 'OK',
+    cancelLabel: null,
+  });
+}
+
+async function deleteAccountAndLibrary() {
   const ok = await confirmDialog({
-    title: 'Delete the online account?',
-    message: 'This deletes the account on the server and signs out every device. It can\'t be undone.',
-    confirmLabel: 'Delete account',
+    title: 'Delete the account and this library?',
+    message: `This deletes the online account on the server, signs out every device, and removes "${user.displayName}" and its library from this one. Your friends lose you. It can't be undone. To keep your library, choose "Turn into an offline profile" instead.`,
+    confirmLabel: 'Delete everything',
     danger: true,
   });
   if (!ok) return;
-  const choice = await keepOrRemoveDialog({
-    title: `And "${user.displayName}" on this device?`,
-    message: 'Keep it as an offline profile, with everything in it (it then needs your own TMDB token), or remove it too.',
-  });
-  if (!choice) return;
   if ((await accountAction(() => deleteOnlineAccount(user).then(() => true), "Couldn't delete the account")) === undefined) return;
-  afterLeavingAccount(choice);
+  deleteProfile(user.id);
+  window.location.href = 'profile-picker.html';
+}
+
+// Changing the account's own TMDB token (only when the owner made it use one): checked with
+// TMDB, then saved to the account, so the other devices get it on their next sync.
+function changeOwnTmdbToken() {
+  const { overlay, modal } = openDialog();
+  const form = el('form', 'dialog-form');
+  form.appendChild(el('h2', null, 'Your TMDB token'));
+  form.appendChild(el('p', null, 'The owner of this Watchlog asked that your account use its own TMDB token. A new one is saved to your account, and your other devices get it too.'));
+  const field = buildTextField({ label: 'TMDB API Read Access Token', type: 'password', icon: 'lock', value: user.tmdbApiKey || '', autocomplete: 'off', helper: 'The long token on themoviedb.org → Settings → API' });
+  field.input.spellcheck = false;
+  form.appendChild(field);
+  const actions = el('div', 'confirm-actions');
+  const cancel = dialogButton('Cancel', 'secondary');
+  cancel.addEventListener('click', () => overlay.remove());
+  const save = dialogButton('Save', 'primary');
+  save.type = 'submit';
+  actions.append(cancel, save);
+  form.appendChild(actions);
+  modal.appendChild(form);
+  field.input.focus();
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const token = field.input.value.trim();
+    if (!token) { field.setError('Paste your TMDB token.'); return; }
+    if (token === user.tmdbApiKey) { overlay.remove(); return; }
+    save.disabled = true;
+    save.textContent = 'Checking token…';
+    const check = await validateTmdbApiKey(token);
+    if (!check.ok) {
+      field.setError(check.message);
+      save.disabled = false;
+      save.textContent = 'Save';
+      return;
+    }
+    const saved = await accountAction(() => saveOwnTmdbToken(user, token), "Couldn't save the token");
+    overlay.remove();
+    if (saved === undefined) return;
+    user = getActiveProfile();
+    renderSections();
+  });
 }
 
 // ---------- Sync (sync.js) ----------
@@ -860,33 +944,27 @@ async function syncFromSettings(row) {
   await showSyncStatus(row);
 }
 
-// The "Online account" section: nothing while online accounts are hidden, unless this profile
-// already has one.
-function onlineAccountSection() {
+// The Account section (decided with the user: the online account's rows and the profile's rows
+// together). Online: recovery warning, sync, email, key, own TMDB token (when the owner made it
+// use one), devices, switch, sign out, reset, then the two ways to leave the account. Offline:
+// make it online, TMDB token, switch, reset, delete.
+function accountSection() {
   const account = user.account;
-  if (!account) {
-    return settingsSection('Online account', [
-      settingsRow({ label: 'Make this an online account', sub: 'Sign in to it on your other devices', onClick: makeOnline }),
-    ], 'online');
+  const switchRow = settingsRow({ label: 'Switch profile', onClick: () => logout() });
+  const resetRow = settingsRow({
+    label: 'Reset all data',
+    sub: account ? 'Empties this library on every signed-in device' : 'Empties this profile\'s library on this device',
+    danger: true, action: 'Reset', onClick: resetAllData,
+  });
+  if (!account || !isSignedIn(user)) {
+    return settingsSection('Account', [
+      account ? null : settingsRow({ label: 'Make this an online account', sub: 'Sign in to it on your other devices, synced and backed up', onClick: makeOnline }),
+      settingsRow({ label: 'TMDB token', sub: 'The API Read Access Token this profile uses', action: 'Change', onClick: () => openProfileDialog({ focusToken: true }) }),
+      switchRow,
+      resetRow,
+      settingsRow({ label: 'Delete profile', sub: 'Removes the profile and all its data from this device', danger: true, action: 'Delete', onClick: deleteThisProfile }),
+    ], 'account');
   }
-  if (!isSignedIn(user)) {
-    return settingsSection('Online account', [
-      settingsRow({
-        label: 'Signed out',
-        sub: `This device is no longer signed in to ${account.displayName}'s account. Sign in again with your key.`,
-        action: 'Sign in',
-        onClick: () => { window.location.href = 'profile-picker.html?screen=signin'; },
-      }),
-      settingsRow({ label: 'Make it an offline profile', sub: 'Keep everything on this device, without the account', onClick: () => { unlinkProfileAccount(user.id); afterLeavingAccount('keep'); } }),
-    ], 'online');
-  }
-  const adminRow = account.isAdmin ? settingsRow({
-    label: 'Admin page',
-    sub: account.pendingRequests ? `${account.pendingRequests} waiting to join` : 'Sign-ups, invites, users and limits',
-    value: 'Open',
-    badge: account.pendingRequests || null,
-    onClick: () => { window.location.href = 'admin.html'; },
-  }) : null;
   const syncRow = settingsRow({ label: 'Sync', sub: 'Checking…', action: 'Sync now', onClick: () => syncFromSettings(syncRow) });
   currentSyncRow = syncRow;
   showSyncStatus(syncRow);
@@ -897,17 +975,38 @@ function onlineAccountSection() {
     danger: true,
     onClick: cancelRecoveryFromSettings,
   }) : null;
-  return settingsSection('Online account', [
+  const tokenRow = usesOwnTmdbToken(user)
+    ? settingsRow({ label: 'TMDB token', sub: 'Your own, as the owner asked. Saved to your account for all your devices', action: 'Change', onClick: changeOwnTmdbToken })
+    : null;
+  return settingsSection('Account', [
     recoveryRow,
-    adminRow,
     syncRow,
     settingsRow({ label: 'Email', sub: account.email || 'None yet', action: 'Change', onClick: changeEmail }),
     accountKeyRow(account),
-    settingsRow({ label: 'Add a device', sub: 'A one-time code to sign in on another device', onClick: addDevice }),
+    tokenRow,
+    settingsRow({ label: 'Add a device', sub: 'A QR code or one-time code to sign in on another device', onClick: addDevice }),
     settingsRow({ label: 'Signed-in devices', onClick: showDevices }),
-    settingsRow({ label: 'Sign out of this device', sub: 'Keeps this profile here as an offline one', onClick: signOutThisDevice }),
-    settingsRow({ label: 'Delete online account', sub: 'Deletes it on the server for every device', danger: true, action: 'Delete', onClick: deleteAccount }),
-  ], 'online');
+    switchRow,
+    settingsRow({ label: 'Sign out of this device', sub: 'Removes it from here. Everything stays in your account', action: 'Sign out', onClick: signOutThisDevice }),
+    resetRow,
+    settingsRow({ label: 'Turn into an offline profile', sub: 'Keeps your library here and deletes the online account', danger: true, action: 'Turn offline', onClick: turnIntoOfflineProfile }),
+    settingsRow({ label: 'Delete account and this library', sub: 'Deletes the account on the server and this profile here', danger: true, action: 'Delete', onClick: deleteAccountAndLibrary }),
+  ], 'account');
+}
+
+// The owner's own section, at the bottom (decided with the user): the admin page.
+function adminSection() {
+  const account = user.account;
+  if (!account || !account.isAdmin || !isSignedIn(user)) return null;
+  return settingsSection('Admin', [
+    settingsRow({
+      label: 'Admin page',
+      sub: account.pendingRequests ? `${account.pendingRequests} waiting to join` : 'Sign-ups, invites, accounts and limits',
+      badge: account.pendingRequests || null,
+      action: 'Open',
+      onClick: () => { window.location.href = 'admin.html'; },
+    }),
+  ], 'admin');
 }
 
 // ---------- Account ----------
@@ -1082,20 +1181,11 @@ function renderSections() {
     settingsRow({ label: 'Import data', sub: 'Load a backup into this profile, or as a new one', action: 'Import', onClick: () => document.getElementById('import-app-input').click() }),
   ].filter(Boolean), 'data'));
 
-  const online = onlineAccountSection();
-  if (online) container.appendChild(online);
+  container.appendChild(accountSection());
   const privacy = privacySection();
   if (privacy) container.appendChild(privacy);
   const privacyLink = document.getElementById('settings-nav-privacy');
   if (privacyLink) privacyLink.hidden = !privacy;
-
-  container.appendChild(settingsSection('Account', [
-    // Online profiles use Watchlog's token, so no row (they can't add one; decided with the user).
-    user.account ? null : settingsRow({ label: 'TMDB token', sub: 'The API Read Access Token this profile uses', action: 'Change', onClick: () => openProfileDialog({ focusToken: true }) }),
-    settingsRow({ label: 'Switch profile', onClick: () => logout() }),
-    settingsRow({ label: 'Reset all data', sub: user.account ? 'Empties this library on every signed-in device' : 'Empties this profile\'s library on this device', danger: true, action: 'Reset', onClick: resetAllData }),
-    settingsRow({ label: 'Delete profile', sub: 'Removes the profile and all its data from this device', danger: true, action: 'Delete', onClick: deleteThisProfile }),
-  ], 'account'));
 
   container.appendChild(settingsSection('About', [
     settingsRow({ label: 'About Watchlog', onClick: () => { window.location.href = 'about.html'; } }),
@@ -1103,6 +1193,11 @@ function renderSections() {
     settingsRow({ label: 'Send feedback', onClick: () => { window.location.href = 'feedback.html'; } }),
     settingsRow({ label: 'Licences', onClick: () => { window.location.href = 'licences.html'; } }),
   ], 'about'));
+
+  const admin = adminSection();
+  if (admin) container.appendChild(admin);
+  const adminLink = document.getElementById('settings-nav-admin');
+  if (adminLink) adminLink.hidden = !admin;
 }
 
 // The web app's version comes from version.json, written when the site is deployed

@@ -56,11 +56,16 @@ route('GET', '/tmdb/*', async ({ request, env, ctx, params }) => {
   if (String(env.TMDB_PROXY || 'on').toLowerCase() === 'off' || settings.tmdbProxy === 'off') {
     throw new ApiError(503, 'tmdb_paused', 'Movie and show information is paused right now. Try again later.');
   }
+  const { account } = await requireAuth(request, env);
+  // The owner chose that this account uses its own token (routes/tmdbToken.js): the app then
+  // calls TMDB directly with it, and this tells a device that hasn't heard yet.
+  if (account.tmdbMode === 'own') {
+    throw new ApiError(403, 'own_token_required', 'Your account uses your own TMDB token. Add it in Watchlog.');
+  }
   if (!env.TMDB_TOKEN) {
     console.error('TMDB proxy: the TMDB_TOKEN secret is not set');
     throw new ApiError(503, 'tmdb_unavailable', "Movie and show information isn't available right now.");
   }
-  const { account } = await requireAuth(request, env);
 
   const path = params.path;
   if (!SAFE_PATH.test(path) || path.includes('..') || BLOCKED.test(path)) {

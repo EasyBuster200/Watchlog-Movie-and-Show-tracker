@@ -27,7 +27,7 @@ const SIGNUP_MODE_TEXT = {
 
 const ACTION_TEXT = {
   approve: 'Approved', decline: 'Declined', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
-  'sign-out': 'Signed out', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', 'feedback.update': 'Updated feedback', 'feedback.delete': 'Deleted feedback', settings: 'Changed settings', backup: 'Backed up',
+  'sign-out': 'Signed out', 'tmdb-mode': 'Changed TMDB token', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', 'feedback.update': 'Updated feedback', 'feedback.delete': 'Deleted feedback', settings: 'Changed settings', backup: 'Backed up',
 };
 
 function adminRequest(method, path, body) {
@@ -189,7 +189,10 @@ function renderRequests(users) {
         const ok = await confirmDialog({ title: `Decline ${user.displayName}?`, message: 'Their request is deleted. They can ask again.', confirmLabel: 'Decline', danger: true });
         if (ok) await adminRequest('DELETE', `/users/${user.id}`);
       })),
-      smallButton('Approve', 'primary', () => act(() => adminRequest('POST', `/users/${user.id}/approve`))),
+      // Decided with the user: when approving, choose whether they may use your TMDB token or
+      // have to add their own (they're asked for it, and the email says how to get one).
+      smallButton('Approve, own token needed', 'secondary', () => act(() => adminRequest('POST', `/users/${user.id}/approve`, { tmdbMode: 'own' }))),
+      smallButton('Approve', 'primary', () => act(() => adminRequest('POST', `/users/${user.id}/approve`, { tmdbMode: 'shared' }))),
     ]);
     r.classList.add('admin-request');
     const avatar = el('span', 'admin-request__avatar web-only', '?');
@@ -365,6 +368,27 @@ function userActions(user) {
       });
     });
   }
+  // Whose TMDB token they use. Switching to their own: their devices ask for one on the next
+  // open, and they're emailed how to get it. Back to yours: their saved token is deleted.
+  if (user.tmdbMode === 'own') {
+    add('Let them use your TMDB token', 'secondary', async () => {
+      const ok = await confirmDialog({
+        title: `Let ${user.displayName} use your TMDB token?`,
+        message: 'Their devices go back to your token through Watchlog, and the token they saved to their account is deleted.',
+        confirmLabel: 'Use my token',
+      });
+      if (ok) await act(() => adminRequest('POST', `/users/${user.id}/tmdb-mode`, { mode: 'shared' }));
+    });
+  } else {
+    add('Require their own TMDB token', 'secondary', async () => {
+      const ok = await confirmDialog({
+        title: `Require ${user.displayName}'s own TMDB token?`,
+        message: "Your token stops working for them at once. The next time they open Watchlog it asks for their own token (once: it's saved to their account), and they're emailed how to get one. Their library stays.",
+        confirmLabel: 'Require their own',
+      });
+      if (ok) await act(() => adminRequest('POST', `/users/${user.id}/tmdb-mode`, { mode: 'own' }));
+    });
+  }
   if (user.status === 'suspended') add('Unsuspend', 'secondary', () => act(() => adminRequest('POST', `/users/${user.id}/unsuspend`)));
   if (user.status === 'active') {
     add('Suspend', 'secondary', async () => {
@@ -425,13 +449,15 @@ function renderUsers(users) {
       if (user.isAdmin) name.appendChild(el('span', 'admin-trow__you', 'You · admin'));
       const status = el('span');
       status.appendChild(statusPill(user));
+      if (user.tmdbMode === 'own') status.appendChild(el('span', 'tt-pill admin-token-pill', user.hasOwnToken ? 'Own token' : 'Needs token'));
       const manage = el('span', 'num');
       if (!user.isAdmin) manage.appendChild(manageButton(user, group));
       r.append(name, status, el('span', null, when(user.lastSeen)), el('span', 'num', count(user.devices)), el('span', 'num', count(user.records)), manage);
       group.appendChild(r);
     } else {
       const label = user.isAdmin ? `${user.displayName} (you, admin)` : user.displayName;
-      const sub = [user.status === 'suspended' ? 'suspended' : null, user.recoveryUntil ? 'recovery in progress' : null, `last seen ${when(user.lastSeen)}`, `${user.devices} device${user.devices === 1 ? '' : 's'}`, `${count(user.records)} records`].filter(Boolean).join(' · ');
+      const sub = [user.status === 'suspended' ? 'suspended' : null, user.recoveryUntil ? 'recovery in progress' : null,
+        user.tmdbMode === 'own' ? (user.hasOwnToken ? 'own TMDB token' : 'needs a TMDB token') : null, `last seen ${when(user.lastSeen)}`, `${user.devices} device${user.devices === 1 ? '' : 's'}`, `${count(user.records)} records`].filter(Boolean).join(' · ');
       const r = row(label, sub);
       if (!user.isAdmin) r.appendChild(manageButton(user, group));
       group.appendChild(r);

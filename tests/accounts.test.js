@@ -396,3 +396,81 @@ test('friends step 2: friends on a title and the activity feed call the right ro
   assert.equal((await app.run("getTitleFriends(getActiveProfile(), 'tv', 1399)")).friends[0].displayName, 'Rui');
   assert.equal((await app.run('getFriendActivity(getActiveProfile())')).days, 30);
 });
+
+// ---------- Own TMDB token and sign-out removal (decided with the user) ----------
+
+test('an account the owner made use its own token calls TMDB directly with it, fetched from the account', async () => {
+  let saved = null;
+  const app = createApp({
+    server: fakeServer({
+      'GET /v1/account/tmdb-token': () => ({ body: { mode: 'own', token: saved, setAt: saved ? '2026-12-09T10:00:00.000Z' : null } }),
+      'PUT /v1/account/tmdb-token': req => { saved = req.body.token; return { body: { setAt: '2026-12-09T10:00:00.000Z' } }; },
+    }),
+  });
+  const id = app.run('getActiveProfileId()');
+  app.run(`updateProfile('${id}', { tmdbApiKey: null })`);
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply({ account: { id: 'acc-1', displayName: 'Ana', tmdbMode: 'own' } }).body)})`);
+  assert.equal(app.run('usesOwnTmdbToken(getActiveProfile())'), true);
+  assert.equal(app.run('needsTmdbToken(getActiveProfile())'), true);
+  assert.equal(app.run('tmdbAccess(getActiveProfile())'), null, 'no token yet: nothing to call');
+  assert.equal(await app.run('fetchSavedTmdbToken(getActiveProfile())'), null);
+
+  await app.run("saveOwnTmdbToken(getActiveProfile(), 'own-token')");
+  assert.equal(app.serverRequests.at(-1).body.token, 'own-token');
+  assert.equal(app.run('needsTmdbToken(getActiveProfile())'), false);
+  assert.equal(activeAccount(app).tmdbTokenSetAt, '2026-12-09T10:00:00.000Z');
+  await app.api('GET', '/api/tmdb/movie/550');
+  assert.deepEqual(app.tmdbCalls, ['/movie/550'], 'straight to TMDB, not the proxy');
+  assert.equal(app.tmdbRequests[0].headers.Authorization, 'Bearer own-token');
+});
+
+test('sync replies switch the token mode: a newer saved token is fetched, and "shared" drops the own one', async () => {
+  const app = createApp({
+    server: fakeServer({ 'GET /v1/account/tmdb-token': { body: { mode: 'own', token: 'from-account', setAt: '2026-12-09T11:00:00.000Z' } } }),
+  });
+  const id = app.run('getActiveProfileId()');
+  app.run(`updateProfile('${id}', { tmdbApiKey: null })`);
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
+  assert.equal(activeAccount(app).tmdbMode, 'shared');
+
+  await app.run("noteTmdbMode(getActiveProfile(), { mode: 'own', tokenSetAt: '2026-12-09T11:00:00.000Z' })");
+  assert.equal(activeAccount(app).tmdbMode, 'own');
+  assert.equal(app.run('getActiveProfile().tmdbApiKey'), 'from-account');
+  const asked = app.serverRequests.length;
+  await app.run("noteTmdbMode(getActiveProfile(), { mode: 'own', tokenSetAt: '2026-12-09T11:00:00.000Z' })");
+  assert.equal(app.serverRequests.length, asked, 'the same token is not fetched again');
+
+  await app.run("noteTmdbMode(getActiveProfile(), { mode: 'shared', tokenSetAt: null })");
+  assert.equal(activeAccount(app).tmdbMode, 'shared');
+  assert.equal(app.run('getActiveProfile().tmdbApiKey'), null);
+  assert.equal(app.run('tmdbAccess(getActiveProfile()).viaServer'), true);
+});
+
+test('a 403 from the proxy marks the account as needing its own token', async () => {
+  const app = createApp({ server: () => ({ status: 403, body: { error: 'own_token_required', message: 'x' } }) });
+  const id = app.run('getActiveProfileId()');
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
+  await app.api('GET', '/api/tmdb/movie/550');
+  assert.equal(activeAccount(app).tmdbMode, 'own');
+  assert.ok(activeAccount(app).sessionToken, 'still signed in');
+});
+
+test('profiles the server signed out are removed from the device; a declined request from an offline profile goes back to it', () => {
+  const app = createApp({ server: fakeServer({}) });
+  const id = app.run('getActiveProfileId()');
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
+  const other = app.run("createProfile({ displayName: 'Mum', tmdbApiKey: 'mums-token' }).id");
+  app.run(`linkProfileToAccount('${other}', ${JSON.stringify(signInReply({ account: { id: 'acc-2', displayName: 'Mum', status: 'pending' } }).body)})`);
+  assert.deepEqual(plainList(app.run('removeSignedOutProfiles()')), [], 'both still signed in');
+
+  app.run(`updateAccountFields('${id}', { sessionToken: null })`);
+  app.run(`updateAccountFields('${other}', { sessionToken: null })`);
+  assert.deepEqual(plainList(app.run('removeSignedOutProfiles()')), ['Test']);
+  const left = JSON.parse(JSON.stringify(app.run('getProfiles()')));
+  assert.deepEqual(left.map(p => p.displayName), ['Mum']);
+  assert.equal(left[0].account, null, 'Mum is an offline profile again');
+});
+
+function plainList(value) {
+  return JSON.parse(JSON.stringify(value));
+}
