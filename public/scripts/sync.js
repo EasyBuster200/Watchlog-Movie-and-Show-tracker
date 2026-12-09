@@ -396,6 +396,7 @@ async function runSync() {
       if (round === 0) noteAdminNews(profile, reply.admin);
       if (round === 0) noteRecovery(profile, reply.recovery);
       if (round === 0) noteFriendRequests(profile, reply.friends);
+      if (round === 0) await noteTmdbMode(profile, reply.tmdb);
       received += await applyIncomingChanges(db, reply.changes || [], profile);
       await clearSentChanges(db, batch);
       sent += batch.length;

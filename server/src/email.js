@@ -186,12 +186,42 @@ Save the key somewhere safe (a password manager is ideal), then delete this emai
 }
 
 // The answer to a join request (approval mode), so nobody waits without knowing.
-export function requestApprovedEmail(displayName) {
+// How to get a TMDB token, for the emails to accounts that have to use their own.
+const TMDB_TOKEN_STEPS = `How to get a TMDB token (free, about 5 minutes):
+1. Make a free account at https://www.themoviedb.org/signup and confirm your email.
+2. Open https://www.themoviedb.org/settings/api and ask for an API key: choose "Developer", accept the terms and fill in the form (a personal app; a short description is fine).
+3. On the same page, copy the long "API Read Access Token" (not the short "API Key").
+4. Paste it into Watchlog when it asks. You only do this once: your other devices get it from your account.`;
+
+// ownToken: the owner wants them to use their own TMDB token (routes/admin.js's approve).
+export function requestApprovedEmail(displayName, { ownToken = false } = {}) {
+  if (ownToken) {
+    return {
+      subject: "You're in: add a TMDB token to start",
+      text: `Hi ${displayName},
+
+The owner of this Watchlog approved your request, but your account needs its own TMDB token first. Watchlog gets every movie and show from TMDB, and the owner asked that you use your own access to it. Open Watchlog (or https://watchlogtracker.com) and it asks for the token.
+
+${TMDB_TOKEN_STEPS}${SIGN_OFF}`,
+    };
+  }
   return {
     subject: "You're in: your Watchlog account is ready",
     text: `Hi ${displayName},
 
 The owner of this Watchlog approved your request. Open Watchlog (or https://watchlogtracker.com) and you're straight in; if it still says "Waiting for approval", tap Check again.${SIGN_OFF}`,
+  };
+}
+
+// The owner switched an existing account to its own TMDB token (routes/admin.js).
+export function ownTokenRequiredEmail(displayName) {
+  return {
+    subject: 'Watchlog needs your own TMDB token',
+    text: `Hi ${displayName},
+
+The owner of this Watchlog asked that your account use its own TMDB token from now on (Watchlog gets every movie and show from TMDB). Your library is safe. The next time you open Watchlog it asks for the token, and movie and show information loads again once it's added.
+
+${TMDB_TOKEN_STEPS}${SIGN_OFF}`,
   };
 }
 

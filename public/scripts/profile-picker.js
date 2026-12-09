@@ -161,6 +161,14 @@ async function deleteWithConfirm(profile) {
 
 function renderHome() {
   authEl.appendChild(authHead({ title: "Who's watching?", centred: true }));
+  const removed = takeSignedOutNotice();
+  if (removed) {
+    const note = el('div', 'auth__note');
+    note.innerHTML = ttIcon('cloud', { size: 18 });
+    const names = removed.map(name => `"${name}"`).join(', ');
+    note.appendChild(el('span', null, `This device was signed out of ${names}, so ${removed.length === 1 ? 'it was' : 'they were'} removed from here. Sign in to get everything back.`));
+    authEl.appendChild(note);
+  }
 
   const profiles = getProfiles();
   if (profiles.length) {
@@ -947,6 +955,71 @@ function renderCreateCode({ form: fields, upgrade = null }) {
   authEl.appendChild(resendSlot);
 }
 
+// ---------- An account that has to use its own TMDB token ----------
+
+// The owner chose that this account uses its own TMDB token (server/src/routes/tmdbToken.js).
+// Every page sends it here until this device has one (auth.js). First the account is asked for
+// one another device saved; otherwise the person adds it, with the how-to. Saved to the account,
+// so their other devices don't ask.
+async function renderTmdbToken({ profileId, next = 'main.html' }) {
+  const profile = getProfiles().find(p => p.id === profileId);
+  if (!profile || !profile.account) { show('home'); return; }
+  const go = () => { setActiveProfileId(profileId); window.location.href = next; };
+  authEl.appendChild(authHead({ title: 'Add your TMDB token' }));
+  const waiting = el('p', 'auth__fine', 'Checking your account…');
+  waiting.setAttribute('role', 'status');
+  authEl.appendChild(waiting);
+  try {
+    if (await fetchSavedTmdbToken(profile)) { go(); return; }
+  } catch (err) {
+    if (err.code === 'signed_out') {
+      removeSignedOutProfiles();
+      show('home');
+      return;
+    }
+    // Offline or the server is busy: asking for the token still works.
+  }
+  waiting.remove();
+  authEl.appendChild(el('p', 'auth__text tmdb-token__lead',
+    `The owner of this Watchlog asked that "${profile.account.displayName}" use its own TMDB token. Watchlog gets every movie and show from TMDB. You add it once: your other devices get it from your account.`));
+  authEl.appendChild(buildTmdbTokenHowTo());
+
+  const form = el('form', 'auth__form');
+  form.noValidate = true;
+  const tokenField = buildTextField({
+    label: 'TMDB API Read Access Token', type: 'password', icon: 'lock', placeholder: 'Paste your token', autocomplete: 'off',
+  });
+  tokenField.input.spellcheck = false;
+  form.appendChild(tokenField);
+  const error = errorLine();
+  form.appendChild(error);
+  const submit = button('Save token', 'primary', null, { type: 'submit' });
+  form.appendChild(submit);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const token = tokenField.input.value.trim();
+    tokenField.setError(token ? null : 'Paste your TMDB token.');
+    error.show('');
+    if (!token) return;
+    submit.disabled = true;
+    submit.textContent = 'Checking token…';
+    try {
+      const check = await validateTmdbApiKey(token);
+      if (!check.ok) { tokenField.setError(check.message); return; }
+      submit.textContent = 'Saving…';
+      await saveOwnTmdbToken(getProfiles().find(p => p.id === profileId), token);
+      go();
+    } catch (err) {
+      error.show(err.message || "Couldn't save it. Try again.");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Save token';
+    }
+  });
+  authEl.appendChild(form);
+  authEl.appendChild(promptLine('Not now?', 'Switch profile', () => { clearActiveProfile(); show('home'); }));
+}
+
 const SCREENS = {
   home: renderHome,
   offline: renderOfflineForm,
@@ -961,14 +1034,18 @@ const SCREENS = {
   inbox: renderInbox,
   recovering: renderRecovering,
   waiting: renderWaiting,
+  'tmdb-token': renderTmdbToken,
 };
 
 // Other pages can open a screen directly: ?screen=save-key&profile=<id>&next=settings.html
 // (Settings, after a new key), ?screen=offline&profile=<id>&notice=token (a signed-out copy
 // that needs its own token), ?screen=signin (a signed-out profile), ?screen=create&upgrade=<id>
 // (Settings' "Make this an online account"), ?screen=waiting&profile=<id> (waiting for approval)
-// or ?screen=pair&code=<code> (Settings' Add a device QR code: signs in with it straight away).
+// ?screen=pair&code=<code> (Settings' Add a device QR code: signs in with it straight away) or
+// ?screen=tmdb-token&profile=<id>&next=<page> (an account that has to add its own TMDB token).
+// Online profiles the server signed out are removed first (serverApi.js).
 (function start() {
+  removeSignedOutProfiles();
   const params = new URLSearchParams(window.location.search);
   const screen = params.get('screen');
   const profileParam = params.get('profile') && getProfiles().find(p => p.id === params.get('profile'));
@@ -976,6 +1053,10 @@ const SCREENS = {
     show('offline', { profile: profileParam, notice: params.get('notice') === 'token' ? "You're signed out, so this copy needs your own TMDB token to keep working offline." : null });
   } else if (screen === 'save-key' && params.get('profile')) {
     show('save-key', { profileId: params.get('profile'), next: params.get('next') || 'main.html' });
+  } else if (screen === 'tmdb-token' && profileParam) {
+    const next = params.get('next') || 'main.html';
+    // Only pages of this app (no "//" or scheme), so the link can't send anyone elsewhere.
+    show('tmdb-token', { profileId: profileParam.id, next: /^[\w.-]+\.html(\?[^#]*)?$/.test(next) ? next : 'main.html' });
   } else if (screen === 'waiting' && profileParam) {
     show('waiting', { profileId: profileParam.id });
   } else if (screen === 'create') {

@@ -60,11 +60,16 @@ const hashUndoToken = token => sha256(`email-undo:${token}`);
 
 const limited = (env, key, [limit, seconds]) => rateLimit(env, key, limit, seconds);
 
+// tmdbMode: whose TMDB token it uses, 'shared' (the owner's, through the proxy) or 'own'
+// (routes/tmdbToken.js); tmdbTokenSetAt: when its own token was last saved to the account.
 export function accountJson(row) {
-  return { id: row.id, displayName: row.displayName, email: row.email || null, createdAt: row.createdAt, keyChangedAt: row.keyChangedAt, status: row.status || 'active' };
+  return {
+    id: row.id, displayName: row.displayName, email: row.email || null, createdAt: row.createdAt, keyChangedAt: row.keyChangedAt, status: row.status || 'active',
+    tmdbMode: row.tmdbMode || 'shared', tmdbTokenSetAt: row.tmdbTokenSetAt || null,
+  };
 }
 
-export const ACCOUNT_COLUMNS = 'id, display_name AS displayName, email, created_at AS createdAt, key_changed_at AS keyChangedAt, status';
+export const ACCOUNT_COLUMNS = 'id, display_name AS displayName, email, created_at AS createdAt, key_changed_at AS keyChangedAt, status, tmdb_mode AS tmdbMode, tmdb_token_set_at AS tmdbTokenSetAt';
 
 const INVALID_EMAIL = () => new ApiError(400, 'invalid_email', "That doesn't look like an email address.");
 const EMAIL_TAKEN = () => new ApiError(409, 'email_taken', 'Another account already uses that email. If it is yours, choose "Lost your key?" to get back in.');

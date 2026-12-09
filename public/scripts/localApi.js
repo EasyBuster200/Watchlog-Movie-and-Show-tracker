@@ -113,12 +113,14 @@ function localizeTmdbPath(pathWithQuery, profile = getActiveProfile()) {
 }
 
 // Where a profile's TMDB requests go. An online profile that's signed in uses the Watchlog
-// server's proxy (/v1/tmdb, the owner's TMDB token; serverApi.js gives the address); an offline
-// profile, or one that's signed out but has its own token, calls TMDB directly with that token.
-// Both take the same `Authorization: Bearer` header. Null when the profile has neither.
+// server's proxy (/v1/tmdb, the owner's TMDB token; serverApi.js gives the address), unless the
+// owner made it use its own token (account.tmdbMode 'own', serverApi.js); an offline profile,
+// or an own-token account, calls TMDB directly with its token. Both take the same
+// `Authorization: Bearer` header. Null when the profile has neither.
 function tmdbAccess(profile) {
   if (!profile) return null;
-  if (profile.account && profile.account.sessionToken && typeof serverBaseUrl === 'function') {
+  const ownToken = Boolean(profile.account && profile.account.tmdbMode === 'own');
+  if (profile.account && profile.account.sessionToken && !ownToken && typeof serverBaseUrl === 'function') {
     return { base: `${serverBaseUrl()}/v1/tmdb`, token: profile.account.sessionToken, viaServer: true };
   }
   if (profile.tmdbApiKey) return { base: TMDB_BASE_URL, token: profile.tmdbApiKey, viaServer: false };
@@ -127,10 +129,14 @@ function tmdbAccess(profile) {
 
 // The proxy said this device is signed out: forget the session, so Settings and the profile
 // picker offer to sign in again (serverApi.js's accountRequest does the same).
+// A 403 means the owner switched this account to its own TMDB token (server/src/routes/tmdb.js):
+// the next page load asks for it (auth.js).
 function noteProxySignedOut(profile, response) {
-  if (response.status !== 401 || typeof updateProfile !== 'function') return;
+  if ((response.status !== 401 && response.status !== 403) || typeof updateProfile !== 'function') return;
   const current = getProfiles().find(p => p.id === profile.id);
-  if (current && current.account) updateProfile(profile.id, { account: { ...current.account, sessionToken: null } });
+  if (!current || !current.account) return;
+  if (response.status === 401) updateProfile(profile.id, { account: { ...current.account, sessionToken: null } });
+  else updateProfile(profile.id, { account: { ...current.account, tmdbMode: 'own' } });
 }
 
 async function handleTmdbPassthrough(pathname, search) {

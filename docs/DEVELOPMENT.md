@@ -260,7 +260,9 @@ Online accounts (roadmap Phase 3) sign in with an **account key**, not a passwor
 | `GET /v1/sessions` | yes | The account's devices, `current` marking this one |
 | `DELETE /v1/sessions/:id` | yes | Signs one of the account's devices out |
 | `DELETE /v1/session` | yes | Signs this device out |
-| `GET /v1/tmdb/<TMDB path>` | yes | TMDB, asked with the owner's token (below) |
+| `GET /v1/tmdb/<TMDB path>` | yes | TMDB, asked with the owner's token (below); `403 own_token_required` for an account that has to use its own |
+| `GET /v1/account/tmdb-token` | yes | `{ mode, token, setAt }`: the account's own TMDB token, decrypted (null when none is saved or the mode is `shared`) |
+| `PUT /v1/account/tmdb-token` `{ token }` | yes | Saves it, encrypted (`403 own_token_not_needed` on the owner's token, `400 invalid_token`, `503 token_storage_unavailable` without the secret); 20 an hour |
 | `GET /v1/posters` | no | `{ posters }`: poster paths of this week's trending movies, for the sign-in screens' mosaic on laptops. Edge-cached 12 h; on a cache miss it counts in the daily TMDB total and is limited to 30 an hour per address; empty when the TMDB switch is off |
 | `POST /v1/sync` | yes | Sends this device's changes and returns everyone else's (below) |
 | `GET /v1/push/key`, `PUT`/`DELETE /v1/push/subscription` | yes (key: no) | Web Push for this device: `PUT` takes `{ endpoint, keys, kinds: { requests, episodes, releases, recap }, timeZone, region }` ("Server notifications" below) |
@@ -559,6 +561,18 @@ owner's token. Offline profiles still call TMDB directly with their own token.
   Settings page. Or: `npx wrangler secret put TMDB_TOKEN` and
   `npx wrangler preview base-config secret put TMDB_TOKEN`. Without it the proxy answers
   `503 tmdb_unavailable`.
+- **An account can be made to use its own token** (decided with the user): the admin page's
+  "Approve, own token needed", or Manage → "Require their own TMDB token" (`accounts.tmdb_mode`
+  `own`, migration 0013). The proxy refuses it (`403 own_token_required`), the app asks for
+  the token once (the picker's tmdb-token screen) and calls TMDB directly with it, and the token
+  is saved to the account encrypted (`server/src/tokenVault.js`: AES-GCM, the account id as
+  additional data) so the account's other devices fetch it. The key is the Worker secret
+  **`TOKEN_ENCRYPTION_KEY`**: 32 random bytes in base64
+  (`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`), a different
+  value on the **Production** and **Previews Base** tabs, kept in the owner's password manager
+  and never changed (losing it only means those people type their token again). Without it,
+  saving a token answers `503 token_storage_unavailable`. Locally, put a throwaway one in
+  `.dev.vars`.
 - Signed-in accounts only, `GET` only, and only read-only TMDB paths (`authentication`,
   `account`, `list`, `session`, `guest_session` are refused).
 - Limits per day (`TMDB_LIMITS`): 5,000 requests per account and 40,000 overall. The overall cap

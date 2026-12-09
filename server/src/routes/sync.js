@@ -3,8 +3,9 @@
 //
 // Request:  { since: <cursor, 0 the first time>, changes: [{ kind, key, data, deleted, updatedAt }] }
 // Response: { cursor, changes: [{ kind, key, data, deleted, updatedAt }], more, accepted, serverTime,
-//             admin? }   admin: { pendingRequests } only for the owner, so every page load
-//             tells the owner's app about sign-up requests without an extra request
+//             tmdb, admin? }   tmdb: { mode, tokenSetAt }: whose TMDB token the account
+//             uses (routes/tmdbToken.js); admin: { pendingRequests } only for the owner, so
+//             every page load tells the owner's app about sign-up requests without an extra request
 //
 // - Every record is one row of sync_records (migration 0003). A deletion is kept as a tombstone
 //   (deleted: true, data: null), so devices that were offline still learn about it.
@@ -98,7 +99,10 @@ route('POST', '/sync', async ({ request, env }) => {
   const more = results.length > MAX_CHANGES_OUT;
   const page = more ? results.slice(0, MAX_CHANGES_OUT) : results;
   const cursor = page.length ? page[page.length - 1].seq : since;
-  const reply = { cursor, changes: page.map(changeJson), more, accepted: changes.length, serverTime: new Date().toISOString() };
+  const reply = {
+    cursor, changes: page.map(changeJson), more, accepted: changes.length, serverTime: new Date().toISOString(),
+    tmdb: { mode: account.tmdbMode || 'shared', tokenSetAt: account.tmdbTokenSetAt || null },
+  };
   // A recovery waiting out its hold: every signed-in device shows "Not you? Cancel" (recovery.js).
   const recovery = await env.DB.prepare('SELECT completes_at AS completesAt FROM recoveries WHERE account_id = ?').bind(account.id).first();
   if (recovery) reply.recovery = { completesAt: recovery.completesAt };
