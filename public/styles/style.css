@@ -89,6 +89,10 @@ img { display: block; }
 
 /* ---------- Section header ---------- */
 .tt-section { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.tt-section__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tt-section__sub { font-size: 12px; color: var(--text-secondary); }
+.tt-section__sub:empty { display: none; }
+.tt-section > .tt-link { flex-shrink: 0; white-space: nowrap; }
 .tt-section h2, .section-title { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
 .screen-title { margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; }
 .screen-subtitle { font-size: 13px; color: var(--text-secondary); }
@@ -153,6 +157,15 @@ img { display: block; }
   font-size: 13px; color: var(--text-primary); cursor: pointer;
 }
 .save-popover-row:hover { background: var(--bg-raised); }
+.save-popover--floating { position: fixed; right: auto; bottom: auto; z-index: 300; min-width: 220px; max-height: min(360px, 60vh); }
+.save-popover-new {
+  display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 4px; padding: 8px 10px; border: 0;
+  border-top: 1px solid var(--border-subtle); border-radius: 0 0 var(--radius-sm, 6px) var(--radius-sm, 6px);
+  background: none; color: var(--accent-text); font-family: var(--font-sans); font-size: 14px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.save-popover-new:hover { background: var(--bg-raised); }
+.save-popover-new:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.tt-poster > .save-popover .save-popover-new { padding: 6px; gap: 6px; font-size: 12px; }
 .save-popover-row input { accent-color: var(--accent-mark); width: 18px; height: 18px; margin: 0; }
 .save-popover-row--disabled { color: var(--text-muted); cursor: default; }
 .save-popover-row--disabled:hover { background: none; }
@@ -1212,6 +1225,7 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .has-shell .tt-section { justify-content: flex-start; align-items: center; gap: 16px; }
   html:not(.is-native) .has-shell .tt-section h2 { font-size: 22px; line-height: 30px; }
   html:not(.is-native) .has-shell .tt-section > h2 { margin-right: auto; }
+  html:not(.is-native) .has-shell .tt-section > .tt-section__titles { margin-right: auto; }
   html:not(.is-native) .has-shell .tt-section > .tt-link { font-size: 14px; color: var(--text-secondary); }
   html:not(.is-native) .has-shell .tt-section > .tt-link:hover { color: var(--text-primary); }
   html:not(.is-native) .tt-arrows { display: flex; gap: 8px; }
@@ -1356,6 +1370,10 @@ a.tt-btn { text-decoration: none; }
   .web-episodes { display: flex; flex-direction: column; }
   .web-episodes > .tt-section { padding-bottom: 8px; }
   .web-episodes__summary { font-size: 13px; color: var(--text-secondary); }
+  .web-episodes__head { justify-content: flex-start; gap: 16px; }
+  html:not(.is-native) .has-shell .web-episodes__head > h2 { margin-right: 0; }
+  .web-episodes__head .web-episodes__summary { margin-left: auto; }
+  .web-episodes__season { min-width: 200px; }
   .web-tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border-subtle); }
   .web-tab { position: relative; padding: 14px 12px; font-family: var(--font-sans); font-size: 14px; font-weight: 500; color: var(--text-secondary); background: none; border: 0; cursor: pointer; }
   .web-tab:hover { color: var(--text-primary); }
@@ -1407,7 +1425,7 @@ a.tt-btn { text-decoration: none; }
     background: var(--bg-card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3a5b6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
   }
   .web-select:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-  .web-browse__tabs { margin-top: -8px; }
+
   .web-browse__body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 48px; align-items: start; }
   .web-filters { display: flex; flex-direction: column; }
   .web-fl { display: flex; flex-direction: column; gap: 12px; padding: 20px 0; border-top: 1px solid var(--border-subtle); }

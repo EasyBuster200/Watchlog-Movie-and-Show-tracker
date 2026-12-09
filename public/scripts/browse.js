@@ -87,8 +87,8 @@ function initBrowse({ mediaType, context, excludeIds = () => new Set() }) {
 
 // ---------- Laptop browse view (the design's Browser · Movies) ----------
 // Under the page's rows on laptops (decided with the user: the rows stay): a header with a
-// "Sort by" dropdown, collection tabs (All / Coming soon / Top rated / Recommended), a 240px
-// filter sidebar (genre checklist, release year, Hide watched), the result count, a six-column
+// "Sort by" dropdown, a 240px filter sidebar (release year, Hide watched, then the genre
+// checklist; decided with the user, no collection tabs), the result count, a six-column
 // grid and numbered pages. No genre counts (decided with the user). The phone's Browse All
 // section is hidden there (.phone-only), and only one of the two is built.
 const WEB_SORTS = [
@@ -97,32 +97,19 @@ const WEB_SORTS = [
   { id: 'date', label: 'Release date' },
   { id: 'title', label: 'Title A–Z' },
 ];
-const WEB_TABS = [
-  { id: 'all', label: 'All' },
-  { id: 'soon', label: 'Coming soon' },
-  { id: 'top', label: 'Top rated' },
-  { id: 'recommended', label: 'Recommended' },
-];
-const WEB_PAGE_SIZE = 20;
-
 function webDiscoverParams(state, mediaType) {
   const isMovie = mediaType === 'movie';
   const dateField = isMovie ? 'primary_release_date' : 'first_air_date';
   const today = localDateString(new Date());
-  const tomorrow = localDateString(new Date(Date.now() + 864e5));
   const params = { page: String(state.page), language: 'en-US', include_adult: 'false' };
-  if (state.tab === 'top') Object.assign(params, { sort_by: 'vote_average.desc', 'vote_count.gte': '300' });
-  else if (state.sort === 'rating') Object.assign(params, { sort_by: 'vote_average.desc', 'vote_count.gte': '300' });
-  else if (state.sort === 'date') Object.assign(params, { sort_by: `${dateField}.desc`, 'vote_count.gte': state.tab === 'soon' ? '0' : '20' });
+  if (state.sort === 'rating') Object.assign(params, { sort_by: 'vote_average.desc', 'vote_count.gte': '300' });
+  else if (state.sort === 'date') Object.assign(params, { sort_by: `${dateField}.desc`, 'vote_count.gte': '20' });
   else if (state.sort === 'title') params.sort_by = isMovie ? 'title.asc' : 'name.asc';
   else params.sort_by = 'popularity.desc';
 
   let gte = state.yearFrom ? `${state.yearFrom}-01-01` : null;
   let lte = state.yearTo ? `${state.yearTo}-12-31` : null;
-  if (state.tab === 'soon') {
-    if (!gte || gte < tomorrow) gte = tomorrow;
-    if (isMovie) Object.assign(params, { region: getUserRegion(), with_release_type: '2|3' });
-  } else if (state.sort === 'date' && (!lte || lte > today)) {
+  if (state.sort === 'date' && (!lte || lte > today)) {
     lte = today;
   }
   if (gte) params[`${dateField}.gte`] = gte;
@@ -135,15 +122,13 @@ function webDiscoverParams(state, mediaType) {
 
 function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
   const noun = mediaType === 'movie' ? 'movie' : 'show';
-  const state = { sort: 'popular', tab: 'all', genres: [], yearFrom: '', yearTo: '', hideWatched: false, page: 1 };
+  const state = { sort: 'popular', genres: [], yearFrom: '', yearTo: '', hideWatched: false, page: 1 };
   let genreList = [];
-  let recommendedPool = null;
 
   const section = el('section', 'web-browse web-only');
   const head = el('header', 'web-browse__head');
   const titles = el('div', 'web-browse__titles');
   titles.appendChild(el('h2', 'web-browse__title', `Browse all ${noun}s`));
-  titles.appendChild(el('span', 'web-browse__sub', 'Browse everything on TMDB, or narrow it down with the filters.'));
   head.appendChild(titles);
   const sortLabel = el('label', 'web-sort', 'Sort by');
   const select = el('select', 'web-select');
@@ -158,39 +143,9 @@ function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
   head.appendChild(sortLabel);
   section.appendChild(head);
 
-  const tabs = el('div', 'web-tabs web-browse__tabs');
-  tabs.setAttribute('role', 'tablist');
-  tabs.setAttribute('aria-label', 'Collections');
-  section.appendChild(tabs);
-  const renderTabs = () => {
-    tabs.innerHTML = '';
-    WEB_TABS.forEach(t => {
-      const on = t.id === state.tab;
-      const b = el('button', `web-tab${on ? ' web-tab--on' : ''}`, t.label);
-      b.type = 'button';
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-      b.addEventListener('click', () => { if (!on) { state.tab = t.id; state.page = 1; renderTabs(); load(); } });
-      tabs.appendChild(b);
-    });
-  };
-
   const body = el('div', 'web-browse__body');
   const aside = el('aside', 'web-filters');
   aside.setAttribute('aria-label', 'Filters');
-  const genresBox = el('div', 'web-fl');
-  const genresHead = el('div', 'web-fl__head');
-  genresHead.appendChild(el('h3', null, 'Genres'));
-  const clear = el('button', 'tt-link', 'Clear');
-  clear.type = 'button';
-  clear.hidden = true;
-  clear.addEventListener('click', () => { state.genres = []; state.page = 1; renderGenres(); load(); });
-  genresHead.appendChild(clear);
-  genresBox.appendChild(genresHead);
-  const genreItems = el('div', 'web-fl__list');
-  genresBox.appendChild(genreItems);
-  aside.appendChild(genresBox);
-
   const yearBox = el('div', 'web-fl');
   yearBox.appendChild(el('h3', null, 'Release year'));
   const yearRow = el('div', 'web-fl__years');
@@ -231,6 +186,20 @@ function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
   syncSwitch();
   hideBox.appendChild(sw);
   aside.appendChild(hideBox);
+
+  const genresBox = el('div', 'web-fl');
+  const genresHead = el('div', 'web-fl__head');
+  genresHead.appendChild(el('h3', null, 'Genres'));
+  const clear = el('button', 'tt-link', 'Clear');
+  clear.type = 'button';
+  clear.hidden = true;
+  clear.addEventListener('click', () => { state.genres = []; state.page = 1; renderGenres(); load(); });
+  genresHead.appendChild(clear);
+  genresBox.appendChild(genresHead);
+  const genreItems = el('div', 'web-fl__list');
+  genresBox.appendChild(genreItems);
+  aside.appendChild(genresBox);
+
   body.appendChild(aside);
 
   const results = el('div', 'web-results');
@@ -272,7 +241,7 @@ function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
     const sortName = (WEB_SORTS.find(s => s.id === state.sort) || WEB_SORTS[0]).label.toLowerCase();
     countLine.innerHTML = '';
     countLine.appendChild(el('strong', null, `${total.toLocaleString()} ${noun}${total === 1 ? '' : 's'}`));
-    const rest = [names.length ? `in ${names.join(', ')}` : null, state.tab === 'top' ? 'top rated' : `sorted by ${sortName}`].filter(Boolean).join(' · ');
+    const rest = [names.length ? `in ${names.join(', ')}` : null, `sorted by ${sortName}`].filter(Boolean).join(' · ');
     countLine.appendChild(document.createTextNode(` ${rest}`));
   }
 
@@ -288,36 +257,6 @@ function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
     });
   }
 
-  // Recommended comes from the local, seed-based pool (localApi.js): filtered, sorted and paged
-  // here, since TMDB's discover filters don't apply to it.
-  async function loadRecommended() {
-    if (!recommendedPool) {
-      const first = await fetchJson(`/api/recommendations/${mediaType}?page=1`);
-      const rest = await Promise.all(Array.from({ length: Math.max(0, (first.totalPages || 1) - 1) }, (_, i) =>
-        fetchJson(`/api/recommendations/${mediaType}?page=${i + 2}`).then(d => d.items || []).catch(() => [])));
-      recommendedPool = [...(first.items || []), ...rest.flat()];
-    }
-    let items = recommendedPool.filter(item => {
-      if (state.genres.length && !(item.genreIds || []).some(id => state.genres.includes(id))) return false;
-      const year = Number(item.year);
-      if (state.yearFrom && (!year || year < Number(state.yearFrom))) return false;
-      if (state.yearTo && (!year || year > Number(state.yearTo))) return false;
-      return true;
-    });
-    if (state.sort === 'rating') items = [...items].sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0));
-    if (state.sort === 'date') items = [...items].sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
-    if (state.sort === 'title') items = [...items].sort((a, b) => a.title.localeCompare(b.title));
-    const totalPages = Math.max(1, Math.ceil(items.length / WEB_PAGE_SIZE));
-    state.page = Math.min(state.page, totalPages);
-    describe(items.length);
-    renderItems(items.slice((state.page - 1) * WEB_PAGE_SIZE, state.page * WEB_PAGE_SIZE));
-    if (!recommendedPool.length) {
-      empty.hidden = false;
-      empty.textContent = `Watch or save a few ${noun}s to get recommendations.`;
-    }
-    renderNumberedPagination(pager, state.page, totalPages, goTo);
-  }
-
   let request = 0;
   async function load() {
     const mine = ++request;
@@ -326,10 +265,6 @@ function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
     grid.innerHTML = '';
     renderSkeletonRow(grid, 12);
     try {
-      if (state.tab === 'recommended') {
-        await loadRecommended();
-        return;
-      }
       const params = new URLSearchParams(webDiscoverParams(state, mediaType));
       const data = await fetchJson(`/api/tmdb/discover/${mediaType}?${params}`);
       if (mine !== request) return;
@@ -354,6 +289,5 @@ function initWebBrowse({ mediaType, context, excludeIds = () => new Set() }) {
   fetchJson(`/api/tmdb/genre/${mediaType}/list`)
     .then(data => { genreList = data.genres || []; renderGenres(); })
     .catch(error => console.error('Failed to load genres:', error));
-  renderTabs();
   load();
 }

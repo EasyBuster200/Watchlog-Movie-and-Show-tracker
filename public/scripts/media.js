@@ -523,6 +523,9 @@ function renderBreadcrumbs(active) {
   if (host.classList.contains('detail-hero') || getComputedStyle(back).position === 'absolute') {
     crumbs.classList.add('tt-crumbs--over');
     host.insertBefore(crumbs, back);
+  } else if (host.tagName === 'MAIN') {
+    // A back button straight inside <main> (the actor page): keep the trail in the content column.
+    host.insertBefore(crumbs, back);
   } else {
     host.parentElement.insertBefore(crumbs, host);
   }
@@ -603,7 +606,7 @@ function addPhoneProfileButton(active) {
   me.setAttribute('aria-label', name ? `${name}, profile` : 'Profile');
   if (name) me.textContent = name.charAt(0).toUpperCase();
   else me.innerHTML = ttIcon('user', { size: 20 });
-  const search = main.querySelector('.search-bar') || main.querySelector('.page-head > .tt-search');
+  const search = main.querySelector('.search-bar');
   if (search) {
     const bar = el('div', 'phone-topbar');
     search.parentNode.insertBefore(bar, search);
@@ -1465,8 +1468,12 @@ function attachSaveButton(actionsEl, item, context, { button = null } = {}) {
     if (!(await ensureProfileOrRedirect())) return;
 
     // On a card the popover goes on the card itself - the poster art clips its overflow.
-    const anchor = btn.closest('.tt-poster') || btn.parentElement;
-    if (anchor.querySelector('.save-popover')) {
+    // Anywhere else (the detail page's buttons) it floats over the page, placed at the button,
+    // so a hero with overflow: hidden can't cut it off.
+    const card = btn.closest('.tt-poster');
+    const anchor = card || btn.parentElement;
+    const open = document.querySelector('.save-popover');
+    if (open && open.saveButton === btn) {
       closeExistingPopover();
       return;
     }
@@ -1477,7 +1484,8 @@ function attachSaveButton(actionsEl, item, context, { button = null } = {}) {
       fetchJson(`/api/lists/membership/${item.mediaType}/${item.tmdbId}`),
     ]);
 
-    const popover = el('div', 'save-popover');
+    const popover = el('div', `save-popover${card ? '' : ' save-popover--floating'}`);
+    popover.saveButton = btn;
     popover.addEventListener('click', e => e.stopPropagation());
 
     lists
@@ -1517,15 +1525,74 @@ function attachSaveButton(actionsEl, item, context, { button = null } = {}) {
         popover.appendChild(row);
       });
 
-    anchor.appendChild(popover);
-
-    document.addEventListener('click', function outsideClick(e) {
-      if (!popover.contains(e.target) && !btn.contains(e.target)) {
-        popover.remove();
-        document.removeEventListener('click', outsideClick);
+    // Last: make a new list with this title in it (decided with the user).
+    const newList = el('button', 'save-popover-new');
+    newList.type = 'button';
+    newList.innerHTML = `${ttIcon('plus', { size: 18 })}<span>New list</span>`;
+    newList.addEventListener('click', async () => {
+      popover.remove();
+      const name = await promptDialog({ title: 'New list', label: 'Name', placeholder: 'e.g. Weekend movies', confirmLabel: `Create and add` });
+      if (!name || !name.trim()) return;
+      const made = await fetch('/api/lists', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      const list = await made.json().catch(() => ({}));
+      if (!made.ok || !list.id) {
+        await confirmDialog({ title: "Couldn't make the list", message: list.error || 'Try again.', confirmLabel: 'OK', cancelLabel: 'Close' });
+        return;
       }
+      await fetch(`/api/lists/${list.id}/items`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tmdbId: item.tmdbId, mediaType: item.mediaType }),
+      });
+      await confirmDialog({ title: 'Added', message: `${item.title} is in your new list "${list.name || name.trim()}".`, confirmLabel: 'OK', cancelLabel: 'Close' });
     });
+    popover.appendChild(newList);
+
+    if (card) {
+      anchor.appendChild(popover);
+    } else {
+      document.body.appendChild(popover);
+      placeFloatingPopover(popover, btn);
+    }
+
+    const close = () => {
+      popover.remove();
+      document.removeEventListener('click', outsideClick);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+    };
+    // Scrolling inside the popover (a long list of lists) keeps it open.
+    const onScroll = e => { if (!popover.contains(e.target)) close(); };
+    function outsideClick(e) {
+      if (!popover.isConnected) return close();
+      if (!popover.contains(e.target) && !btn.contains(e.target)) close();
+      return undefined;
+    }
+    document.addEventListener('click', outsideClick);
+    if (!card) {
+      // A floating popover would drift from its button: close it when the page moves.
+      window.addEventListener('scroll', onScroll, true);
+      window.addEventListener('resize', close);
+    }
   });
+}
+
+// Below the button, or above it when there's no room below; kept inside the window.
+function placeFloatingPopover(popover, btn) {
+  const rect = btn.getBoundingClientRect();
+  const box = popover.getBoundingClientRect();
+  const gap = 6;
+  let top = rect.bottom + gap;
+  if (top + box.height > window.innerHeight - 8 && rect.top - gap - box.height > 8) top = rect.top - gap - box.height;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8));
+  popover.style.top = `${Math.round(top)}px`;
+  popover.style.left = `${Math.round(left)}px`;
 }
 
 // The remove (×) toggle on list pages, top-left of the poster.

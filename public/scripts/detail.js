@@ -183,7 +183,7 @@ async function renderCollection(collectionId, currentTmdbId, context) {
     .sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'));
   if (parts.length === 0) return;
 
-  document.getElementById('collection-title').textContent = collection.name || 'Collection';
+  document.getElementById('collection-title').textContent = collectionHeading(collection.name);
   const listEl = document.getElementById('collection-list');
   parts.forEach(part => {
     const item = toStandardItem(part, 'movie');
@@ -191,34 +191,79 @@ async function renderCollection(collectionId, currentTmdbId, context) {
     attachStandardActions(card, item, context);
     listEl.appendChild(card);
   });
-  document.getElementById('collection-section').hidden = false;
-  if (webDetail) addWebCollectionCard(collection, context);
+  const section = document.getElementById('collection-section');
+  const all = collection.parts || [];
+  const watched = all.filter(p => context.watchedMovieIds.has(p.id)).length;
+  document.getElementById('collection-sub').textContent = `${all.length} movies · you've watched ${watched}`;
+  section.hidden = false;
+  // Laptops: in the main column, under the cast (the design's WebMovie), as one section.
+  if (webDetail) webDetail.mainCol.appendChild(section);
 }
 
-// Laptops (the design's WebMovie): "Part of the Night Crossings collection" as a card in the
-// main column: its posters overlapping, how many you've watched, and a button to its row.
-function addWebCollectionCard(collection, context) {
-  const parts = (collection.parts || []).slice().sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'));
-  const watched = parts.filter(p => context.watchedMovieIds.has(p.id)).length;
-  const section = el('section', 'stack web-collection');
+function collectionHeading(name) {
+  const base = String(name || '').replace(/\s*collection$/i, '').trim();
+  return base ? `Part of the ${base} collection` : 'Part of a collection';
+}
+
+// ---------- Franchise universes (decided with the user) ----------
+// TMDB collections are single series ("The Avengers Collection"), so the shared universes come
+// from TMDB keywords: a movie tagged "marvel cinematic universe (mcu)" is "Part of the Marvel
+// Cinematic Universe", with a row of the universe's movies in release order (discover by that
+// keyword). Matched by keyword name, so it doesn't depend on TMDB's keyword ids.
+const FRANCHISE_UNIVERSES = [
+  { match: /marvel cinematic universe/i, name: 'Marvel Cinematic Universe' },
+  { match: /dc extended universe|\bdceu\b|dc universe \(dcu\)/i, name: 'DC Universe' },
+  { match: /conjuring universe/i, name: 'Conjuring Universe' },
+  { match: /monsterverse/i, name: 'MonsterVerse' },
+  { match: /wizarding world/i, name: 'Wizarding World' },
+  { match: /sony'?s spider-man universe/i, name: "Sony's Spider-Man Universe" },
+  { match: /dark universe/i, name: 'Dark Universe' },
+];
+const UNIVERSE_ROW_LIMIT = 40;
+
+function findUniverse(data) {
+  const keywords = (data.keywords && (data.keywords.keywords || data.keywords.results)) || [];
+  for (const universe of FRANCHISE_UNIVERSES) {
+    const keyword = keywords.find(k => universe.match.test(k.name || ''));
+    if (keyword) return { ...universe, keywordId: keyword.id };
+  }
+  return null;
+}
+
+async function renderUniverse(data, context) {
+  const universe = findUniverse(data);
+  if (!universe) return;
+  const url = page => `/api/tmdb/discover/movie?with_keywords=${universe.keywordId}&sort_by=primary_release_date.asc&include_adult=false&language=en-US&page=${page}`;
+  const first = await fetchJson(url(1)).catch(() => null);
+  if (!first) return;
+  const pages = Math.min(first.total_pages || 1, 2);
+  const rest = pages > 1 ? await fetchJson(url(2)).then(d => d.results || []).catch(() => []) : [];
+  const movies = [...(first.results || []), ...rest].filter(m => m.id !== data.id).slice(0, UNIVERSE_ROW_LIMIT);
+  if (!movies.length) return;
+  const section = el('section', 'stack');
+  section.id = 'universe-section';
   const head = el('div', 'tt-section');
-  const name = collection.name || 'Collection';
-  head.appendChild(el('h2', null, `Part of the ${name.replace(/ collection$/i, '')} collection`));
+  const titles = el('div', 'tt-section__titles');
+  titles.appendChild(el('h2', null, `Part of the ${universe.name}`));
+  const total = first.total_results || movies.length + 1;
+  titles.appendChild(el('span', 'tt-section__sub', `${total} movies, in release order`));
+  head.appendChild(titles);
+  const all = el('a', 'tt-link', 'See all');
+  all.href = `media-list.html?source=keyword&type=movie&id=${universe.keywordId}&name=${encodeURIComponent(universe.name)}`;
+  head.appendChild(all);
   section.appendChild(head);
-  const card = el('div', 'web-card web-collection__card');
-  const stack = el('div', 'web-collection__stack');
-  parts.slice(0, 3).forEach(p => stack.appendChild(buildPosterArt(p.title, thumbUrl(p.poster_path))));
-  card.appendChild(stack);
-  const text = el('div', 'web-collection__text');
-  text.appendChild(el('span', 'web-card__strong', name));
-  text.appendChild(el('span', 'web-card__sub', `${parts.length} movie${parts.length === 1 ? '' : 's'} · you've watched ${watched}`));
-  card.appendChild(text);
-  const view = el('button', 'tt-btn tt-btn--secondary', 'View collection');
-  view.type = 'button';
-  view.addEventListener('click', () => document.getElementById('collection-section').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  card.appendChild(view);
-  section.appendChild(card);
-  webDetail.mainCol.appendChild(section);
+  const row = el('div', 'poster-row');
+  movies.forEach(raw => {
+    const movie = toStandardItem(raw, 'movie');
+    const card = buildCard(movie);
+    attachStandardActions(card, movie, context);
+    row.appendChild(card);
+  });
+  section.appendChild(row);
+  const collection = document.getElementById('collection-section');
+  if (webDetail) webDetail.mainCol.appendChild(section);
+  else collection.parentNode.insertBefore(section, collection.nextSibling);
+  if (typeof addPosterRowArrows === 'function' && isLaptopLayout()) addPosterRowArrows(row);
 }
 
 function renderSimilar(data, item, context) {
@@ -438,7 +483,7 @@ function fillWebHero(web, data, mediaType, item, context, progress) {
     attachWatchedButton(null, item, context.watchedMovieIds, null, { button: watched });
   }
   const saveAnchor = el('span', 'save-anchor');
-  const save = webIconButton('bookmark', 'Watchlist');
+  const save = webIconButton('bookmark', 'Add to List');
   saveAnchor.appendChild(save);
   actions.appendChild(saveAnchor);
   attachSaveButton(null, item, context, { button: save });
@@ -506,15 +551,15 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
   const seasons = (data.seasons || []).filter(s => s.season_number > 0);
   if (!seasons.length) return;
   const section = el('section', 'web-episodes');
-  const head = el('div', 'tt-section');
+  // "Episodes" with a season dropdown beside it (decided with the user, instead of tabs).
+  const head = el('div', 'tt-section web-episodes__head');
   head.appendChild(el('h2', null, 'Episodes'));
+  const picker = el('select', 'web-select web-episodes__season');
+  picker.setAttribute('aria-label', 'Season');
+  head.appendChild(picker);
   const summary = el('span', 'web-episodes__summary');
   head.appendChild(summary);
   section.appendChild(head);
-  const tabs = el('div', 'web-tabs');
-  tabs.setAttribute('role', 'tablist');
-  tabs.setAttribute('aria-label', 'Seasons');
-  section.appendChild(tabs);
   const list = el('div', 'web-episodes__list');
   section.appendChild(list);
   web.mainCol.appendChild(section);
@@ -529,20 +574,21 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
   const seasonData = new Map();
   const rows = new Map();
 
-  const tabButtons = new Map();
+  picker.addEventListener('change', () => {
+    current = Number(picker.value);
+    renderTabs();
+    loadSeason();
+  });
+  // The dropdown's options ("Season 2 · 4/10"), redrawn as episodes are marked.
   function renderTabs() {
-    tabs.innerHTML = '';
+    picker.innerHTML = '';
     seasons.forEach(s => {
-      const on = s.season_number === current;
-      const b = el('button', `web-tab${on ? ' web-tab--on' : ''}`);
-      b.type = 'button';
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-      b.appendChild(document.createTextNode(s.name && !/^Season \d+$/.test(s.name) ? s.name : `Season ${s.season_number}`));
-      b.appendChild(el('span', 'web-tab__count', s.episode_count ? `${countWatched(s.season_number)}/${s.episode_count}` : 'Soon'));
-      b.addEventListener('click', () => { if (current !== s.season_number) { current = s.season_number; renderTabs(); loadSeason(); } });
-      tabButtons.set(s.season_number, b);
-      tabs.appendChild(b);
+      const name = s.name && !/^Season \d+$/.test(s.name) ? s.name : `Season ${s.season_number}`;
+      const count = s.episode_count ? `${countWatched(s.season_number)}/${s.episode_count}` : 'coming soon';
+      const option = el('option', null, `${name} · ${count}`);
+      option.value = String(s.season_number);
+      option.selected = s.season_number === current;
+      picker.appendChild(option);
     });
     const total = seasonCounts.get(current) || 0;
     summary.textContent = total ? `Season ${current} · ${countWatched(current)} of ${total} watched` : `Season ${current} · coming soon`;
@@ -651,7 +697,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderBottomNav(nav);
 
   // Shows get More Like This on laptops only (the phone page doesn't have it).
-  const extras = [mediaType === 'movie' || web ? 'credits,videos,recommendations' : 'credits,videos', withTranslations()].filter(Boolean).join(',');
+  // Movies also ask for keywords: they name a franchise universe (renderUniverse).
+  const extras = [mediaType === 'movie' ? 'credits,videos,recommendations,keywords' : web ? 'credits,videos,recommendations' : 'credits,videos', withTranslations()].filter(Boolean).join(',');
   const [data, context] = await Promise.all([
     fetchJson(`/api/tmdb/${mediaType}/${tmdbId}?append_to_response=${extras}`),
     fetchStandardActionContext(),
@@ -666,7 +713,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderCast(data);
 
   if (mediaType === 'tv') renderSeasons(data, item);
-  if (mediaType === 'movie' && data.belongs_to_collection) renderCollection(data.belongs_to_collection.id, data.id, context);
+  // The universe row goes after the collection, so it waits for it (without holding up the rest).
+  const collectionDone = mediaType === 'movie' && data.belongs_to_collection ? renderCollection(data.belongs_to_collection.id, data.id, context) : Promise.resolve();
+  if (mediaType === 'movie') collectionDone.catch(() => {}).then(() => renderUniverse(data, context));
   if (mediaType === 'movie' || web) renderSimilar(data, item, context);
   if (web) renderWebDetail(web, data, mediaType, item, context);
 });

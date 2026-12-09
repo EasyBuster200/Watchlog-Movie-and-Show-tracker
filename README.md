@@ -288,8 +288,8 @@ filters at the top.
 ### Watchlist and lists
 
 - **Watchlist** is your "watch later" pile: tap the bookmark on any poster and choose
-  *Watchlist*. The Watchlist tab splits it into movies and shows, and has a search box to find
-  something in it. Tap the **×** on a poster to remove it. Once you've watched something it
+  *Watchlist*. The Watchlist tab splits it into a row of movies and a row of shows; **See all**
+  shows the whole list, sorted how you like and filtered by genre. Tap the **×** on a poster to remove it. Once you've watched something it
   leaves the Watchlist by itself: a movie when you mark it watched, a show as soon as you watch
   any episode. Titles you've watched can't be put back on the Watchlist, but they can go on your
   own lists.
