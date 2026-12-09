@@ -688,7 +688,18 @@ async function addDevice() {
   if (!pairing) return;
   const { overlay, modal } = openDialog();
   modal.appendChild(el('h2', null, 'Add a device'));
-  modal.appendChild(el('p', null, 'On the other device, open Watchlog, choose Sign in → "Use a code from it", and enter:'));
+  // A QR code first (decided with the user): the other device's camera opens a link that signs
+  // it in. The written code stays as the backup.
+  const qr = buildQrSvg(pairingLink(pairing.code), { size: 200, label: 'QR code to sign in on another device' });
+  if (qr) {
+    modal.appendChild(el('p', null, "Scan this with the other device's camera to sign it in."));
+    const box = el('div', 'pair-qr');
+    box.appendChild(qr);
+    modal.appendChild(box);
+    modal.appendChild(el('p', null, "Didn't work? Open Watchlog on it, choose Sign in → \"Use a code from it\", and enter:"));
+  } else {
+    modal.appendChild(el('p', null, 'On the other device, open Watchlog, choose Sign in → "Use a code from it", and enter:'));
+  }
   modal.appendChild(el('div', 'code-display', pairing.code));
   const minutes = Math.max(1, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 60000));
   modal.appendChild(el('p', 'settings-row__sub', `Works once, for the next ${minutes} minutes.`));

@@ -171,21 +171,10 @@ function renderUsernameSetup(data) {
 // The share link as a QR code (vendor/qrcode-generator.js), dark squares on white whatever the
 // theme so any phone camera reads it. Null when the library didn't load.
 function buildShareQr(link, username) {
-  if (typeof qrcode !== 'function') return null;
-  const qr = qrcode(0, 'M');
-  qr.addData(link);
-  qr.make();
-  const n = qr.getModuleCount();
-  const quiet = 4;
-  let path = '';
-  for (let r = 0; r < n; r += 1) {
-    for (let c = 0; c < n; c += 1) {
-      if (qr.isDark(r, c)) path += `M${c + quiet} ${r + quiet}h1v1h-1z`;
-    }
-  }
-  const size = n + quiet * 2;
+  const svg = buildQrSvg(link, { label: `QR code for @${username}'s Watchlog link` });
+  if (!svg) return null;
   const box = el('div', 'friend-qr');
-  box.innerHTML = `<svg viewBox="0 0 ${size} ${size}" width="168" height="168" role="img" aria-label="QR code for @${username}'s Watchlog link" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#ffffff"/><path d="${path}" fill="#000000"/></svg>`;
+  box.appendChild(svg);
   box.appendChild(el('span', 'settings-row__sub', 'Show this to a friend: their phone camera opens your link.'));
   return box;
 }

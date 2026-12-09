@@ -346,6 +346,14 @@ const SHARE_SWITCHES = [
 ];
 
 // The share link for a username (the server sends /u/<name> to friends.html?add=<name>).
+// Settings' Add a device: a link that opens the sign-in screen with the code filled in and signs
+// in at once (profile-picker.js, ?screen=pair&code=), for its QR code. Phone cameras open it in
+// the browser, so on Android it signs in the web app, not the installed app.
+function pairingLink(code) {
+  const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
+  return `${base}/profile-picker.html?screen=pair&code=${encodeURIComponent(code)}`;
+}
+
 function friendShareLink(username) {
   const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
   return `${base}/u/${encodeURIComponent(username)}`;

@@ -481,7 +481,8 @@ function renderSignIn({ restore = null } = {}) {
   }
 }
 
-function renderPair({ restore = null } = {}) {
+// `code`: from Settings' Add a device QR code (?screen=pair&code=), filled in and sent at once.
+function renderPair({ restore = null, code: scannedCode = null } = {}) {
   authEl.appendChild(backButton(() => show('signin', { restore })));
   authEl.appendChild(authHead({
     title: 'Use a code',
@@ -515,6 +516,10 @@ function renderPair({ restore = null } = {}) {
   });
   authEl.appendChild(form);
   authEl.appendChild(el('p', 'auth__fine', 'Codes work once and expire after 10 minutes.'));
+  if (scannedCode) {
+    codeField.input.value = scannedCode;
+    form.requestSubmit ? form.requestSubmit(submit) : submit.click();
+  }
 }
 
 // What the owner's sign-up mode asks for (serverApi.js's getSignupMode):
@@ -961,7 +966,8 @@ const SCREENS = {
 // Other pages can open a screen directly: ?screen=save-key&profile=<id>&next=settings.html
 // (Settings, after a new key), ?screen=offline&profile=<id>&notice=token (a signed-out copy
 // that needs its own token), ?screen=signin (a signed-out profile), ?screen=create&upgrade=<id>
-// (Settings' "Make this an online account") or ?screen=waiting&profile=<id> (waiting for approval).
+// (Settings' "Make this an online account"), ?screen=waiting&profile=<id> (waiting for approval)
+// or ?screen=pair&code=<code> (Settings' Add a device QR code: signs in with it straight away).
 (function start() {
   const params = new URLSearchParams(window.location.search);
   const screen = params.get('screen');
@@ -976,6 +982,11 @@ const SCREENS = {
     show('create', { upgrade: params.get('upgrade') });
   } else if (screen === 'signin') {
     show(screen);
+  } else if (screen === 'pair') {
+    const code = params.get('code');
+    // The code works once: keep it out of the history.
+    history.replaceState(null, '', window.location.pathname);
+    show('pair', { code });
   } else {
     show('home');
   }

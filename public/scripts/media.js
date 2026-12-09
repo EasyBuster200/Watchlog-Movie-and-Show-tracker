@@ -1753,6 +1753,34 @@ function dialogButton(label, variant) {
   return btn;
 }
 
+// A QR code for `text` as an SVG string (black on white, with the standard quiet zone), drawn
+// with the vendored qrcode-generator (MIT, scripts/vendor/qrcode-generator.js), which only the
+// pages that show one load (Friends' share link, Settings' Add a device). Null without it.
+function buildQrSvg(text, { size = 168, label = 'QR code' } = {}) {
+  if (typeof qrcode !== 'function') return null;
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const quiet = 4;
+  let path = '';
+  for (let r = 0; r < n; r += 1) {
+    for (let c = 0; c < n; c += 1) {
+      if (qr.isDark(r, c)) path += `M${c + quiet} ${r + quiet}h1v1h-1z`;
+    }
+  }
+  const box = n + quiet * 2;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${box} ${box}`);
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.innerHTML = `<rect width="${box}" height="${box}" fill="#ffffff"/><path d="${path}" fill="#000000"/>`;
+  return svg;
+}
+
 // Yes/no dialog. Resolves true when confirmed.
 function confirmDialog({ title = null, message, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
   return new Promise(resolve => {

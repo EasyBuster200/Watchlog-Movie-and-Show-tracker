@@ -794,6 +794,8 @@ a.friend-row:hover { background: var(--bg-raised); }
 .friend-link__url { overflow-wrap: anywhere; }
 .friend-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .friend-qr svg { display: block; border-radius: var(--radius-md); }
+.pair-qr { display: flex; justify-content: center; }
+.pair-qr svg { display: block; border-radius: var(--radius-md); }
 .friend-results:empty { display: none; }
 .friend-results { border-top: 1px solid var(--border-subtle); }
 .friend-privacy-link { align-self: flex-start; font-size: 14px; color: var(--accent-text); }
