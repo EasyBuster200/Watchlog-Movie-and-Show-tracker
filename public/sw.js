@@ -34,6 +34,8 @@ const PRECACHE = [
   'admin.html',
   'licences.html',
   'about.html',
+  'email-undo.html',
+  'scripts/email-undo.js',
   'news.html',
   'feedback.html',
   'detail.html',

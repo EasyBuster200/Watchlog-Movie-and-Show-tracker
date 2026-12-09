@@ -532,6 +532,10 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 /* Three choices (Settings' keep-or-remove on sign-out): one per line, so long labels fit. */
 .confirm-actions--stacked { flex-direction: column; }
 .dialog-form { display: flex; flex-direction: column; gap: 14px; }
+/* email-undo.html */
+.email-undo { max-width: 560px; margin: 0 auto; padding-top: 48px; display: flex; flex-direction: column; gap: 16px; }
+.email-undo h1 { font-size: 26px; line-height: 32px; font-weight: 600; }
+.email-undo__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .menu { position: relative; }
 .menu__list {
@@ -962,6 +966,9 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
 }
 .settings-row__btn:hover { border-color: var(--border-strong); }
 .settings-row__btn:disabled { cursor: default; }
+.settings-row__btns { display: flex; gap: 8px; flex-shrink: 0; }
+.settings-row__key { font-family: var(--font-mono, ui-monospace, monospace); letter-spacing: 0.04em; }
+.settings-row__key.is-shown { color: var(--text-primary); user-select: all; }
 .settings-row__btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .settings-row--danger .settings-row__btn { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .settings-section__title { margin: 0; }
@@ -1552,7 +1559,7 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .web-profile__backup.is-warning .web-profile__backup-icon { background: var(--danger); }
   html:not(.is-native) .web-profile__actions { margin-left: auto; display: flex; gap: 12px; }
   html:not(.is-native) .web-profile__actions a.tt-btn { text-decoration: none; color: var(--text-primary); }
-  html:not(.is-native) .web-profile__stats { display: flex; margin-left: -28px; }
+  html:not(.is-native) .web-profile__stats { display: flex; }
   html:not(.is-native) .web-profile__stat { display: flex; flex-direction: column; gap: 2px; padding: 0 28px; font-size: 13px; color: var(--text-secondary); }
   html:not(.is-native) .web-profile__stat + .web-profile__stat { border-left: 1px solid var(--border-subtle); }
   html:not(.is-native) .web-profile__stat-value { font-size: 26px; line-height: 34px; font-weight: 600; color: var(--text-primary); }

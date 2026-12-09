@@ -139,7 +139,10 @@ export async function useEmailCode(env, purpose, email, code, now = new Date()) 
 const SIGN_OFF = '\n\nWatchlog\nYou get this email because this address was entered in the Watchlog app.';
 
 export function codeEmail(purpose, code) {
-  const what = { signup: 'finish making your Watchlog account', change: 'use this address for your Watchlog account', recover: 'recover your Watchlog account' }[purpose];
+  const what = {
+    signup: 'finish making your Watchlog account', change: 'use this address for your Watchlog account', recover: 'recover your Watchlog account',
+    confirm: 'confirm it\'s you before changing your Watchlog email',
+  }[purpose];
   return {
     subject: `${code} is your Watchlog code`,
     text: `Your code is ${code}. Enter it in Watchlog to ${what}. It works once, for ${EMAIL_CODE_MINUTES} minutes.\n\nIf you didn't ask for it, ignore this email.${SIGN_OFF}`,
@@ -210,10 +213,22 @@ If you started it and still can't get in, ask the owner.${SIGN_OFF}`,
   };
 }
 
-export function emailChangedEmail(newEmail) {
+// To the previous address. `undoUrl`: its "change it back" link (accounts.js), or null when an
+// earlier change's link is still open (that one keeps working).
+export function emailChangedEmail(newEmail, { undoUrl = null, undoUntil = null } = {}) {
+  const undo = undoUrl
+    ? `If you didn't do this, change it back with this link (it works until ${new Date(undoUntil).toUTCString()}):\n${undoUrl}\n\nThat also signs every device out of the account.`
+    : "If you didn't do this, use the link in the email about the earlier change to change it back.";
   return {
     subject: 'Your Watchlog email was changed',
-    text: `Your Watchlog account's email is now ${newEmail}. This address won't get its emails any more.\n\nIf you didn't do this, open Watchlog on a signed-in device and change it back, or make a new account key in Settings.${SIGN_OFF}`,
+    text: `Your Watchlog account's email is now ${newEmail}. This address won't get its emails any more.\n\n${undo}${SIGN_OFF}`,
+  };
+}
+
+export function emailRestoredEmail() {
+  return {
+    subject: 'Your Watchlog email was changed back',
+    text: `Your Watchlog account's email is this address again, and every device was signed out.\n\nSign in with your account key. If you don't have it, choose "Lost your key?" on the sign-in screen and use this address. It's also a good idea to make a new key once you're in (Settings > Account key > New).${SIGN_OFF}`,
   };
 }
 

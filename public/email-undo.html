@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#14151c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Watchlog">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+  <title>Change your email back</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/style.css">
+  <script type="text/javascript" src="scripts/theme.js"></script>
+  <script type="text/javascript" src="scripts/pwa.js" defer></script>
+  <script type="text/javascript" src="scripts/email-undo.js" defer></script>
+</head>
+<body>
+  <!-- The link in "Your Watchlog email was changed" (server/src/routes/accounts.js, POST
+       /v1/email-undo). The token is in the #fragment, so it never reaches a server log. -->
+  <main class="page-body info-page email-undo">
+    <h1>Change your email back</h1>
+    <p class="info-lead" id="undo-text">Someone changed your Watchlog account's email. If it wasn't you, change it back to this address. Every device is signed out of the account, so whoever did it loses access.</p>
+    <p class="auth-error" id="undo-error" hidden></p>
+    <div class="email-undo__actions">
+      <button type="button" class="tt-btn tt-btn--primary" id="undo-btn">Change it back</button>
+      <a class="tt-btn tt-btn--secondary" id="undo-home" href="index.html">Open Watchlog</a>
+    </div>
+  </main>
+</body>
+</html>

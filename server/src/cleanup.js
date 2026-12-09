@@ -21,6 +21,7 @@ export async function runCleanup(env, now = new Date()) {
     env.DB.prepare('DELETE FROM push_log WHERE sent_at < ?').bind(ago(PUSH_LOG_KEEP_DAYS)),
     env.DB.prepare('DELETE FROM tmdb_titles WHERE fetched_at < ?').bind(ago(TITLES_KEEP_DAYS)),
     env.DB.prepare('DELETE FROM email_codes WHERE expires_at <= ?').bind(iso),
+    env.DB.prepare('DELETE FROM email_changes WHERE undo_until <= ?').bind(iso),
   ]);
   const changes = result => (result && result.meta && result.meta.changes) || 0;
   return { sessions: changes(sessions), pairingCodes: changes(codes), rateLimits: changes(limits), pushLog: changes(pushLog), titles: changes(titles), emailCodes: changes(emailCodes) };

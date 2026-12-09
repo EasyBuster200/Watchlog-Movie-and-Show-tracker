@@ -246,7 +246,9 @@ Online accounts (roadmap Phase 3) sign in with an **account key**, not a passwor
 | `POST /v1/sessions` `{ accountKey, deviceName }` | no | Signs a device in with the key |
 | `POST /v1/sessions/pair` `{ code, deviceName }` | no | Signs a device in with a pairing code |
 | `GET /v1/account` | yes, pending too | `{ account, session, isAdmin, recovery }`; how a waiting device sees it was approved |
-| `POST /v1/account/email-code` `{ email }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: a code to the new address, then the change (the old address is told) |
+| `POST /v1/account/email-confirm-code` | yes, pending too | A code to the **current** address (`confirm`), to prove it's the owner before changing the email |
+| `POST /v1/account/email-code` `{ email, accountKey | currentEmailCode }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: proof it's the owner (the account key or the `confirm` code; `403 proof_required` / `wrong_key` without), a code to the new address, then the change. The old address gets a link (`/email-undo#<token>`, `EMAIL_UNDO_DAYS` 7; table `email_changes`, migration 0012; while one is open a later change keeps it), and recovery is refused for 7 days (`403 recovery_blocked`, `accounts.email_changed_at`) |
+| `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, every session, pairing code, recovery and email code of the account is deleted, recovery is allowed again; `404 undo_expired`, `409 email_taken` |
 | `POST /v1/recovery/code` `{ email }` | no | "Lost your key?": a code to the address, if it has an account (same answer either way) |
 | `POST /v1/recovery` `{ email, code, deviceName }` | no | Starts a recovery: `{ recoveryToken, completesAt, displayName }`, 24 hours later |
 | `POST /v1/recovery/complete` `{ recoveryToken, deviceName }` | no | After the hold: a new key, every other device signed out; returns a sign-in with `accountKey`. `409 recovery_waiting` before, `404 recovery_cancelled` if cancelled or replaced |

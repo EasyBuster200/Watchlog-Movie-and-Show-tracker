@@ -27,6 +27,10 @@ import { notifyAccounts } from '../push.js';
 import { accountJson, ACCOUNT_COLUMNS } from './accounts.js';
 
 export const RECOVERY_HOLD_HOURS = 24;
+// No recovery this soon after the email changed (decided with the user): otherwise whoever
+// changed it could take the account with it straight away. The old address's undo link
+// (accounts.js) lifts it.
+export const RECOVERY_BLOCK_DAYS_AFTER_EMAIL_CHANGE = 7;
 const HOUR = 3600;
 const DEVICE_MAX = 60;
 
@@ -67,6 +71,11 @@ route('POST', '/recovery', async ({ request, env, ctx }) => {
   const { accountId } = await useEmailCode(env, 'recover', email, body.code);
   const account = await env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).bind(accountId).first();
   if (!account || account.status === 'suspended') throw new ApiError(400, 'wrong_email_code', 'That code is wrong or has expired. Ask for a new one.');
+  const changed = await env.DB.prepare('SELECT email_changed_at AS at FROM accounts WHERE id = ?').bind(account.id).first();
+  const until = changed && changed.at ? Date.parse(changed.at) + RECOVERY_BLOCK_DAYS_AFTER_EMAIL_CHANGE * 24 * HOUR * 1000 : 0;
+  if (until > Date.now()) {
+    throw new ApiError(403, 'recovery_blocked', `This account's email changed recently, so it can't be recovered until ${new Date(until).toUTCString()}. If you still have a signed-in device, use it, or ask the owner of this Watchlog.`);
+  }
 
   const token = generateSessionToken();
   const now = new Date();

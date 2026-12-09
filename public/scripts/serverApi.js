@@ -315,8 +315,14 @@ async function refreshOnlineAccount(profile) {
 
 // Changing it: a code goes to the new address, then confirmEmailChange with it. The old address
 // is told.
-function requestEmailChangeCode(profile, email) {
-  return accountRequest(profile, 'POST', '/v1/account/email-code', { email });
+// Changing the email needs proof it's the owner (server/src/routes/accounts.js): `proof` is
+// { accountKey } or { currentEmailCode } (from requestCurrentEmailCode).
+function requestEmailChangeCode(profile, email, proof = {}) {
+  return accountRequest(profile, 'POST', '/v1/account/email-code', { email, ...proof });
+}
+
+function requestCurrentEmailCode(profile) {
+  return accountRequest(profile, 'POST', '/v1/account/email-confirm-code', {});
 }
 
 async function confirmEmailChange(profile, email, code) {
