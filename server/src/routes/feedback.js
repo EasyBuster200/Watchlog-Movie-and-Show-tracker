@@ -57,7 +57,7 @@ async function emailOwner(env, request, report) {
   if (!ids.length) return;
   const { results } = await env.DB.prepare(`SELECT email FROM accounts WHERE email IS NOT NULL AND id IN (${ids.map(() => '?').join(', ')})`).bind(...ids).all();
   const adminUrl = `${new URL(request.url).origin}/admin.html#feedback`;
-  for (const row of results) await sendNotice(env, { to: row.email, ...bugReportEmail({ ...report, adminUrl }) });
+  for (const row of results) await sendNotice(env, { to: row.email, ...bugReportEmail({ ...report, adminUrl }) }, { kind: 'owner' });
 }
 
 route('POST', '/feedback', async ({ request, env, ctx }) => {

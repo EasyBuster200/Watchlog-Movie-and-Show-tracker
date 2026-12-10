@@ -143,6 +143,13 @@ export async function signupEmail(env, email = `person${++emailCount}@example.co
   return { email, emailCode: await issueEmailCode(env, 'signup', email) };
 }
 
+// The same for signing in (POST /v1/sign-in/code): the { email, code } that POST /v1/sessions
+// takes, for the account using that address.
+export async function signInCode(env, email) {
+  const row = env.DB.sqlite.prepare('SELECT id FROM accounts WHERE email = ?').get(String(email).toLowerCase());
+  return { email, code: await issueEmailCode(env, 'signin', String(email).toLowerCase(), row ? row.id : null) };
+}
+
 export function request(pathname, { method = 'GET', origin, headers = {}, body } = {}) {
   const allHeaders = { ...headers };
   if (origin) allHeaders.Origin = origin;

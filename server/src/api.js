@@ -14,7 +14,6 @@
 import { API_PREFIX, ApiError, apiError, findRoutes, paramsFor } from './router.js';
 import './routes/health.js';
 import './routes/accounts.js';
-import './routes/recovery.js';
 import './routes/tmdb.js';
 import './routes/tmdbToken.js';
 import './routes/sync.js';

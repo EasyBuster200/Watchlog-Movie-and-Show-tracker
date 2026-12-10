@@ -5,12 +5,13 @@
 //
 // Sections: notifications on this device (Web Push), sign-up requests (approve / decline),
 // numbers, the sign-up mode, invites, users (sign out, suspend, delete), the TMDB proxy's switch
-// and daily cap, and the activity log. People's libraries are never shown: counts only.
+// and daily cap, emails (today's count, lifting the 70 for the day, switches), and the activity
+// log. People's libraries are never shown: counts only.
 //
 // Two layouts from the same pieces (the design's Admin and WebAdmin): one column on phones;
 // on laptops (media.js's isLaptopLayout) the browser shell, a stats strip, then requests,
 // accounts and activity as tables in the main column, and the sign-up mode (option cards),
-// invites, TMDB and this device in a 360px side column.
+// invites, TMDB, emails, backups and this device in a 360px side column.
 
 const adminEl = document.getElementById('admin');
 let adminProfile = null;
@@ -342,32 +343,6 @@ function userActions(user) {
   const actions = [];
   const add = (label, variant, run) => actions.push(smallButton(label, variant, run));
   if (user.devices) add('Sign out all their devices', 'secondary', () => act(() => adminRequest('POST', `/users/${user.id}/sign-out`)));
-  if (user.recoveryUntil) {
-    add('Cancel their recovery', 'secondary', async () => {
-      const ok = await confirmDialog({
-        title: `Cancel ${user.displayName}'s recovery?`,
-        message: `Someone asked to recover this account with its email; it would get a new key on ${new Date(user.recoveryUntil).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Cancel it if it wasn't them. They're told by email.`,
-        confirmLabel: 'Cancel the recovery',
-        cancelLabel: 'Keep it',
-        danger: true,
-      });
-      if (ok) await act(() => adminRequest('DELETE', `/users/${user.id}/recovery`));
-    });
-  }
-  if (user.status === 'active' && user.email) {
-    add('Email them a new key', 'secondary', async () => {
-      const ok = await confirmDialog({
-        title: `Email ${user.displayName} a new key?`,
-        message: "For someone who lost their key and can't use \"Lost your key?\". A new account key goes to the account's own email; you never see it. Their old key stops working, every device is signed out, and any recovery is cancelled. Their library stays.",
-        confirmLabel: 'Send a new key',
-      });
-      if (!ok) return;
-      await act(async () => {
-        const reply = await adminRequest('POST', `/users/${user.id}/new-key`);
-        await confirmDialog({ title: 'New key sent', message: `It went to ${reply.sentTo}. Tell ${user.displayName} to check that inbox (and spam).`, confirmLabel: 'OK', cancelLabel: 'Close' });
-      });
-    });
-  }
   // Whose TMDB token they use. Switching to their own: their devices ask for one on the next
   // open, and they're emailed how to get it. Back to yours: their saved token is deleted.
   if (user.tmdbMode === 'own') {
@@ -403,10 +378,9 @@ function userActions(user) {
   return actions;
 }
 
-// The design's StatusPill: Active, Recovering or Suspended.
+// The design's StatusPill: Active or Suspended.
 function statusPill(user) {
   if (user.status === 'suspended') return el('span', 'tt-pill tt-pill--danger', 'Suspended');
-  if (user.recoveryUntil) return el('span', 'tt-pill tt-pill--warning', 'Recovering');
   return el('span', 'tt-pill tt-pill--success', 'Active');
 }
 
@@ -456,7 +430,7 @@ function renderUsers(users) {
       group.appendChild(r);
     } else {
       const label = user.isAdmin ? `${user.displayName} (you, admin)` : user.displayName;
-      const sub = [user.status === 'suspended' ? 'suspended' : null, user.recoveryUntil ? 'recovery in progress' : null,
+      const sub = [user.status === 'suspended' ? 'suspended' : null,
         user.tmdbMode === 'own' ? (user.hasOwnToken ? 'own TMDB token' : 'needs a TMDB token') : null, `last seen ${when(user.lastSeen)}`, `${user.devices} device${user.devices === 1 ? '' : 's'}`, `${count(user.records)} records`].filter(Boolean).join(' · ');
       const r = row(label, sub);
       if (!user.isAdmin) r.appendChild(manageButton(user, group));
@@ -478,6 +452,62 @@ function renderTmdb(settings) {
     const value = await promptDialog({ title: 'Daily cap', label: 'Requests per day (100 to 90000)', value: String(settings.tmdbDailyCap), confirmLabel: 'Save' });
     if (value !== null) await act(() => adminRequest('PATCH', '/settings', { tmdbDailyCap: Number(value) }));
   })]));
+  return wrap;
+}
+
+// ---------- Emails (server/src/email.js) ----------
+// Decided with the user: Resend sends 100 a day; everything but sign-in and sign-up codes stops at
+// 70, so the last 30 are kept for people getting in. "Lift" lets the rest use all 100 until
+// midnight UTC. The owner gets a push at 70 (devices with "Notify me" on). Three kinds can be
+// switched off.
+
+const EMAIL_SWITCH_ROWS = [
+  { key: 'emailCodes', label: 'Sign-in and sign-up codes', on: 'On', off: "Off: nobody can sign in on a new device or make an account. Add a device (QR code) still works." },
+  { key: 'emailRequester', label: 'Answers to join requests', on: "On: approved, declined, and how to add a TMDB token", off: 'Off: people who asked to join aren\'t told' },
+  { key: 'emailOwner', label: 'Your alerts', on: 'On: an email for each join request and bug report', off: 'Off: push notifications and this page still tell you' },
+];
+
+function overrideUntil(settings) {
+  const until = settings.emailOverrideUntil && Date.parse(settings.emailOverrideUntil);
+  return until && until > Date.now() ? until : null;
+}
+
+async function setEmailSwitch(item, on) {
+  if (item.key === 'emailCodes' && !on) {
+    const ok = await confirmDialog({
+      title: 'Stop emailing codes?',
+      message: "Nobody can sign in on a new device or make an account until you switch them back on. Devices already signed in aren't affected, and Add a device (QR code) still works.",
+      confirmLabel: 'Stop codes',
+      danger: true,
+    });
+    if (!ok) { await render(); return; }
+  }
+  await act(() => adminRequest('PATCH', '/settings', { [item.key]: on ? 'on' : 'off' }));
+}
+
+function renderEmails(overview) {
+  const { wrap, card } = section('Emails', 'emails');
+  const emails = overview.emails || { today: 0, perDay: 100, othersPerDay: 70 };
+  const settings = overview.settings;
+  const lifted = overrideUntil(settings);
+  if (emails.configured === false) card.appendChild(row("Email isn't set up", 'RESEND_API_KEY is missing on this server, so nothing is sent.'));
+  card.appendChild(meterRow('Sent today', emails.today, emails.perDay, {
+    extra: lifted ? 'everything may use all of them today' : `others stop at ${emails.othersPerDay}; the rest are for codes`,
+  }));
+  const until = lifted ? new Date(lifted).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null;
+  card.appendChild(row(
+    `Lift the ${emails.othersPerDay} limit`,
+    lifted
+      ? `Lifted until midnight UTC (${until} here): every email may use all ${emails.perDay}.`
+      : `Join answers, your alerts and email changes stop at ${emails.othersPerDay} a day. For an emergency, let them use all ${emails.perDay} until midnight UTC.`,
+    [smallButton(lifted ? 'Undo' : 'Lift', 'pill', () => act(() => adminRequest('PATCH', '/settings', { emailOverride: !lifted })))],
+  ));
+  EMAIL_SWITCH_ROWS.forEach(item => {
+    const on = settings[item.key] !== 'off';
+    const r = row(item.label, on ? item.on : item.off);
+    r.appendChild(buildSwitch(item.label, on, value => setEmailSwitch(item, value)));
+    card.appendChild(r);
+  });
   return wrap;
 }
 
@@ -623,7 +653,7 @@ function fillUsage(card, usage) {
     }));
   }
   if (app.tmdbDailyCap) card.appendChild(meterRow('TMDB requests today', app.tmdbToday, app.tmdbDailyCap, { extra: 'your daily cap' }));
-  if (app.emailsPerDay) card.appendChild(meterRow('Emails sent today', app.emailsToday, app.emailsPerDay, { extra: "Watchlog's own limit" }));
+  if (app.emailsPerDay) card.appendChild(meterRow('Emails sent today', app.emailsToday, app.emailsPerDay, { extra: "Resend's free limit (Emails below)" }));
 }
 
 function renderUsage() {
@@ -789,7 +819,7 @@ async function render() {
     const main = el('div', 'admin-main');
     const aside = el('aside', 'admin-aside');
     main.append(renderRequests(users), renderFeedback(feedback), renderUsage(), renderUsers(users), renderActivity(entries), renderErrors(lastUsage && lastUsage.errors));
-    aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderBackups(overview), renderPush(overview.push));
+    aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderEmails(overview), renderBackups(overview), renderPush(overview.push));
     grid.append(main, aside);
     adminEl.appendChild(grid);
   } else {
@@ -803,13 +833,14 @@ async function render() {
       renderInvites(invites),
       renderUsers(users),
       renderTmdb(overview.settings),
+      renderEmails(overview),
       renderBackups(overview),
       renderActivity(entries),
       renderErrors(lastUsage && lastUsage.errors),
     );
   }
   window.scrollTo(0, scroll);
-  const target = { '#requests': 'requests', '#feedback': 'feedback' }[window.location.hash];
+  const target = { '#requests': 'requests', '#feedback': 'feedback', '#emails': 'emails' }[window.location.hash];
   if (target && !render.scrolled) {
     render.scrolled = true;
     document.getElementById(target).scrollIntoView();

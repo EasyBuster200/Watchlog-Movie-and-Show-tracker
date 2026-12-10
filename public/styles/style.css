@@ -741,8 +741,9 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .auth__pair .tt-btn { flex: 1; min-width: 0; }
 .auth .tt-btn { min-height: 48px; font-size: 15px; }
 .auth .auth__pair .tt-btn { font-size: 14px; }
-.auth__field-block { display: flex; flex-direction: column; gap: 8px; }
-.auth__lost { align-self: flex-end; font-size: 13px; }
+/* "Didn't get it?" under a code screen: the countdown or the link, the bot check, what happened. */
+.auth__resend { display: flex; flex-direction: column; gap: 8px; }
+.auth__resend .auth__prompt { font-variant-numeric: tabular-nums; }
 .auth__prompt { margin: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); text-align: center; }
 .auth__prompt .tt-link { font-size: 13px; }
 .auth__fine { margin: 0; font-size: 12px; line-height: 18px; color: var(--text-muted); text-align: center; }
@@ -767,15 +768,14 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .auth__or { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; color: var(--text-muted); }
 .auth__or::before, .auth__or::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle); }
 
-/* The account key (save-key screen) and a device pairing code (Settings): monospace groups of 4
-   that wrap between groups, never inside one, and can be selected and copied as one string. */
-.auth-key, .code-display {
+/* A device pairing code (Settings) or an invite code (admin page): monospace, selected and
+   copied as one string. */
+.code-display {
   display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; padding: 16px;
   background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; line-height: 28px;
   font-weight: 600; letter-spacing: 0.08em; color: var(--text-primary); user-select: all;
 }
-.auth-key__group { white-space: nowrap; }
 .code-display { font-size: 28px; line-height: 36px; letter-spacing: 0.14em; }
 
 /* Settings → Devices: one row per signed-in device. */
@@ -853,15 +853,6 @@ a.friend-row:hover { background: var(--bg-raised); }
 .import-choice--danger .import-choice__label { color: var(--danger); }
 .import-choice__sub { color: var(--text-secondary); font-size: 13px; line-height: 18px; }
 
-/* A recovery waiting out its hold (profile-picker.js renderHome). */
-.auth-recovery {
-  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; cursor: pointer;
-  padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4);
-  background: var(--bg-card); color: var(--text-primary); font: inherit;
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-}
-.auth-recovery__title { font-weight: 600; }
-.auth-recovery__sub { color: var(--text-secondary); font-size: 13px; }
 .auth-profile__open {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3); padding: 12px 14px;
   background: none; border: 0; color: inherit; font-family: var(--font-sans); text-align: left; cursor: pointer;
@@ -980,9 +971,6 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
 }
 .settings-row__btn:hover { border-color: var(--border-strong); }
 .settings-row__btn:disabled { cursor: default; }
-.settings-row__btns { display: flex; gap: 8px; flex-shrink: 0; }
-.settings-row__key { font-family: var(--font-mono, ui-monospace, monospace); letter-spacing: 0.04em; }
-.settings-row__key.is-shown { color: var(--text-primary); user-select: all; }
 .settings-row__btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .settings-row--danger .settings-row__btn { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .settings-section__title { margin: 0; }

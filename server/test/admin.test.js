@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 import { generateVapidKeys, base64UrlEncode } from '../src/webpush.js';
-import { createEnv, createCtx, ORIGIN, signupEmail } from './helpers.js';
+import { createEnv, createCtx, ORIGIN, signupEmail, signInCode } from './helpers.js';
 
 // One "device": an IP address and, once signed in, its session token. Background work the
 // request started (ctx.waitUntil: push notifications) is finished before returning.
@@ -49,7 +49,7 @@ test('asking to join: a pending account can only check on itself until the owner
   const asked = await signUp(env, 'Rui', { note: "Ana's brother" });
   assert.equal(asked.status, 201);
   assert.equal(asked.body.account.status, 'pending');
-  assert.ok(asked.body.accountKey, 'the key is given now, to save while waiting');
+  assert.ok(asked.body.token, 'signed in, to wait');
   const rui = asked.body.token;
 
   assert.equal((await api(env, 'GET', '/v1/account', { token: rui })).body.account.status, 'pending');
@@ -145,12 +145,12 @@ test('suspending signs every device out and stops sign-in, until unsuspended; ad
   const rui = (await signUp(env, 'Rui')).body;
   assert.equal((await api(env, 'POST', `/v1/admin/users/${rui.account.id}/suspend`, { token: admin })).status, 200);
   assert.equal((await sync(env, rui.token)).body.error, 'signed_out');
-  const signIn = await api(env, 'POST', '/v1/sessions', { body: { accountKey: rui.accountKey }, ip: nextIp() });
+  const signIn = await api(env, 'POST', '/v1/sessions', { body: await signInCode(env, rui.account.email), ip: nextIp() });
   assert.equal(signIn.status, 403);
   assert.equal(signIn.body.error, 'account_suspended');
 
   await api(env, 'POST', `/v1/admin/users/${rui.account.id}/unsuspend`, { token: admin });
-  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { accountKey: rui.accountKey }, ip: nextIp() })).status, 201);
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: await signInCode(env, rui.account.email), ip: nextIp() })).status, 201);
 
   for (const action of ['suspend', 'sign-out']) {
     assert.equal((await api(env, 'POST', `/v1/admin/users/${owner.account.id}/${action}`, { token: admin })).body.error, 'is_admin');

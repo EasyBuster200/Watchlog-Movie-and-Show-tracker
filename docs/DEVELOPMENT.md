@@ -225,14 +225,17 @@ friends). It's plain JavaScript with no dependencies, in `server/`:
 
 #### Accounts API
 
-Online accounts (roadmap Phase 3) sign in with an **account key**, not a password
-(`server/src/auth.js`):
+Online accounts (roadmap Phase 3) sign in with a **code emailed to the account's address**
+(decided with the user, replacing account keys; migration `0014_email_sign_in.sql` retired every
+key and dropped recovery). There are no passwords or keys (`server/src/auth.js`,
+`routes/accounts.js`, `email.js`):
 
-- **Account key:** 27 random characters of Crockford base32 plus a check character, shown as
-  7 groups of 4. Reading it accepts lower case, spaces, dashes and the look-alikes O/0 and I/L/1;
-  the check character rejects a mistyped or swapped character before any lookup. The server
-  stores only a SHA-256 hash: the key is long and random, so a fast hash is safe and fits the
-  free plan's 10 ms CPU limit.
+- **Signing in:** `POST /v1/sign-in/code` emails a 6-digit `signin` code (an address with no
+  account gets a note instead, and the answer is the same), then `POST /v1/sessions` with it.
+- **Send again** (decided with the user): after a code (sign-in or sign-up) goes to an address,
+  the next can go after 30 seconds, then 1 minute, then every 5 minutes (`RESEND_WAITS`; table
+  `email_sends`, the count starting over after a quiet 15 minutes). Too soon is `429 code_wait`
+  with `Retry-After`; replies carry `nextSendAt`, which the picker's countdown uses.
 - **Session token:** returned when a device signs in, sent as `Authorization: Bearer <token>`,
   stored hashed. Expires after 180 days unused; use renews it (written at most hourly).
 - **Pairing code:** `XXXX-XXXX`, made on a signed-in device, single use, valid 10 minutes.
@@ -241,21 +244,17 @@ Online accounts (roadmap Phase 3) sign in with an **account key**, not a passwor
 | Request | Signed in | Does |
 |---|---|---|
 | `GET /v1/signup` | no | `{ mode, firstAccount }`: what the sign-up screen asks for (below) |
-| `POST /v1/email-codes` `{ email }` | no | Sign-up step 1: emails a 6-digit code (an address that already has an account gets a note instead; same answer) |
-| `POST /v1/accounts` `{ displayName, deviceName, email, emailCode, inviteCode?, note? }` | no | Creates an account (or a request to join); returns `{ account, session, token, accountKey }` (the only time the key is sent). `account.status` is `active` or `pending`, `account.email` the verified address |
-| `POST /v1/sessions` `{ accountKey, deviceName }` | no | Signs a device in with the key |
+| `POST /v1/email-codes` `{ email, turnstileToken? }` | no | Sign-up step 1: emails a 6-digit code (an address that already has an account gets a note instead; same answer) → `{ sent, nextSendAt }` |
+| `POST /v1/accounts` `{ displayName, deviceName, email, emailCode, inviteCode?, note? }` | no | Creates an account (or a request to join), signed in: `{ account, session, token }`. `account.status` is `active` or `pending`, `account.email` the verified address |
+| `POST /v1/sign-in/code` `{ email, turnstileToken? }` | no | Sign-in step 1: emails a code to the account (an address without one gets a note; same answer) → `{ sent, nextSendAt }` |
+| `POST /v1/sessions` `{ email, code, deviceName }` | no | Sign-in step 2: signs a device in with the code (a pending account too, to wait; `403 account_suspended`) |
 | `POST /v1/sessions/pair` `{ code, deviceName }` | no | Signs a device in with a pairing code |
-| `GET /v1/account` | yes, pending too | `{ account, session, isAdmin, recovery }`; how a waiting device sees it was approved |
+| `GET /v1/account` | yes, pending too | `{ account, session, isAdmin }`; how a waiting device sees it was approved |
 | `POST /v1/account/email-confirm-code` | yes, pending too | A code to the **current** address (`confirm`), to prove it's the owner before changing the email |
-| `POST /v1/account/email-code` `{ email, accountKey | currentEmailCode }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: proof it's the owner (the account key or the `confirm` code; `403 proof_required` / `wrong_key` without), a code to the new address, then the change. The old address gets a link (`/email-undo#<token>`, `EMAIL_UNDO_DAYS` 7; table `email_changes`, migration 0012; while one is open a later change keeps it), and recovery is refused for 7 days (`403 recovery_blocked`, `accounts.email_changed_at`) |
-| `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, every session, pairing code, recovery and email code of the account is deleted, recovery is allowed again; `404 undo_expired`, `409 email_taken` |
-| `POST /v1/recovery/code` `{ email }` | no | "Lost your key?": a code to the address, if it has an account (same answer either way) |
-| `POST /v1/recovery` `{ email, code, deviceName }` | no | Starts a recovery: `{ recoveryToken, completesAt, displayName }`, 24 hours later |
-| `POST /v1/recovery/complete` `{ recoveryToken, deviceName }` | no | After the hold: a new key, every other device signed out; returns a sign-in with `accountKey`. `409 recovery_waiting` before, `404 recovery_cancelled` if cancelled or replaced |
-| `DELETE /v1/account/recovery` | yes, pending too | A signed-in device cancels a recovery ("Not you?") |
+| `POST /v1/account/email-code` `{ email, currentEmailCode }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: proof it's the owner (the `confirm` code; `403 proof_required` without), a code to the new address, then the change. The old address gets a link (`/email-undo#<token>`, `EMAIL_UNDO_DAYS` 7; table `email_changes`, migration 0012; while one is open a later change keeps it) |
+| `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, and every session, pairing code and email code of the account is deleted, so the owner signs in again with a code to that address; `404 undo_expired`, `409 email_taken` |
 | `PATCH /v1/account` `{ displayName }` | yes | Renames the account |
 | `DELETE /v1/account` | yes, pending too | Deletes the account and all its sessions and codes (withdraws a request) |
-| `POST /v1/account/key` | yes | Makes a new key (the old one stops working; devices stay signed in) |
 | `POST /v1/pairing-codes` | yes | `{ code, expiresAt }` for adding a device |
 | `GET /v1/sessions` | yes | The account's devices, `current` marking this one |
 | `DELETE /v1/sessions/:id` | yes | Signs one of the account's devices out |
@@ -341,24 +340,34 @@ list is at the top of that file.
     friends only when `serverApi.js`'s `canAskAboutFriends` says so (signed in, not pending, and
     a count that isn't 0).
 
-#### Email and account recovery
+#### Email: signing in, and the day's allowance
 
-Every online account has a **verified email** (roadmap Phase 3c), used only to get back in
-without the key and for notices about the account. `server/src/email.js` sends through
-**Resend** (decided with the user: Cloudflare's own sending is free only to addresses verified in
-the Cloudflare account): plain-text emails, 6-digit codes (hashed in `email_codes`, 15 minutes,
-5 tries), at most 90 a day (`EMAIL_LIMITS`, under Resend's free 100). The address is stored with
-a hash for looking it up (`accounts.email_hash`, unique).
+Every online account has a **verified email** (roadmap Phase 3c), and it's how the account signs
+in (decided with the user: codes replaced account keys, and with them "Lost your key?" recovery
+and the admin page's "Email them a new key"). `server/src/email.js` sends through **Resend**
+(decided with the user: Cloudflare's own sending is free only to addresses verified in the
+Cloudflare account): plain-text emails, 6-digit codes (hashed in `email_codes`, 15 minutes,
+5 tries). The address is stored with a hash for looking it up (`accounts.email_hash`, unique).
 
 - **Sign-up:** the picker asks for the email with the name, `POST /v1/email-codes` sends a code,
   and `POST /v1/accounts` needs it.
-- **Recovery** (`routes/recovery.js`): "Lost your key?" sends a code; entering it starts a
-  **24-hour hold** (`recoveries` table, decided with the user). Meanwhile the address gets an
-  email, the account's devices get a push and a "Someone is recovering your account · Not you?
-  Cancel" banner (each sync reply and `GET /v1/account` carry `recovery`), and Settings shows a
-  Cancel row. After it, the device that asked (it keeps the token in localStorage
-  `watchlog_recoveries`; the picker lists it) gets a new key, and every other session and
-  pairing code is deleted.
+- **Sign-in:** the picker's Sign in asks for the email (`POST /v1/sign-in/code`), then the code
+  (`POST /v1/sessions`), with Send again counting down (see "Accounts API"). Losing every device
+  is no longer a problem: signing in is the recovery. Devices that still held a key or a waiting
+  recovery forget them (`serverApi.js`'s `forgetAccountKeys`).
+- **The day's allowance** (decided with the user): Resend's free plan sends 100 a day
+  (`EMAIL_LIMITS.perDay`). Every `sendEmail` names its kind (`EMAIL_KINDS`): `codes` (sign-up and
+  sign-in codes and the notes sent instead of one) may use all 100; `requester` (answers to join
+  requests, TMDB token emails), `owner` (the owner's alerts) and `account` (email-change codes and
+  notices) stop at `othersPerDay` 70, so the last 30 are kept for people getting in. The count is
+  `rate_limits` key `email:all` for the UTC day; a refused email isn't counted. When it reaches
+  `warnAt` (70) the owner's devices with "Notify me" on get a push (`/admin.html#emails`). The
+  admin page's **Emails** section shows the count, **Lift** (`PATCH /v1/admin/settings
+  { emailOverride: true }`: the others may use all 100 until the next midnight UTC, setting
+  `emailOverrideUntil`; Undo) and three switches (`emailCodes`, `emailRequester`, `emailOwner`,
+  'on' | 'off'; `account` emails have none, so the "change it back" link always goes). Codes
+  switched off answer `503 email_paused` (Add a device still works); the others are skipped
+  quietly (`sendNotice`).
 - **The owner's alert:** each request to join is emailed to the admins' own account emails, with
   the person's name, email and note and a link to the admin page (on top of the push).
 - Migration `0006_recovery_email.sql` **deleted every account made before it**, the owner's
@@ -442,20 +451,13 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
   the user): the admin page's Feedback section (`GET /v1/admin/feedback`, `PATCH .../:id
   { status: new|planned|fixed|closed, note }`, `DELETE .../:id`; `#feedback` scrolls to it), and
   every **bug report** is emailed to the admins' account emails (`bugReportEmail`); ideas aren't.
-- **Part 2: locked-out people** (an account's Manage dialog). **Email them a new key**
-  (`POST /v1/admin/users/:id/new-key`): a new account key goes to the account's own verified
-  email (decided with the user: the owner never sees it; the reply only says where it went,
-  `r•••@example.com`). The email is sent first, so a failed send changes nothing; then the old
-  key stops working, every device is signed out, and any recovery is cancelled. Up to 5 a day per
-  account. **Cancel their recovery** (`DELETE /v1/admin/users/:id/recovery`, offered while the
-  users list shows `recoveryUntil`): the person gets an email saying the owner cancelled it.
 - **Part 2: burst limits** (`auth.js`'s `BURST_LIMITS`), per minute on top of each route's own
   hourly/daily limits: 20 requests per address shared by every route anyone can call without
-  signing in (`POST /v1/email-codes`, `/accounts`, `/sessions`, `/sessions/pair`, `/recovery/code`,
-  `/recovery`, `/recovery/complete`; `burstLimit`), 10 new accounts and 20 emails a minute in
+  signing in (`POST /v1/email-codes`, `/accounts`, `/sign-in/code`, `/sessions`, `/sessions/pair`;
+  `burstLimit`), 10 new accounts and 20 emails a minute in
   all, and 5 friend requests a minute per account.
 - **Part 2: Turnstile** (`server/src/turnstile.js`): Cloudflare's bot check before the server
-  emails a code (`POST /v1/email-codes` and `/v1/recovery/code` take `turnstileToken`;
+  emails a code (`POST /v1/email-codes` and `/v1/sign-in/code` take `turnstileToken`;
   `bot_check_needed` 400, `bot_check_failed` 403, `bot_check_unavailable` 503). Creating the
   account needs that emailed code, so it isn't checked again. On only when both
   `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set (`GET /v1/turnstile` → `{ siteKey }`, null

@@ -9,19 +9,18 @@
 //   import    Import a backup: choose the .json file
 //   restore   Ready to restore: what's in the file, then restore it as an offline profile
 //   Online accounts (roadmap Phase 3; calls in serverApi.js):
-//   signin    Sign in with the account key
+//   signin    Sign in: the account's email (decided with the user: no account keys or
+//             passwords), then signin-code, the code emailed to it
 //   pair      Sign in with a one-time code from a signed-in device
-//   create    Create an account: a name, plus what the owner's sign-up mode asks for (an invite
-//             code, or a note saying who you are), then save-key. Also turns an offline profile
-//             into an online one (?screen=create&upgrade=<profile id>, from Settings).
+//   create    Create an account: a name and an email, plus what the owner's sign-up mode asks
+//             for (an invite code, or a note saying who you are), then create-code, the code
+//             emailed to it. Also turns an offline profile into an online one
+//             (?screen=create&upgrade=<profile id>, from Settings).
 //   waiting   Waiting for the owner's approval (sign-up mode 'approval'): check again, or
 //             withdraw the request
 //   Online profiles need no TMDB token: they use the server's TMDB proxy, which has the owner's
 //   (localApi.js's tmdbAccess). Only offline profiles bring their own.
-//   save-key  The account key, with Copy / Save as file and a "type the last 4" check. Also
-//             opened from Settings: profile-picker.html?screen=save-key&profile=<id>&next=<page>
-//   recover / inbox
-//             The recovery email (roadmap Phase 3c); not built yet, so they say so.
+//   Both code screens have Send again with a countdown (resendLine).
 // The screens are plain DOM built from media.js's helpers (ttIcon, buildTextField, el).
 
 const authEl = document.getElementById('auth');
@@ -200,15 +199,6 @@ function renderHome() {
     });
     authEl.appendChild(list);
   }
-
-  pendingRecoveries().forEach(entry => {
-    const row = el('button', 'auth-recovery');
-    row.type = 'button';
-    row.appendChild(el('span', 'auth-recovery__title', `Recovering ${entry.displayName}`));
-    row.appendChild(el('span', 'auth-recovery__sub', `New key ready ${readyTime(entry.completesAt)}`));
-    row.addEventListener('click', () => show('recovering', { token: entry.token }));
-    authEl.appendChild(row);
-  });
 
   const actions = el('div', 'auth__actions');
   actions.appendChild(button('Sign in', 'primary', () => show('signin')));
@@ -403,8 +393,8 @@ function renderRestore() {
 
 // ---------- Online accounts (serverApi.js; hidden until syncing exists) ----------
 
-// Opens a profile, or the page that sent us here (Settings, after saving a new key). A profile
-// still waiting for approval goes to the waiting screen instead.
+// Opens a profile, or the page that sent us here (Settings, after making an offline profile an
+// online one). A profile still waiting for approval goes to the waiting screen instead.
 function openProfile(profileId, next = 'main.html') {
   setActiveProfileId(profileId);
   const profile = getProfiles().find(p => p.id === profileId);
@@ -415,14 +405,14 @@ function openProfile(profileId, next = 'main.html') {
   window.location.href = next;
 }
 
-// After a sign-in (key or code): the account's profile on this device, if it has one (signed out
+// After a sign-in (an email code or a device code): the account's profile on this device, if it has one (signed out
 // by the server), just gets the new session; otherwise a new profile is made for it (named after
 // the account, no TMDB token needed), or the backup being restored becomes that profile. A copy
 // kept at sign-out stays a separate offline profile.
-async function afterSignIn(signIn, { accountKey = null, restore = null } = {}) {
+async function afterSignIn(signIn, { restore = null } = {}) {
   const existing = profileForAccount(signIn.account.id);
   if (existing && !restore) {
-    linkProfileToAccount(existing.id, signIn, { accountKey, keySaved: Boolean(accountKey) });
+    linkProfileToAccount(existing.id, signIn);
     openProfile(existing.id);
     return;
   }
@@ -433,46 +423,40 @@ async function afterSignIn(signIn, { accountKey = null, restore = null } = {}) {
   } else {
     profile = createProfile({ displayName: signIn.account.displayName, tmdbApiKey: null });
   }
-  // Typing the key to sign in shows it was saved.
-  linkProfileToAccount(profile.id, signIn, { accountKey, keySaved: Boolean(accountKey) });
+  linkProfileToAccount(profile.id, signIn);
   openProfile(profile.id);
 }
 
-function renderSignIn({ restore = null } = {}) {
+// Signing in, step 1: the account's email gets a code (renderSignInCode is step 2).
+function renderSignIn({ restore = null, email = '' } = {}) {
   authEl.appendChild(backButton(() => show(restore ? 'restore' : 'home')));
   authEl.appendChild(authHead({
     title: 'Welcome back',
-    text: restore ? 'Sign in, and the backup is restored into your account on this device.' : 'Sign in with your account key to sync your shows, movies and lists.',
+    text: restore ? 'Sign in, and the backup is restored into your account on this device.' : "Enter your account's email and we'll send you a code to sign in.",
     centred: true,
   }));
   const form = el('form', 'auth__form');
   form.noValidate = true;
-  const keyField = buildTextField({
-    label: 'Account key', type: 'password', icon: 'lock', placeholder: 'XXXX-XXXX-…', autocomplete: 'off',
-  });
-  keyField.input.spellcheck = false;
-  keyField.input.autocapitalize = 'characters';
-  // "Lost your key?" sits under the field, on the right (the design's SignIn).
-  const keyBlock = el('div', 'auth__field-block');
-  const lost = linkButton('Lost your key?', () => show('recover'));
-  lost.classList.add('auth__lost');
-  keyBlock.append(keyField, lost);
-  form.appendChild(keyBlock);
+  const emailField = buildTextField({ label: 'Email', type: 'email', icon: 'mail', placeholder: 'you@example.com', autocomplete: 'email', inputMode: 'email', value: email });
+  form.appendChild(emailField);
   const error = errorLine();
   form.appendChild(error);
-  const submit = button('Sign in', 'primary', null, { type: 'submit' });
+  const submit = button('Send code', 'primary', null, { type: 'submit' });
   form.appendChild(submit);
+  const botSlot = botCheckSlot();
+  form.appendChild(botSlot);
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    const accountKey = keyField.input.value.trim();
-    if (!accountKey) { keyField.setError('Enter your account key.'); return; }
-    keyField.setError(null);
+    const value = emailField.input.value.trim();
+    if (!emailLooksValid(value)) { emailField.setError('Enter the email address on your account.'); return; }
+    emailField.setError(null);
     error.show('');
     submit.disabled = true;
     try {
-      await afterSignIn(await signInWithAccountKey(accountKey), { accountKey, restore });
+      const reply = await requestSignInCode(value, await passBotCheck(botSlot));
+      show('signin-code', { email: value, nextSendAt: reply && reply.nextSendAt, restore });
     } catch (err) {
-      if (err.code === 'invalid_key_format' || err.code === 'wrong_key') keyField.setError(err.message);
+      if (err.code === 'invalid_email') emailField.setError(err.message);
       else error.show(err.message || 'Something went wrong. Try again.');
     } finally {
       submit.disabled = false;
@@ -572,7 +556,7 @@ async function renderCreate({ upgrade = null, values = null } = {}) {
   form.appendChild(nameField);
   const emailField = buildTextField({
     label: 'Email', type: 'email', icon: 'mail', placeholder: 'you@example.com', autocomplete: 'email', inputMode: 'email',
-    helper: "To get back in if you lose your key. We'll send a code to check it.",
+    helper: "You sign in with a code sent here. We'll send one now to check it.",
   });
   if (values) emailField.input.value = values.email;
   form.appendChild(emailField);
@@ -600,7 +584,6 @@ async function renderCreate({ upgrade = null, values = null } = {}) {
   form.appendChild(submit);
   const botSlot = botCheckSlot();
   form.appendChild(botSlot);
-  form.appendChild(el('p', 'auth__fine', "After the code, you'll get an account key: a long code that signs you in on any device. Keep it somewhere safe."));
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const displayName = nameField.input.value.trim();
@@ -613,9 +596,10 @@ async function renderCreate({ upgrade = null, values = null } = {}) {
     error.show('');
     submit.disabled = true;
     try {
-      await requestSignupCode(email, await passBotCheck(botSlot));
+      const reply = await requestSignupCode(email, await passBotCheck(botSlot));
       show('create-code', {
         upgrade: upgrading ? upgrading.id : null,
+        nextSendAt: reply && reply.nextSendAt,
         form: { mode, displayName, email, inviteCode: inviteCode || null, note: noteField ? noteField.input.value.trim() : null },
       });
     } catch (err) {
@@ -683,89 +667,7 @@ function renderWaiting({ profileId }) {
   }));
 }
 
-function keyFileText(profile) {
-  return [
-    'Watchlog account key',
-    '',
-    profile.account.accountKey,
-    '',
-    `Account: ${profile.account.displayName}`,
-    `Saved: ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`,
-    '',
-    'This key signs in to your Watchlog account on any device.',
-    'Keep it private, like a password: anyone who has it can sign in.',
-    '',
-  ].join('\n');
-}
-
-// The new account key: shown once here, saved, and checked by typing its last 4 characters.
-function renderSaveKey({ profileId, next = 'main.html' }) {
-  const profile = getProfiles().find(p => p.id === profileId);
-  if (!profile || !profile.account || !profile.account.accountKey) { show('home'); return; }
-  const key = profile.account.accountKey;
-
-  const head = el('div', 'auth__head auth__head--centred');
-  const badge = el('div', 'auth__badge');
-  badge.innerHTML = ttIcon('lock', { size: 24 });
-  head.appendChild(badge);
-  head.appendChild(el('h1', 'auth__title', 'Save your account key'));
-  head.appendChild(el('p', 'auth__text', 'It signs you in on any device. Watchlog can\'t show it to you again on another device, so keep it somewhere safe: a password manager, your files, or on paper.'));
-  authEl.appendChild(head);
-
-  const keyBox = el('div', 'auth-key');
-  keyBox.setAttribute('aria-label', 'Account key');
-  key.split('-').forEach(group => keyBox.appendChild(el('span', 'auth-key__group', group)));
-  authEl.appendChild(keyBox);
-
-  const status = el('p', 'auth__fine');
-  const actions = el('div', 'auth__pair');
-  actions.appendChild(button('Copy', 'secondary', async () => {
-    try {
-      await navigator.clipboard.writeText(key);
-      status.textContent = 'Copied.';
-    } catch (err) {
-      status.textContent = "Couldn't copy. Select the key and copy it, or save it as a file.";
-    }
-  }, { icon: 'copy' }));
-  actions.appendChild(button('Save as file', 'secondary', async () => {
-    try {
-      if (await saveTextFile(keyFileText(profile), 'watchlog-account-key.txt', { title: 'Watchlog account key' })) status.textContent = 'Saved.';
-    } catch (err) {
-      console.error('Saving the key failed:', err);
-      status.textContent = "Couldn't save the file. Copy the key instead.";
-    }
-  }, { icon: 'folder' }));
-  authEl.appendChild(actions);
-  authEl.appendChild(status);
-
-  const form = el('form', 'auth__form');
-  form.noValidate = true;
-  const confirmField = buildTextField({
-    label: `Type the last ${KEY_CONFIRM_LENGTH} characters of your key`, icon: 'check', placeholder: '····', autocomplete: 'off', maxLength: 8,
-    helper: 'To make sure it was saved correctly.',
-  });
-  confirmField.input.spellcheck = false;
-  confirmField.input.autocapitalize = 'characters';
-  form.appendChild(confirmField);
-  form.appendChild(button("I've saved it", 'primary', null, { type: 'submit' }));
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    if (!accountKeyConfirmMatches(key, confirmField.input.value)) {
-      confirmField.setError("That doesn't match the end of the key. Check what you saved.");
-      return;
-    }
-    markAccountKeySaved(profileId);
-    openProfile(profileId, next);
-  });
-  authEl.appendChild(form);
-  authEl.appendChild(promptLine('Not now?', 'Remind me later in Settings', () => openProfile(profileId, next)));
-}
-
-// ---------- Lost your key? (roadmap Phase 3c) ----------
-// The email on the account gets a code; entering it starts a 24-hour hold, during which the
-// account's signed-in devices can cancel it; after it, this device gets a new key and every
-// other device is signed out. Waiting recoveries are kept on this device (serverApi.js's
-// pendingRecoveries), so the app can be closed meanwhile.
+// ---------- Email codes ----------
 
 function emailLooksValid(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
@@ -784,46 +686,72 @@ function codeField(label) {
   return field;
 }
 
-function readyTime(iso) {
-  return new Date(iso).toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+function waitLabel(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function renderRecover({ email = '' } = {}) {
-  authEl.appendChild(backButton(() => show('signin')));
-  authEl.appendChild(authHead({ title: 'Lost your key?', text: "Enter your account's email and we'll send you a code to set up a new key." }));
-  const form = el('form', 'auth__form');
-  form.noValidate = true;
-  const emailField = buildTextField({ label: 'Email', type: 'email', icon: 'mail', placeholder: 'you@example.com', autocomplete: 'email', inputMode: 'email', value: email });
-  form.appendChild(emailField);
-  const error = errorLine();
-  form.appendChild(error);
-  const submit = button('Send code', 'primary', null, { type: 'submit' });
-  form.appendChild(submit);
-  const botSlot = botCheckSlot();
-  form.appendChild(botSlot);
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const value = emailField.input.value.trim();
-    if (!emailLooksValid(value)) { emailField.setError('Enter the email address on your account.'); return; }
-    emailField.setError(null);
-    error.show('');
-    submit.disabled = true;
-    try {
-      await requestRecoveryCode(value, await passBotCheck(botSlot));
-      show('inbox', { email: value });
-    } catch (err) {
-      error.show(err.message || 'Something went wrong. Try again.');
-    } finally {
-      submit.disabled = false;
+// "Didn't get it?" under a code screen (decided with the user): Send again waits 30 seconds after
+// the first code, then 1 minute, then 5 minutes. The server keeps the same waits and says when the
+// next may go (nextSendAt), so the countdown matches it. `send(turnstileToken)` sends the code
+// again and resolves the server's reply.
+function resendLine({ nextSendAt, send }) {
+  const wrap = el('div', 'auth__resend');
+  // Not a live region: the countdown changes every second. `status` announces what happened.
+  const line = el('p', 'auth__prompt');
+  const status = el('p', 'auth__fine');
+  status.setAttribute('role', 'status');
+  const slot = botCheckSlot();
+  let readyAt = Date.parse(nextSendAt) || Date.now() + 30 * 1000;
+  let timer = null;
+  let lastShown = null;
+
+  function render() {
+    const left = Math.ceil((readyAt - Date.now()) / 1000);
+    if (left > 0) {
+      lastShown = 'wait';
+      line.textContent = `Didn't get it? Check spam. You can send it again in ${waitLabel(left)}.`;
+      return;
     }
-  });
-  authEl.appendChild(form);
-  authEl.appendChild(promptLine('Signed in on another device?', 'Use a code from it', () => show('pair')));
+    clearInterval(timer);
+    timer = null;
+    if (lastShown === 'link') return;
+    lastShown = 'link';
+    line.replaceChildren(document.createTextNode("Didn't get it? Check spam, or "), linkButton('send it again', resend));
+  }
+
+  async function resend() {
+    lastShown = null;
+    line.textContent = 'Sending…';
+    status.textContent = '';
+    try {
+      const reply = await send(await passBotCheck(slot));
+      readyAt = Date.parse(reply && reply.nextSendAt) || Date.now() + 60 * 1000;
+      status.textContent = 'Sent again. Use the newest code.';
+    } catch (err) {
+      if (err.code === 'code_wait' && err.retryAfter) readyAt = Date.now() + err.retryAfter * 1000;
+      else readyAt = Date.now();
+      status.textContent = err.message || "Couldn't send it. Try again.";
+    }
+    start();
+  }
+
+  function start() {
+    render();
+    if (timer || readyAt <= Date.now()) return;
+    timer = setInterval(() => {
+      if (!wrap.isConnected) { clearInterval(timer); timer = null; return; }
+      render();
+    }, 1000);
+  }
+
+  wrap.append(line, slot, status);
+  start();
+  return wrap;
 }
 
-// The recovery code from the email.
-function renderInbox({ email = '' } = {}) {
-  authEl.appendChild(backButton(() => show('recover', { email })));
+// Signing in, step 2: the code from the email.
+function renderSignInCode({ email, nextSendAt = null, restore = null }) {
+  authEl.appendChild(backButton(() => show('signin', { restore, email })));
   const head = el('div', 'auth__head auth__head--centred');
   const icon = el('div', 'auth__badge');
   icon.innerHTML = ttIcon('mail', { size: 24 });
@@ -831,7 +759,7 @@ function renderInbox({ email = '' } = {}) {
   head.appendChild(el('h1', 'auth__title', 'Check your inbox'));
   const text = el('p', 'auth__text', 'If an account uses ');
   text.appendChild(el('strong', null, email));
-  text.appendChild(document.createTextNode(", we sent it a code. It works for 15 minutes."));
+  text.appendChild(document.createTextNode(', we sent it a code. It works for 15 minutes.'));
   head.appendChild(text);
   authEl.appendChild(head);
   const form = el('form', 'auth__form');
@@ -840,7 +768,7 @@ function renderInbox({ email = '' } = {}) {
   form.appendChild(field);
   const error = errorLine();
   form.appendChild(error);
-  const submit = button('Continue', 'primary', null, { type: 'submit' });
+  const submit = button('Sign in', 'primary', null, { type: 'submit' });
   form.appendChild(submit);
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -850,8 +778,7 @@ function renderInbox({ email = '' } = {}) {
     error.show('');
     submit.disabled = true;
     try {
-      const entry = await startRecovery(email, code);
-      show('recovering', { token: entry.token });
+      await afterSignIn(await signInWithEmailCode(email, code), { restore });
     } catch (err) {
       if (err.code === 'wrong_email_code') field.setError(err.message);
       else error.show(err.message || 'Something went wrong. Try again.');
@@ -860,47 +787,11 @@ function renderInbox({ email = '' } = {}) {
     }
   });
   authEl.appendChild(form);
-  authEl.appendChild(promptLine("Didn't get it? Check spam, or", 'send it again', () => show('recover', { email })));
-}
-
-// Waiting out the hold. "Check now" finishes it once the time has come.
-function renderRecovering({ token }) {
-  const entry = pendingRecoveries().find(r => r.token === token);
-  if (!entry) { show('home'); return; }
-  authEl.appendChild(backButton(() => show('home')));
-  const head = el('div', 'auth__head auth__head--centred');
-  const badge = el('div', 'auth__badge');
-  badge.innerHTML = ttIcon('clock', { size: 24 });
-  head.appendChild(badge);
-  head.appendChild(el('h1', 'auth__title', 'Almost there'));
-  head.appendChild(el('p', 'auth__text', `To keep "${entry.displayName}" safe, a new key is ready ${readyTime(entry.completesAt)}. Until then, any device still signed in can cancel this, in case it wasn't you. You can close the app and come back.`));
-  authEl.appendChild(head);
-  const status = el('p', 'auth__fine');
-  status.setAttribute('role', 'status');
-  const check = button('Check now', 'primary', async () => {
-    check.disabled = true;
-    status.textContent = 'Checking…';
-    try {
-      const signIn = await completeRecovery(entry);
-      const existing = profileForAccount(signIn.account.id);
-      const profile = existing || createProfile({ displayName: signIn.account.displayName, tmdbApiKey: null });
-      linkProfileToAccount(profile.id, signIn, { accountKey: signIn.accountKey });
-      show('save-key', { profileId: profile.id });
-    } catch (err) {
-      if (err.code === 'recovery_waiting') status.textContent = `Not yet: it's ready ${readyTime(entry.completesAt)}.`;
-      else if (err.code === 'recovery_cancelled') status.textContent = 'This recovery was cancelled from a signed-in device, or replaced by a newer one.';
-      else status.textContent = err.message || 'Something went wrong. Try again.';
-    } finally {
-      check.disabled = false;
-    }
-  });
-  authEl.appendChild(check);
-  authEl.appendChild(status);
-  authEl.appendChild(promptLine('Changed your mind?', 'Stop waiting on this device', () => { forgetRecovery(entry.token); show('home'); }));
+  authEl.appendChild(resendLine({ nextSendAt, send: token => requestSignInCode(email, token) }));
 }
 
 // Sign-up's second step: the code sent to the email. Creating the account needs it.
-function renderCreateCode({ form: fields, upgrade = null }) {
+function renderCreateCode({ form: fields, upgrade = null, nextSendAt = null }) {
   authEl.appendChild(backButton(() => show('create', { upgrade, values: fields })));
   const head = el('div', 'auth__head auth__head--centred');
   const icon = el('div', 'auth__badge');
@@ -931,8 +822,8 @@ function renderCreateCode({ form: fields, upgrade = null }) {
       const created = await createOnlineAccount(fields.displayName, { email: fields.email, emailCode, inviteCode: fields.inviteCode, note: fields.note });
       const upgrading = upgrade ? getProfiles().find(p => p.id === upgrade && !p.account) : null;
       const profile = upgrading || createProfile({ displayName: created.account.displayName, tmdbApiKey: null });
-      linkProfileToAccount(profile.id, created, { accountKey: created.accountKey });
-      show('save-key', { profileId: profile.id, next: upgrading ? 'settings.html' : 'main.html' });
+      linkProfileToAccount(profile.id, created);
+      openProfile(profile.id, upgrading ? 'settings.html' : 'main.html');
     } catch (err) {
       console.error('Creating an account failed:', err);
       if (err.code === 'wrong_email_code') field.setError(err.message);
@@ -942,17 +833,7 @@ function renderCreateCode({ form: fields, upgrade = null }) {
     }
   });
   authEl.appendChild(form);
-  const resendSlot = botCheckSlot();
-  authEl.appendChild(promptLine("Didn't get it? Check spam, or", 'send it again', async () => {
-    try {
-      error.show('');
-      await requestSignupCode(fields.email, await passBotCheck(resendSlot));
-      error.show('Sent again.');
-    } catch (err) {
-      error.show(err.message || "Couldn't send it. Try again.");
-    }
-  }));
-  authEl.appendChild(resendSlot);
+  authEl.appendChild(resendLine({ nextSendAt, send: token => requestSignupCode(fields.email, token) }));
 }
 
 // ---------- An account that has to use its own TMDB token ----------
@@ -1026,19 +907,15 @@ const SCREENS = {
   import: renderImport,
   restore: renderRestore,
   signin: renderSignIn,
+  'signin-code': renderSignInCode,
   pair: renderPair,
   create: renderCreate,
-  'save-key': renderSaveKey,
   'create-code': renderCreateCode,
-  recover: renderRecover,
-  inbox: renderInbox,
-  recovering: renderRecovering,
   waiting: renderWaiting,
   'tmdb-token': renderTmdbToken,
 };
 
-// Other pages can open a screen directly: ?screen=save-key&profile=<id>&next=settings.html
-// (Settings, after a new key), ?screen=offline&profile=<id>&notice=token (a signed-out copy
+// Other pages can open a screen directly: ?screen=offline&profile=<id>&notice=token (a signed-out copy
 // that needs its own token), ?screen=signin (a signed-out profile), ?screen=create&upgrade=<id>
 // (Settings' "Make this an online account"), ?screen=waiting&profile=<id> (waiting for approval)
 // ?screen=pair&code=<code> (Settings' Add a device QR code: signs in with it straight away) or
@@ -1051,8 +928,6 @@ const SCREENS = {
   const profileParam = params.get('profile') && getProfiles().find(p => p.id === params.get('profile'));
   if (screen === 'offline' && profileParam) {
     show('offline', { profile: profileParam, notice: params.get('notice') === 'token' ? "You're signed out, so this copy needs your own TMDB token to keep working offline." : null });
-  } else if (screen === 'save-key' && params.get('profile')) {
-    show('save-key', { profileId: params.get('profile'), next: params.get('next') || 'main.html' });
   } else if (screen === 'tmdb-token' && profileParam) {
     const next = params.get('next') || 'main.html';
     // Only pages of this app (no "//" or scheme), so the link can't send anyone elsewhere.

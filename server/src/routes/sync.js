@@ -103,9 +103,6 @@ route('POST', '/sync', async ({ request, env }) => {
     cursor, changes: page.map(changeJson), more, accepted: changes.length, serverTime: new Date().toISOString(),
     tmdb: { mode: account.tmdbMode || 'shared', tokenSetAt: account.tmdbTokenSetAt || null },
   };
-  // A recovery waiting out its hold: every signed-in device shows "Not you? Cancel" (recovery.js).
-  const recovery = await env.DB.prepare('SELECT completes_at AS completesAt FROM recoveries WHERE account_id = ?').bind(account.id).first();
-  if (recovery) reply.recovery = { completesAt: recovery.completesAt };
   // Friends (routes/friends.js): requests waiting for this account (every device shows a banner)
   // and how many friends it has (pages only ask the server about friends when there are some).
   const friends = await env.DB.prepare(

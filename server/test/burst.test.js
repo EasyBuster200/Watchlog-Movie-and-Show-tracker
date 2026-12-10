@@ -29,23 +29,23 @@ async function startOfFreshWindowIfNeeded() {
   if (left < WINDOW_MARGIN_MS) await new Promise(resolve => setTimeout(resolve, left + 50));
 }
 
-test('signing in, pairing and recovery share one per-minute count per address', async () => {
+test('signing in, pairing and sign-in codes share one per-minute count per address', async () => {
   await startOfFreshWindowIfNeeded();
   const env = createEnv();
   const [limit] = BURST_LIMITS.perClient;
   // Spread over routes so no single route's own limit is reached first.
   const calls = [];
-  for (let i = 0; i < 9; i++) calls.push(['POST', '/v1/sessions', { accountKey: 'nope', deviceName: 'x' }]);
+  for (let i = 0; i < 9; i++) calls.push(['POST', '/v1/sessions', { email: 'nobody@example.com', code: '000000', deviceName: 'x' }]);
   for (let i = 0; i < 9; i++) calls.push(['POST', '/v1/sessions/pair', { code: 'ABCD-1234', deviceName: 'x' }]);
-  while (calls.length < limit) calls.push(['POST', '/v1/recovery/code', { email: 'nobody@example.com' }]);
+  while (calls.length < limit) calls.push(['POST', '/v1/sign-in/code', { email: 'nobody@example.com' }]);
   for (const [method, path, body] of calls) {
     assert.notEqual((await api(env, method, path, { body })).status, 429, `${path} before the limit`);
   }
-  const over = await api(env, 'POST', '/v1/recovery/code', { body: { email: 'nobody@example.com' } });
+  const over = await api(env, 'POST', '/v1/sign-in/code', { body: { email: 'nobody@example.com' } });
   assert.equal(over.status, 429);
   assert.equal(over.body.error, 'too_many_requests');
   assert.ok(Number(over.retryAfter) > 0 && Number(over.retryAfter) <= 60);
-  assert.notEqual((await api(env, 'POST', '/v1/sessions', { body: { accountKey: 'nope' }, ip: '198.51.100.8' })).status, 429, 'other addresses are fine');
+  assert.notEqual((await api(env, 'POST', '/v1/sessions', { body: { email: 'nobody@example.com', code: '000000' }, ip: '198.51.100.8' })).status, 429, 'other addresses are fine');
 });
 
 test('emails are capped per minute as well as per day', async () => {
@@ -53,8 +53,8 @@ test('emails are capped per minute as well as per day', async () => {
   const env = createEnv({ RESEND_API_KEY: 'resend-key' });
   const fetchImpl = async () => new Response('{"id":"x"}', { status: 200 });
   const [limit] = BURST_LIMITS.emailsPerMinute;
-  for (let i = 0; i < limit; i++) await sendEmail(env, { to: `p${i}@example.com`, subject: 's', text: 't' }, { fetchImpl });
-  await assert.rejects(sendEmail(env, { to: 'late@example.com', subject: 's', text: 't' }, { fetchImpl }), error => error.error === 'email_busy' && error.extra.retryAfter > 0);
+  for (let i = 0; i < limit; i++) await sendEmail(env, { to: `p${i}@example.com`, subject: 's', text: 't' }, { kind: 'codes', fetchImpl });
+  await assert.rejects(sendEmail(env, { to: 'late@example.com', subject: 's', text: 't' }, { kind: 'codes', fetchImpl }), error => error.error === 'email_busy' && error.extra.retryAfter > 0);
 });
 
 test('friend requests are capped per minute', async () => {

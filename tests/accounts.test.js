@@ -5,13 +5,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('./harness');
 
-const KEY = 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345';
-
 function signInReply(overrides = {}) {
   return {
     status: 201,
     body: {
-      account: { id: 'acc-1', displayName: 'Ana', createdAt: '2026-11-24T10:00:00.000Z', keyChangedAt: '2026-11-24T10:00:00.000Z' },
+      account: { id: 'acc-1', displayName: 'Ana', email: 'ana@example.com', createdAt: '2026-11-24T10:00:00.000Z' },
       session: { id: 'sess-1', deviceName: 'Test', current: true },
       token: 'token-1',
       ...overrides,
@@ -34,7 +32,7 @@ test('asking to join sends the note and invite code; a pending account is marked
   const app = createApp({
     server: fakeServer({
       'GET /v1/signup': { body: { mode: 'approval', firstAccount: false } },
-      'POST /v1/accounts': req => signInReply({ accountKey: KEY, account: { id: 'acc-1', displayName: 'Rui', status: req.body.inviteCode ? 'active' : 'pending' } }),
+      'POST /v1/accounts': req => signInReply({ account: { id: 'acc-1', displayName: 'Rui', status: req.body.inviteCode ? 'active' : 'pending' } }),
     }),
   });
   assert.deepEqual(await app.call('getSignupMode'), { mode: 'approval', firstAccount: false });
@@ -79,9 +77,9 @@ test('the web app uses its own address; the Android app the production server; a
   assert.equal(native.run('serverBaseUrl()'), 'https://pr-9-watchlog.example.dev');
 });
 
-test('creating an account links it to the profile, with the key this device was given', async () => {
-  const app = createApp({ server: fakeServer({ 'POST /v1/accounts': signInReply({ accountKey: KEY.toLowerCase() }) }) });
-  await app.run("createOnlineAccount('Ana').then(r => linkProfileToAccount(getActiveProfileId(), r, { accountKey: r.accountKey }))");
+test('creating an account links it to the profile', async () => {
+  const app = createApp({ server: fakeServer({ 'POST /v1/accounts': signInReply() }) });
+  await app.run("createOnlineAccount('Ana').then(r => linkProfileToAccount(getActiveProfileId(), r))");
 
   const [request] = app.serverRequests;
   assert.equal(request.url, 'http://localhost/v1/accounts');
@@ -91,24 +89,43 @@ test('creating an account links it to the profile, with the key this device was 
   const account = activeAccount(app);
   assert.equal(account.id, 'acc-1');
   assert.equal(account.sessionToken, 'token-1');
-  assert.equal(account.accountKey, KEY, 'kept in its grouped, upper-case form');
-  assert.equal(account.keySavedAt, null, 'not saved until the person confirms it');
+  assert.equal(account.email, 'ana@example.com');
+  assert.equal('accountKey' in account, false, 'no account keys');
   assert.equal(app.run("profileForAccount('acc-1').id"), app.run('getActiveProfileId()'));
 });
 
-test('signing in again on the same profile keeps what was already known about the key', async () => {
-  const app = createApp({ server: fakeServer({ 'POST /v1/sessions': signInReply({ token: 'token-2' }) }) });
+test('signing in: a code to the email, then the code; the same profile gets the new session', async () => {
+  const app = createApp({
+    server: fakeServer({
+      'POST /v1/sign-in/code': { body: { sent: true, nextSendAt: '2026-12-10T12:00:30.000Z' } },
+      'POST /v1/sessions': signInReply({ token: 'token-2' }),
+    }),
+  });
   const id = app.run('getActiveProfileId()');
-  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)}, { accountKey: '${KEY}' })`);
-  app.run(`markAccountKeySaved('${id}')`);
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
   const before = activeAccount(app);
 
-  await app.run(`signInWithAccountKey('${KEY}').then(r => linkProfileToAccount('${id}', r))`);
+  const sent = await app.call('requestSignInCode', 'ana@example.com', 'turnstile-token');
+  assert.equal(sent.nextSendAt, '2026-12-10T12:00:30.000Z');
+  assert.deepEqual(app.serverRequests.at(-1).body, { email: 'ana@example.com', turnstileToken: 'turnstile-token' });
+  await app.run(`signInWithEmailCode('ana@example.com', '123456').then(r => linkProfileToAccount('${id}', r))`);
+  assert.deepEqual(app.serverRequests.at(-1).body, { email: 'ana@example.com', code: '123456', deviceName: 'Unknown device' });
   const after = activeAccount(app);
   assert.equal(after.sessionToken, 'token-2');
-  assert.equal(after.accountKey, KEY);
-  assert.equal(after.keySavedAt, before.keySavedAt);
   assert.equal(after.linkedAt, before.linkedAt);
+});
+
+test('keys and waiting recoveries from before email sign-in are forgotten', () => {
+  const app = createApp();
+  const id = app.run('getActiveProfileId()');
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
+  app.run(`updateProfile('${id}', { account: { ...getActiveProfile().account, accountKey: 'ABCD-EFGH', keySavedAt: null, recovery: null } })`);
+  app.run("localStorage.setItem('watchlog_recoveries', '[]')");
+  app.run('forgetAccountKeys()');
+  const account = activeAccount(app);
+  assert.equal('accountKey' in account || 'keySavedAt' in account || 'recovery' in account, false);
+  assert.equal(account.sessionToken, 'token-1', 'the rest is kept');
+  assert.equal(app.run("localStorage.getItem('watchlog_recoveries')"), null);
 });
 
 test('signed-in requests send the session token; a signed-out reply clears it but keeps the account', async () => {
@@ -139,26 +156,20 @@ test('signed-in requests send the session token; a signed-out reply clears it bu
 
 test('errors come back as messages a person can read', async () => {
   const offline = createApp(); // no server: every request fails like a dropped connection
-  await assert.rejects(offline.run("signInWithAccountKey('x')"), error => error.code === 'offline' && /connection/.test(error.message));
+  await assert.rejects(offline.run("signInWithEmailCode('a@b.co', '1')"), error => error.code === 'offline' && /connection/.test(error.message));
 
   const limited = createApp({ server: () => ({ status: 429, headers: { 'Retry-After': '90' }, body: { error: 'too_many_requests', message: 'Too many attempts. Wait a little and try again.' } }) });
-  await assert.rejects(limited.run("signInWithAccountKey('x')"), error => error.status === 429 && /about 2 minutes/.test(error.message));
+  await assert.rejects(limited.run("signInWithEmailCode('a@b.co', '1')"), error => error.status === 429 && /about 2 minutes/.test(error.message));
 
-  const wrong = createApp({ server: () => ({ status: 401, body: { error: 'wrong_key', message: 'No account has that key.' } }) });
-  await assert.rejects(wrong.run("signInWithAccountKey('x')"), error => error.code === 'wrong_key' && error.message === 'No account has that key.');
+  // "Send again" too soon already says how long, so nothing is added.
+  const tooSoon = createApp({ server: () => ({ status: 429, headers: { 'Retry-After': '25' }, body: { error: 'code_wait', message: 'Wait 25 seconds before asking for another code.' } }) });
+  await assert.rejects(tooSoon.run("requestSignInCode('a@b.co')"), error => error.code === 'code_wait' && error.retryAfter === 25 && error.message === 'Wait 25 seconds before asking for another code.');
+
+  const wrong = createApp({ server: () => ({ status: 400, body: { error: 'wrong_email_code', message: 'That code is wrong or has expired. Ask for a new one.' } }) });
+  await assert.rejects(wrong.run("signInWithEmailCode('a@b.co', '1')"), error => error.code === 'wrong_email_code' && /wrong or has expired/.test(error.message));
 
   const notWatchlog = createApp({ server: () => ({ status: 404, text: '<html>Not found</html>' }) });
-  await assert.rejects(notWatchlog.run("signInWithAccountKey('x')"), error => error.code === 'unavailable');
-});
-
-test('a new key replaces the stored one and has to be saved again', async () => {
-  const app = createApp({ server: fakeServer({ 'POST /v1/account/key': { body: { accountKey: 'ZZZZ-YYYY-XXXX-WWWW-VVVV-TTTT-SSSS', account: {} } } }) });
-  const id = app.run('getActiveProfileId()');
-  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)}, { accountKey: '${KEY}', keySaved: true })`);
-  await app.run('makeNewAccountKey(getActiveProfile())');
-  const account = activeAccount(app);
-  assert.equal(account.accountKey, 'ZZZZ-YYYY-XXXX-WWWW-VVVV-TTTT-SSSS');
-  assert.equal(account.keySavedAt, null);
+  await assert.rejects(notWatchlog.run("signInWithEmailCode('a@b.co', '1')"), error => error.code === 'unavailable');
 });
 
 test('signing out turns the profile back into an offline one, even if the server already forgot it', async () => {
@@ -193,17 +204,6 @@ test('an abandoned sign-in is ended on the server', async () => {
   const app = createApp({ server: fakeServer({ 'DELETE /v1/session': { status: 204 } }) });
   await app.run(`discardSignIn(${JSON.stringify(signInReply().body)})`);
   assert.equal(app.serverRequests[0].headers.Authorization, 'Bearer token-1');
-});
-
-test('the save-your-key check: the last 4 characters, as a person might type them', () => {
-  const app = createApp();
-  const key = 'ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2O45'.replace('O', '0');
-  assert.equal(app.run(`accountKeyConfirmMatches('${key}', '2045')`), true);
-  assert.equal(app.run(`accountKeyConfirmMatches('${key}', '2o45')`), true, 'O for 0');
-  assert.equal(app.run(`accountKeyConfirmMatches('${key}', '2-04 5')`), true);
-  assert.equal(app.run(`accountKeyConfirmMatches('${key}', '2046')`), false);
-  assert.equal(app.run(`accountKeyConfirmMatches('${key}', '45')`), false, 'exactly 4');
-  assert.equal(app.run("formatAccountKey('abcdefghjk')"), 'ABCD-EFGH-JK');
 });
 
 test("an online profile's TMDB requests go through the server, and a signed-out reply ends the session", async () => {
@@ -270,7 +270,7 @@ test('sign-up sends the email and its code; the email is kept on the profile and
   const app = createApp({
     server: fakeServer({
       'POST /v1/email-codes': { body: { sent: true } },
-      'POST /v1/accounts': req => signInReply({ accountKey: KEY, account: { id: 'acc-1', displayName: req.body.displayName, email: req.body.email, status: 'active' } }),
+      'POST /v1/accounts': req => signInReply({ account: { id: 'acc-1', displayName: req.body.displayName, email: req.body.email, status: 'active' } }),
       'POST /v1/account/email-code': { body: { sent: true } },
       'PUT /v1/account/email': req => ({ body: { account: { id: 'acc-1', displayName: 'Ana', email: req.body.email } } }),
     }),
@@ -288,50 +288,6 @@ test('sign-up sends the email and its code; the email is kept on the profile and
   await app.run("confirmEmailChange(getActiveProfile(), 'ana.new@example.com', '654321')");
   assert.deepEqual(app.serverRequests.at(-1).body, { email: 'ana.new@example.com', code: '654321' });
   assert.equal(activeAccount(app).email, 'ana.new@example.com');
-});
-
-test('a recovery is remembered on this device until it finishes or is cancelled', async () => {
-  let ready = false;
-  const app = createApp({
-    server: fakeServer({
-      'POST /v1/recovery/code': { body: { sent: true } },
-      'POST /v1/recovery': { status: 201, body: { recoveryToken: 'rec-1', completesAt: '2026-11-27T12:00:00.000Z', displayName: 'Ana' } },
-      'POST /v1/recovery/complete': () => (ready
-        ? signInReply({ accountKey: KEY })
-        : { status: 409, body: { error: 'recovery_waiting', message: 'Not yet.' } }),
-    }),
-  });
-  await app.call('requestRecoveryCode', 'ana@example.com');
-  const entry = await app.call('startRecovery', 'Ana@Example.com', '123456');
-  assert.deepEqual(app.serverRequests.at(-1).body, { email: 'Ana@Example.com', code: '123456', deviceName: 'Unknown device' });
-  assert.deepEqual(JSON.parse(JSON.stringify(app.run('pendingRecoveries()'))), [{ token: 'rec-1', email: 'ana@example.com', displayName: 'Ana', completesAt: '2026-11-27T12:00:00.000Z' }]);
-
-  await assert.rejects(app.call('completeRecovery', entry), err => err.code === 'recovery_waiting');
-  assert.equal(app.run('pendingRecoveries().length'), 1, 'still waiting');
-  ready = true;
-  const signIn = await app.call('completeRecovery', entry);
-  assert.equal(signIn.accountKey, KEY);
-  assert.equal(app.run('pendingRecoveries().length'), 0);
-
-  // A cancelled one is forgotten too.
-  const cancelled = createApp({ server: fakeServer({ 'POST /v1/recovery/complete': { status: 404, body: { error: 'recovery_cancelled', message: 'Cancelled.' } } }) });
-  cancelled.run(`saveRecoveries([{ token: 'rec-2', email: 'a@b.co', displayName: 'Ana', completesAt: '2026-11-27T12:00:00.000Z' }])`);
-  await assert.rejects(cancelled.run("completeRecovery(pendingRecoveries()[0])"), err => err.code === 'recovery_cancelled');
-  assert.equal(cancelled.run('pendingRecoveries().length'), 0);
-});
-
-test('a signed-in device learns about a recovery from sync, and can cancel it', async () => {
-  const app = createApp({ server: fakeServer({ 'DELETE /v1/account/recovery': { status: 204 } }) });
-  const id = app.run('getActiveProfileId()');
-  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
-  app.run("noteRecovery(getActiveProfile(), { completesAt: '2026-11-27T12:00:00.000Z' })");
-  assert.deepEqual(activeAccount(app).recovery, { completesAt: '2026-11-27T12:00:00.000Z' });
-  await app.run('cancelAccountRecovery(getActiveProfile())');
-  assert.equal(app.serverRequests.at(-1).method, 'DELETE');
-  assert.equal(activeAccount(app).recovery, null);
-  app.run("noteRecovery(getActiveProfile(), { completesAt: '2026-11-28T12:00:00.000Z' })");
-  app.run('noteRecovery(getActiveProfile(), undefined)');
-  assert.equal(activeAccount(app).recovery, null, 'cleared once the sync reply stops mentioning it');
 });
 
 test('friends: the app calls the right routes, and keeps the request count from sync', async () => {

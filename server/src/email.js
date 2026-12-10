@@ -1,12 +1,19 @@
-// Email (roadmap Phase 3c): one-time codes to verify an address and to recover an account,
-// notices about the account (a recovery started or was cancelled, the address changed), and
-// an alert to the owner when someone asks to join.
+// Email (roadmap Phase 3c): one-time codes to sign up, to sign in (decided with the user: email
+// codes replaced account keys) and to change the address, notices about the account (the
+// address changed), the answers to join requests, and the owner's alerts (join requests, bug
+// reports).
 //
 // Sent through Resend's API (decided with the user: Cloudflare's own sending is free only to
 // addresses verified in the Cloudflare account). Needs the RESEND_API_KEY Worker secret (a key
 // with sending access only) and the domain verified in Resend (DNS records on the zone);
-// EMAIL_FROM (a var) overrides the sender. Resend's free plan sends 100 a day, so the server
-// stops at EMAIL_LIMITS.perDay and says so.
+// EMAIL_FROM (a var) overrides the sender.
+//
+// The day's allowance (decided with the user): Resend's free plan sends 100 a day
+// (EMAIL_LIMITS.perDay). Every email has a kind (EMAIL_KINDS); everything but sign-up and
+// sign-in codes stops at EMAIL_LIMITS.othersPerDay (70), so the last 30 are kept for people
+// trying to get in. The admin page can lift that for the rest of the UTC day (settings.js's
+// emailOverrideUntil), and switch some kinds off (EMAIL_SWITCHES). The owner gets a push when
+// the day's count reaches EMAIL_LIMITS.warnAt.
 //
 // Without the key nothing is sent: requests that need an email answer 503 email_unavailable.
 // EMAIL_DEV_LOG = "on" (only ever in .dev.vars) instead logs each email, codes included, so
@@ -17,10 +24,25 @@
 import { ApiError } from './router.js';
 import { sha256, rateLimit, nowIso, BURST_LIMITS } from './auth.js';
 import { recordError } from './errors.js';
+import { getSettings, emailOverrideActive } from './settings.js';
+import { notifyAdmins } from './push.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
 const DEFAULT_FROM = 'Watchlog <no-reply@watchlogtracker.com>';
-export const EMAIL_LIMITS = { perDay: 90 };
+export const EMAIL_LIMITS = { perDay: 100, othersPerDay: 70, warnAt: 70 };
+
+// Kinds of email. 'codes': sign-up and sign-in codes and the notes sent instead of one (they may
+// use the whole day); 'requester': the answers to join requests and TMDB token emails; 'owner':
+// the owner's alerts; 'account': email-change codes and notices (no switch: the "change it back"
+// link must always go out).
+export const EMAIL_KINDS = ['codes', 'requester', 'owner', 'account'];
+// Kind -> the settings.js switch that can turn it off.
+export const EMAIL_SWITCHES = { codes: 'emailCodes', requester: 'emailRequester', owner: 'emailOwner' };
+
+// "Send again" (decided with the user): after the first code the next can be sent after 30 s,
+// then 1 min, then every 5 min. The count starts over after a quiet RESEND_STREAK_MINUTES.
+export const RESEND_WAITS = [30, 60, 300];
+export const RESEND_STREAK_MINUTES = 15;
 export const EMAIL_CODE_MINUTES = 15;
 export const EMAIL_CODE_TRIES = 5;
 const EMAIL_MAX = 254;
@@ -43,16 +65,52 @@ export function emailConfigured(env) {
 }
 
 const UNAVAILABLE = () => new ApiError(503, 'email_unavailable', "Emails can't be sent right now. Try again later.");
+const DAY = 24 * 60 * 60;
+export const EMAIL_COUNTER = 'email:all';
+const dayWindowStart = now => Math.floor(now.getTime() / 1000 / DAY) * DAY;
 
-// Sends one email ({ to, subject, text }). Throws email_unavailable / email_busy when it can't
-// be sent, so a person waiting for a code hears about it; callers that only notify catch it.
-export async function sendEmail(env, { to, subject, text }, { fetchImpl = fetch } = {}) {
-  if (!emailConfigured(env)) throw UNAVAILABLE();
-  try {
-    await rateLimit(env, 'email:all', EMAIL_LIMITS.perDay, 24 * 60 * 60);
-  } catch (error) {
-    throw new ApiError(503, 'email_busy', 'Too many emails went out today. Try again tomorrow.');
+function pausedError(kind) {
+  if (kind === 'codes') return new ApiError(503, 'email_paused', "Codes can't be emailed right now. Try again later, or add this device from one that's signed in (Settings > Add a device).");
+  return new ApiError(503, 'email_paused', 'These emails are switched off right now.');
+}
+
+// Counts one email against the day, refusing it (nothing counted) when its kind's limit is
+// reached. The UPDATE's WHERE keeps the count from going past the limit.
+async function countEmail(env, kind, settings, now) {
+  const limit = kind === 'codes' || emailOverrideActive(settings, now) ? EMAIL_LIMITS.perDay : EMAIL_LIMITS.othersPerDay;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+     ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1 WHERE count < ?
+     RETURNING count`
+  ).bind(EMAIL_COUNTER, dayWindowStart(now), limit).first();
+  if (!row) {
+    throw new ApiError(503, 'email_busy', kind === 'codes'
+      ? 'Too many emails went out today. Try again tomorrow.'
+      : "Today's emails are used up, apart from sign-in codes. Try again tomorrow.");
   }
+  return row.count;
+}
+
+// The owner's warning that the day's emails are running out (decided with the user: at 70).
+async function warnOwner(env, count) {
+  await notifyAdmins(env, {
+    title: `${count} of ${EMAIL_LIMITS.perDay} emails sent today`,
+    body: `Only sign-in and sign-up codes go out from now until midnight UTC. Lift the limit or switch emails off on the admin page.`,
+    url: '/admin.html#emails',
+    tag: 'email-limit',
+  }).catch(error => console.error('Email limit push failed', error && error.stack ? error.stack : error));
+}
+
+// Sends one email ({ to, subject, text }) of a kind (EMAIL_KINDS). Throws email_unavailable /
+// email_busy / email_paused when it can't be sent, so a person waiting for a code hears about
+// it; callers that only notify use sendNotice.
+export async function sendEmail(env, { to, subject, text }, { kind, fetchImpl = fetch, now = new Date() } = {}) {
+  if (!EMAIL_KINDS.includes(kind)) throw new Error(`Unknown email kind: ${kind}`);
+  if (!emailConfigured(env)) throw UNAVAILABLE();
+  const settings = await getSettings(env);
+  if (EMAIL_SWITCHES[kind] && settings[EMAIL_SWITCHES[kind]] === 'off') throw pausedError(kind);
+  const count = await countEmail(env, kind, settings, now);
+  if (count === EMAIL_LIMITS.warnAt) await warnOwner(env, count);
   // And per minute (burst limit), so a burst can't use up the day's emails at once.
   try {
     await rateLimit(env, 'email:all:minute', ...BURST_LIMITS.emailsPerMinute);
@@ -81,10 +139,12 @@ export async function sendEmail(env, { to, subject, text }, { fetchImpl = fetch 
   return { ok: true };
 }
 
-// For notices nobody is waiting on: a failure is logged, never thrown.
+// For notices nobody is waiting on: a failure is logged, never thrown. A kind that's switched
+// off is skipped quietly.
 export function sendNotice(env, message, options) {
   return sendEmail(env, message, options).catch(async error => {
-    console.error('Notice email not sent', error && error.code ? error.code : error);
+    if (error && error.error === 'email_paused') return { ok: false, paused: true };
+    console.error('Notice email not sent', error && error.error ? error.error : error);
     await recordError(env, 'email', error);
     return { ok: false };
   });
@@ -97,6 +157,40 @@ function sixDigits() {
     const n = crypto.getRandomValues(new Uint32Array(1))[0];
     if (n < limit) return String(n % 1000000).padStart(6, '0');
   }
+}
+
+// "Send again": throws 429 code_wait when this address had a code (or a note instead) too
+// recently. Asked before sending; recordCodeSend after. Returns nothing.
+export async function checkCodeWait(env, emailHash, now = new Date()) {
+  const row = await env.DB.prepare('SELECT sends, last_sent_at AS lastSentAt FROM email_sends WHERE email_hash = ?').bind(emailHash).first();
+  const wait = codeWaitAfter(row, now);
+  if (wait > 0) {
+    throw new ApiError(429, 'code_wait', `Wait ${wait} seconds before asking for another code.`, { retryAfter: wait });
+  }
+}
+
+function streakSends(row, now) {
+  if (!row) return 0;
+  return now.getTime() - Date.parse(row.lastSentAt) < RESEND_STREAK_MINUTES * 60 * 1000 ? row.sends : 0;
+}
+
+// Seconds still to wait (0 = it can be sent).
+function codeWaitAfter(row, now) {
+  const sends = streakSends(row, now);
+  if (!sends) return 0;
+  const readyAt = Date.parse(row.lastSentAt) + RESEND_WAITS[Math.min(sends, RESEND_WAITS.length) - 1] * 1000;
+  return Math.max(0, Math.ceil((readyAt - now.getTime()) / 1000));
+}
+
+// Records a sent code and returns when the next one may go (ISO), for the app's timer.
+export async function recordCodeSend(env, emailHash, now = new Date()) {
+  const row = await env.DB.prepare('SELECT sends, last_sent_at AS lastSentAt FROM email_sends WHERE email_hash = ?').bind(emailHash).first();
+  const sends = streakSends(row, now) + 1;
+  await env.DB.prepare(
+    `INSERT INTO email_sends (email_hash, sends, last_sent_at) VALUES (?, ?, ?)
+     ON CONFLICT (email_hash) DO UPDATE SET sends = excluded.sends, last_sent_at = excluded.last_sent_at`
+  ).bind(emailHash, sends, nowIso(now)).run();
+  return new Date(now.getTime() + RESEND_WAITS[Math.min(sends, RESEND_WAITS.length) - 1] * 1000).toISOString();
 }
 
 // Makes a code for `purpose` and `email` (replacing any earlier one) and returns it.
@@ -140,7 +234,7 @@ const SIGN_OFF = '\n\nWatchlog\nYou get this email because this address was ente
 
 export function codeEmail(purpose, code) {
   const what = {
-    signup: 'finish making your Watchlog account', change: 'use this address for your Watchlog account', recover: 'recover your Watchlog account',
+    signup: 'finish making your Watchlog account', signin: 'sign in', change: 'use this address for your Watchlog account',
     confirm: 'confirm it\'s you before changing your Watchlog email',
   }[purpose];
   return {
@@ -152,36 +246,16 @@ export function codeEmail(purpose, code) {
 export function alreadyHaveAccountEmail() {
   return {
     subject: 'You already have a Watchlog account',
-    text: `Someone tried to make a Watchlog account with this address, but it already belongs to an account.\n\nIf it was you and you can't get in, choose "Lost your key?" on the sign-in screen. If it wasn't you, ignore this email.${SIGN_OFF}`,
+    text: `Someone tried to make a Watchlog account with this address, but it already belongs to an account.\n\nIf it was you, choose Sign in and enter this address: you'll get a code to sign in with. If it wasn't you, ignore this email.${SIGN_OFF}`,
   };
 }
 
-export function recoveryStartedEmail(completesAt) {
+// Sent instead of a sign-in code when no account uses the address (the app says "Check your
+// inbox" either way, so nobody can test which addresses have accounts).
+export function noAccountEmail(origin) {
   return {
-    subject: 'Someone is recovering your Watchlog account',
-    text: `A device asked to recover your Watchlog account with a code sent to this address. It gets a new account key on ${new Date(completesAt).toUTCString()}, and every other device is signed out then.\n\nIf this wasn't you, open Watchlog on any device that's signed in to the account and tap Cancel. Nothing changes until then.${SIGN_OFF}`,
-  };
-}
-
-export function recoveryCancelledEmail() {
-  return {
-    subject: 'Recovery of your Watchlog account was cancelled',
-    text: `A signed-in device cancelled the recovery of your Watchlog account. Your account key hasn't changed.${SIGN_OFF}`,
-  };
-}
-
-// The owner gave a locked-out account a new key from the admin page (decided with the user: it
-// goes to the account's own verified email, so the owner never sees anyone's key).
-export function adminNewKeyEmail(accountKey) {
-  return {
-    subject: 'Your new Watchlog account key',
-    text: `The owner of this Watchlog made a new account key for you:
-
-${accountKey}
-
-On the sign-in screen, choose Sign in and type it. Your old key no longer works, and every device was signed out. Your library is safe on the account.
-
-Save the key somewhere safe (a password manager is ideal), then delete this email.${SIGN_OFF}`,
+    subject: 'No Watchlog account uses this address',
+    text: `Someone asked to sign in to Watchlog with this address, but no account uses it.\n\nIf it was you, check you typed the address your account uses, or make an account: ${origin}/profile-picker.html?screen=create\n\nIf it wasn't you, ignore this email.${SIGN_OFF}`,
   };
 }
 
@@ -234,15 +308,6 @@ Your request to join this Watchlog wasn't accepted, so the account it made was r
   };
 }
 
-export function adminRecoveryCancelledEmail() {
-  return {
-    subject: 'Recovery of your Watchlog account was cancelled',
-    text: `The owner of this Watchlog cancelled the recovery of your Watchlog account. Your account key hasn't changed.
-
-If you started it and still can't get in, ask the owner.${SIGN_OFF}`,
-  };
-}
-
 // To the previous address. `undoUrl`: its "change it back" link (accounts.js), or null when an
 // earlier change's link is still open (that one keeps working).
 export function emailChangedEmail(newEmail, { undoUrl = null, undoUntil = null } = {}) {
@@ -258,7 +323,7 @@ export function emailChangedEmail(newEmail, { undoUrl = null, undoUntil = null }
 export function emailRestoredEmail() {
   return {
     subject: 'Your Watchlog email was changed back',
-    text: `Your Watchlog account's email is this address again, and every device was signed out.\n\nSign in with your account key. If you don't have it, choose "Lost your key?" on the sign-in screen and use this address. It's also a good idea to make a new key once you're in (Settings > Account key > New).${SIGN_OFF}`,
+    text: `Your Watchlog account's email is this address again, and every device was signed out.\n\nTo sign in, choose Sign in and enter this address: you'll get a code. It's also a good idea to check that your email account itself is safe.${SIGN_OFF}`,
   };
 }
 

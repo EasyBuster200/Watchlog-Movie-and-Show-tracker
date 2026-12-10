@@ -15,7 +15,7 @@ Status: **Phase 1 (web app) is done and live at https://watchlogtracker.com. Pha
 | Topic | Decision |
 |---|---|
 | Hosting | Everything on **Cloudflare**: one Worker (`watchlog`, `wrangler.jsonc`) serves the app files now and will also run the API, D1 (SQLite) for the database, Worker secrets for keys. One account, one platform. |
-| Sign-in | An **account key** (a long random key the person saves) plus a **required**, verified **recovery email**. Devices stay signed in; new ones are added with a one-time code from a signed-in device. No passwords, no passkeys for now (see Phase 3). |
+| Sign-in | A **code emailed** to the account's **required**, verified address (changed in December 2026 from an account key plus a recovery email; see Phase 3). Devices stay signed in; new ones can also be added with a one-time code from a signed-in device. No passwords, no passkeys for now. |
 | Architecture | **Local-first stays.** IndexedDB on the device is what the app reads and writes. The server is a sync partner and backup, never something a screen waits on. |
 | Offline-only use | Still supported: a **local account** works like today's profiles, with no server and the person's own TMDB token. |
 | Backups | Remove the automatic weekly backup to `Documents/Watchlog`. Keep manual **Export / Import**. For online accounts the server copy is the backup. |
@@ -102,6 +102,15 @@ Do this first: it works with today's local profiles and needs no backend.
 The profile picker offers both. A local account can later be **upgraded** to an online one: sign up, then its existing IndexedDB data is uploaded as the first sync.
 
 ### Signing in: an account key, with a recovery email
+
+> **Changed in December 2026 (decided with the user): accounts sign in with a one-time code sent
+> to their email instead.** Account keys, "Lost your key?" recovery with its 24-hour hold, and the
+> admin page's "Email them a new key" were removed (migration `0014_email_sign_in.sql`). "Send
+> again" waits 30 seconds, then 1 minute, then 5 minutes. No sign-in alert emails (two emails per
+> sign-in was too many). Emails are budgeted: 100 a day, other kinds stop at 70 so 30 are kept
+> for codes, with a push to the owner at 70, a lift for the day, and switches on the admin page.
+> Details in `docs/DEVELOPMENT.md` ("Accounts API", "Email: signing in, and the day's allowance").
+> The rest of this section is the original decision, kept for the history.
 
 Decided with the user after comparing passkeys, passwords, email codes, "Sign in with Google", Cloudflare Access and hosted login services. Passkeys were dropped as the main sign-in because they're tied to the domain, hard to use inside the Android app's WebView (it runs at `https://localhost`), and unavailable on older phones. Passwords were dropped because proper password hashing doesn't fit the free plan's 10 ms CPU per request, and a leaked password table is a liability.
 
