@@ -1243,10 +1243,12 @@ a.tt-btn { text-decoration: none; }
 
   /* Content: a centred 1280px column with 40px side padding, like the header and footer; no
      room kept for the bottom bar. */
-  html:not(.is-native) .has-shell .screen { padding: 32px 40px 72px; max-width: 1280px; margin: 0 auto; box-sizing: content-box; }
+  /* A 1280px column with 40px sides. Border-box with the padding counted in (1360px): main is
+     width: 100% (above), so content-box made every page 80px too wide below 1360px. */
+  html:not(.is-native) .has-shell .screen { padding: 32px 40px 72px; max-width: 1360px; margin: 0 auto; box-sizing: border-box; }
   html:not(.is-native) .has-shell .screen--flush { padding: 0 0 72px; max-width: none; margin: 0; }
   html:not(.is-native) .has-shell .page-header { top: 64px; padding: 20px max(40px, calc((100% - 1280px) / 2)) 14px; }
-  html:not(.is-native) .has-shell .page-body { padding: 24px 40px 72px; max-width: 1280px; margin: 0 auto; box-sizing: content-box; }
+  html:not(.is-native) .has-shell .page-body { padding: 24px 40px 72px; max-width: 1360px; margin: 0 auto; box-sizing: border-box; }
 
   /* Section titles: "See all" and the row arrows on the right. */
   html:not(.is-native) .has-shell .tt-section { justify-content: flex-start; align-items: center; gap: 16px; }
@@ -1576,6 +1578,8 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .web-profile__card h2 { margin: 0; font-size: 18px; font-weight: 600; }
   html:not(.is-native) .web-profile__card-head { display: flex; justify-content: space-between; align-items: baseline; }
   html:not(.is-native) .web-profile__card-head span { font-size: 12px; color: var(--text-secondary); }
+  html:not(.is-native) .web-profile__card-aside { display: flex; gap: 16px; align-items: baseline; }
+  html:not(.is-native) .web-profile__card-aside .tt-link { font-size: 13px; }
   html:not(.is-native) .web-month-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: end; min-height: 220px; }
   html:not(.is-native) .web-month-chart > .muted-note { grid-column: 1 / -1; align-self: center; }
   html:not(.is-native) .web-month { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 220px; }

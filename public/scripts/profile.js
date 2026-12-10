@@ -33,6 +33,8 @@ let webProfile = null;
 
 const WEB_PROFILE_TABS = [
   ['Overview', 'profile.html'],
+  // The full statistics page (stats.html): the phone has it as Stats' See all.
+  ['Stats', 'stats.html'],
   ['Movies', 'media-list.html?source=watched&type=movie'],
   ['Shows', 'media-list.html?source=watched&type=tv'],
   ['Favourites', 'media-list.html?source=favorites'],
@@ -90,7 +92,11 @@ function buildWebProfile(user) {
   const charts = el('div', 'web-profile__charts web-only');
   const months = el('section', 'web-profile__card');
   const monthsHead = el('div', 'web-profile__card-head');
-  monthsHead.append(el('h2', null, 'Watch time per month'), el('span', null, 'Hours, last 12 months'));
+  const monthsAside = el('span', 'web-profile__card-aside');
+  const allStats = el('a', 'tt-link', 'See all stats');
+  allStats.href = 'stats.html';
+  monthsAside.append(el('span', null, 'Hours, last 12 months'), allStats);
+  monthsHead.append(el('h2', null, 'Watch time per month'), monthsAside);
   const chart = el('div', 'web-month-chart');
   chart.setAttribute('role', 'img');
   months.append(monthsHead, chart);
