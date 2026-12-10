@@ -1,6 +1,7 @@
 // "There's a new version" for the Android app (decided with the user: Android only, since the
-// web app always runs the newest deploy). A few seconds after a page loads, it asks GitHub for
-// the latest release at most once a day, compares its tag (v2.<N>) with the installed version
+// web app always runs the newest deploy). Every time the app is opened (decided with the user:
+// started, or brought back from the background) it asks GitHub for the latest release, a few
+// seconds in; moving between pages reuses that answer. It compares the release's tag (v2.<N>) with the installed version
 // (WatchlogBackgroundPlugin.getAppInfo), and if it's newer shows a dialog with the version, the
 // start of the release notes, and Update (opens the release page, whose notes say how to
 // install it) / Later (asks again the next day). State is device-wide in localStorage
@@ -8,7 +9,12 @@
 
 const UPDATE_RELEASES_URL = 'https://api.github.com/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest';
 const UPDATE_STATE_KEY = 'watchlog_app_update';
+// Without an "open" (a session left on screen), GitHub is still asked once a day.
 const UPDATE_CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
+// Opening the app twice within this asks GitHub only once (switching apps back and forth).
+const UPDATE_OPEN_GAP_MS = 60 * 1000;
+// sessionStorage: set on the first page after the app starts, so later pages aren't an "open".
+const UPDATE_SESSION_KEY = 'watchlog_app_update_session';
 const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 const UPDATE_CHECK_DELAY_MS = 4000;
 const UPDATE_NOTES_LINES = 5;
@@ -72,9 +78,10 @@ async function installedAppVersion() {
 }
 
 // Resolves { status, release?, installed? }: 'not-native', 'snoozed', 'no-version',
-// 'up-to-date', 'available' or 'error'. GitHub is asked at most once per UPDATE_CHECK_EVERY_MS
-// (the answer is kept); `force` skips both waits.
-async function checkForAppUpdate({ now = Date.now(), force = false, fetchImpl = fetch } = {}) {
+// 'up-to-date', 'available' or 'error'. GitHub is asked when `opened` (the app was just opened,
+// unless it was asked in the last UPDATE_OPEN_GAP_MS), else at most once per
+// UPDATE_CHECK_EVERY_MS (the answer is kept); `force` skips every wait, Later's included.
+async function checkForAppUpdate({ now = Date.now(), force = false, opened = false, fetchImpl = fetch } = {}) {
   if (!isNativeApp()) return { status: 'not-native' };
   const state = readUpdateState();
   if (!force && state.snoozedUntil && state.snoozedUntil > now) return { status: 'snoozed' };
@@ -82,7 +89,8 @@ async function checkForAppUpdate({ now = Date.now(), force = false, fetchImpl = 
   if (!parseAppVersion(installed)) return { status: 'no-version' };
 
   let latest = state.latest;
-  if (force || !latest || !state.checkedAt || now - state.checkedAt >= UPDATE_CHECK_EVERY_MS) {
+  const age = state.checkedAt ? now - state.checkedAt : Infinity;
+  if (force || !latest || age >= UPDATE_CHECK_EVERY_MS || (opened && age >= UPDATE_OPEN_GAP_MS)) {
     try {
       const response = await fetchImpl(UPDATE_RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' } });
       if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
@@ -132,8 +140,8 @@ function showAppUpdateDialog(release, installed) {
   overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
 }
 
-async function runAppUpdateCheck() {
-  const result = await checkForAppUpdate();
+async function runAppUpdateCheck({ opened = false } = {}) {
+  const result = await checkForAppUpdate({ opened });
   if (result.status !== 'available' || typeof openDialog !== 'function') return result;
   // Another dialog (a catch-up prompt, say) is open: leave it, and ask on a later page.
   if (document.querySelector('.confirm-overlay')) return result;
@@ -141,8 +149,26 @@ async function runAppUpdateCheck() {
   return result;
 }
 
+// True once per app start: the first page of the WebView's session.
+function isFirstPageSinceStart() {
+  try {
+    if (sessionStorage.getItem(UPDATE_SESSION_KEY)) return false;
+    sessionStorage.setItem(UPDATE_SESSION_KEY, '1');
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
 if (typeof document !== 'undefined' && document.addEventListener) {
   window.addEventListener('load', () => {
-    if (isNativeApp()) setTimeout(() => runAppUpdateCheck().catch(() => {}), UPDATE_CHECK_DELAY_MS);
+    if (!isNativeApp()) return;
+    const opened = isFirstPageSinceStart();
+    setTimeout(() => runAppUpdateCheck({ opened }).catch(() => {}), UPDATE_CHECK_DELAY_MS);
+  });
+  // Back from the background (another app, the home screen, the phone locked): an "open" too.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !isNativeApp()) return;
+    setTimeout(() => runAppUpdateCheck({ opened: true }).catch(() => {}), UPDATE_CHECK_DELAY_MS);
   });
 }

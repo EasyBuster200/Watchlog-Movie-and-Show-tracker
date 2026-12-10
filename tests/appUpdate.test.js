@@ -1,5 +1,6 @@
 // The Android app's "Update available" check (appUpdate.js): version parsing, the release-notes
-// excerpt, once-a-day checks against GitHub, Later snoozing, and staying off on the web.
+// excerpt, checks against GitHub on every app open (else once a day), Later snoozing, and staying
+// off on the web.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('./harness');
@@ -91,13 +92,35 @@ test('GitHub is asked at most once a day; the answer is reused in between', asyn
   assert.equal(gh.calls.length, 2);
 });
 
-test('after Later it stays quiet for a day, then asks again', async () => {
+test('every time the app is opened GitHub is asked again; pages in between reuse the answer', async () => {
+  const app = createApp({ native: true, appVersion: '2.97' });
+  const gh = github('v2.97');
+  app.context.__gh = gh.fetchImpl;
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  app.context.__now = now;
+  assert.equal(JSON.parse(JSON.stringify(await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now, opened: true })'))).status, 'up-to-date');
+  // Another page a few minutes later: not an open, so no new request.
+  app.context.__now = now + 5 * 60 * 1000;
+  await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now })');
+  assert.equal(gh.calls.length, 1);
+  // Opened again an hour later, after a release came out: asked again, and it's found.
+  const newer = github('v2.98');
+  app.context.__gh = newer.fetchImpl;
+  app.context.__now = now + 60 * 60 * 1000;
+  assert.equal(JSON.parse(JSON.stringify(await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now, opened: true })'))).status, 'available');
+  // Opened again within a minute (switching apps back and forth): the answer is reused.
+  app.context.__now = now + 60 * 60 * 1000 + 30 * 1000;
+  await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now, opened: true })');
+  assert.equal(newer.calls.length, 1);
+});
+
+test('after Later it stays quiet for a day, even when opened, then asks again', async () => {
   const app = createApp({ native: true, appVersion: '2.97' });
   app.context.__gh = github('v2.98').fetchImpl;
   const now = Date.parse('2026-12-01T10:00:00Z');
   app.run(`localStorage.setItem(UPDATE_STATE_KEY, JSON.stringify({ snoozedUntil: ${now + DAY_MS} }))`);
   app.context.__now = now + 60 * 60 * 1000;
-  let result = JSON.parse(JSON.stringify(await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now })')));
+  let result = JSON.parse(JSON.stringify(await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now, opened: true })')));
   assert.equal(result.status, 'snoozed');
   app.context.__now = now + DAY_MS + 1;
   result = JSON.parse(JSON.stringify(await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now })')));

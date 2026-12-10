@@ -764,9 +764,13 @@ so every release must attach the APK under exactly the name **`Watchlog.apk`**.
 Users then download the new APK and install it over the old one; their data is kept.
 
 **Update pop-up.** The Android app checks for a new release by itself (`public/scripts/appUpdate.js`):
-a few seconds after a page loads, at most once a day, it asks GitHub's
+every time the app is opened (decided with the user: started, the first page of the WebView's
+session, sessionStorage `watchlog_app_update_session`; or back from the background,
+`visibilitychange`), a few seconds in, it asks GitHub's
 `/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest` (no token; the
-unauthenticated limit is 60 an hour per address, far above one a day per phone) and compares the
+unauthenticated limit is 60 an hour per address). Opens within a minute of the last ask
+(`UPDATE_OPEN_GAP_MS`) and moving between pages reuse the saved answer; a session left on screen
+still asks once a day. It compares the
 tag with the installed `versionName` (`WatchlogBackgroundPlugin.getAppInfo`). When the release is
 newer it shows **Update available**: the version, the first lines of the notes (Markdown turned to
 plain text, stopping at "How to update"), **Later** (asks again after a day) and **Update** (opens
