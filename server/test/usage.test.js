@@ -117,7 +117,7 @@ test('GET /v1/admin/usage is for the admin, with the recent errors; DELETE /v1/a
   assert.equal(usage.status, 200);
   assert.deepEqual(usage.body.errors.map(e => [e.source, e.message]), [['GET /v1/sync', 'D1 was busy']]);
   assert.ok(usage.body.limits && usage.body.storage && usage.body.app);
-  assert.equal(usage.body.app.emailsPerDay, 90);
+  assert.equal(usage.body.app.emailsPerDay, 100);
 
   assert.equal((await api(env, 'DELETE', '/v1/admin/errors', { token: owner.token })).status, 204);
   assert.deepEqual((await api(env, 'GET', '/v1/admin/usage', { token: owner.token })).body.errors, []);

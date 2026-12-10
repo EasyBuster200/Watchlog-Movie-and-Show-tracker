@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok) throw new Error(data.message || 'Something went wrong. Try again in a minute.');
       // The link is used up: drop it from the address bar and history.
       history.replaceState(null, '', window.location.pathname);
-      text.textContent = `Done: your account's email is ${data.email} again, and every device was signed out. Sign in with your account key, or choose "Lost your key?" and use this address. Once you're in, make a new key (Settings > Account key > New).`;
+      text.textContent = `Done: your account's email is ${data.email} again, and every device was signed out. To sign in, choose Sign in and enter this address: you'll get a code. It's also worth checking that your email account itself is safe.`;
       btn.hidden = true;
     } catch (err) {
       error.textContent = err.message === 'Failed to fetch' ? "Couldn't reach Watchlog. Check your connection and try again." : err.message;

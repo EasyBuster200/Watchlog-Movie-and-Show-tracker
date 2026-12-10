@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { accountKeyData, generateAccountKey, normalizeCode, ALPHABET } from '../src/auth.js';
 import { runCleanup } from '../src/cleanup.js';
 import { LIMITS } from '../src/routes/accounts.js';
-import { createEnv, createCtx, ORIGIN, signupEmail } from './helpers.js';
+import { createEnv, createCtx, ORIGIN, signupEmail, signInCode } from './helpers.js';
 
 // One "device": an IP address and, once signed in, its session token.
 async function api(env, method, path, { body, token, ip = '203.0.113.1' } = {}) {
@@ -27,48 +26,18 @@ async function createAccount(env, opts = {}) {
 
 const rows = (env, sql, ...params) => env.DB.sqlite.prepare(sql).all(...params).map(r => ({ ...r }));
 
-// ---------- the account key ----------
-
-test('account keys are 7 groups of 4, with a check character that catches typos', () => {
-  const key = generateAccountKey();
-  assert.match(key, /^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/);
-  assert.ok([...key.replace(/-/g, '')].every(c => ALPHABET.includes(c)));
-  assert.ok(accountKeyData(key));
-
-  // Lower case, spaces and the usual look-alikes are accepted.
-  const typed = key.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o').replace(/1/g, 'l');
-  assert.equal(accountKeyData(typed), accountKeyData(key));
-
-  // One wrong character, or two neighbours swapped, is caught.
-  const clean = normalizeCode(key);
-  for (let i = 0; i < clean.length; i++) {
-    const wrong = clean.slice(0, i) + ALPHABET[(ALPHABET.indexOf(clean[i]) + 7) % 32] + clean.slice(i + 1);
-    assert.equal(accountKeyData(wrong), null, `changed character ${i}`);
-  }
-  for (let i = 0; i < clean.length - 1; i++) {
-    if (clean[i] === clean[i + 1]) continue;
-    const swapped = clean.slice(0, i) + clean[i + 1] + clean[i] + clean.slice(i + 2);
-    const a = ALPHABET.indexOf(clean[i]); const b = ALPHABET.indexOf(clean[i + 1]);
-    if (Math.abs(a - b) === 31) continue; // 0 and Z: the one pair mod 31 can't tell apart
-    assert.equal(accountKeyData(swapped), null, `swapped ${i} and ${i + 1}`);
-  }
-  assert.equal(accountKeyData('too-short'), null);
-  assert.equal(accountKeyData(''), null);
-});
-
 // ---------- creating an account ----------
 
-test('creating an account returns its key and signs this device in; only hashes are stored', async () => {
+test('creating an account signs this device in, with no key; only hashes are stored', async () => {
   const env = createEnv();
   const created = await createAccount(env);
-  assert.ok(accountKeyData(created.accountKey));
+  assert.equal(created.accountKey, undefined, 'accounts have no key');
   assert.equal(created.account.displayName, 'Ana');
   assert.equal(created.session.deviceName, 'iPhone');
   assert.equal(created.session.current, true);
   assert.ok(created.token.length >= 40);
 
   const stored = JSON.stringify([...rows(env, 'SELECT * FROM accounts'), ...rows(env, 'SELECT * FROM sessions')]);
-  assert.ok(!stored.includes(created.accountKey) && !stored.includes(normalizeCode(created.accountKey).slice(0, 27)), 'the key is never stored');
   assert.ok(!stored.includes(created.token), 'the session token is never stored');
 
   const me = await api(env, 'GET', '/v1/account', { token: created.token });
@@ -94,21 +63,21 @@ test('an account needs a name; names and device names are tidied and capped', as
 
 // ---------- signing in ----------
 
-test('signing in with the account key, as typed by a person', async () => {
+test('signing in with a code sent to the email, once', async () => {
   const env = createEnv();
-  const { accountKey, account } = await createAccount(env);
-  const res = await api(env, 'POST', '/v1/sessions', { body: { accountKey: accountKey.toLowerCase().replace(/-/g, ' '), deviceName: 'Pixel' } });
+  const { account } = await createAccount(env);
+  const sign = await signInCode(env, account.email.toUpperCase());
+  const res = await api(env, 'POST', '/v1/sessions', { body: { ...sign, code: ` ${sign.code.slice(0, 3)} ${sign.code.slice(3)} `, deviceName: 'Pixel' } });
   assert.equal(res.status, 201);
   assert.equal(res.body.account.id, account.id);
   assert.equal(res.body.session.deviceName, 'Pixel');
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: sign })).body.error, 'wrong_email_code', 'a code works once');
 
-  const typo = await api(env, 'POST', '/v1/sessions', { body: { accountKey: accountKey.slice(0, -1) + (accountKey.endsWith('0') ? '1' : '0') } });
-  assert.equal(typo.status, 400);
-  assert.equal(typo.body.error, 'invalid_key_format');
-
-  const otherKey = await api(env, 'POST', '/v1/sessions', { body: { accountKey: generateAccountKey() } });
-  assert.equal(otherKey.status, 401);
-  assert.equal(otherKey.body.error, 'wrong_key');
+  // A code for one purpose doesn't work for another, and a wrong code is refused.
+  const signup = await signupEmail(env, account.email);
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: account.email, code: signup.emailCode } })).body.error, 'wrong_email_code');
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: 'nobody@example.com', code: '123456' } })).body.error, 'wrong_email_code');
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: 'not an email', code: '123456' } })).body.error, 'invalid_email');
 });
 
 test('requests without a valid session are refused', async () => {
@@ -149,24 +118,19 @@ test('renaming the account', async () => {
   assert.equal((await api(env, 'PATCH', '/v1/account', { token, body: { displayName: '' } })).status, 400);
 });
 
-test('a new key replaces the old one; signed-in devices stay signed in', async () => {
+test('there is no account key route any more', async () => {
   const env = createEnv();
-  const { accountKey: oldKey, token } = await createAccount(env);
-  const res = await api(env, 'POST', '/v1/account/key', { token });
-  assert.equal(res.status, 200);
-  assert.notEqual(res.body.accountKey, oldKey);
-  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { accountKey: oldKey } })).status, 401);
-  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { accountKey: res.body.accountKey } })).status, 201);
-  assert.equal((await api(env, 'GET', '/v1/account', { token })).status, 200);
+  const { token } = await createAccount(env);
+  assert.equal((await api(env, 'POST', '/v1/account/key', { token })).status, 404);
 });
 
 test('deleting the account removes it and signs every device out', async () => {
   const env = createEnv();
-  const { accountKey, token } = await createAccount(env);
-  const second = (await api(env, 'POST', '/v1/sessions', { body: { accountKey } })).body.token;
+  const { account, token } = await createAccount(env);
+  const second = (await api(env, 'POST', '/v1/sessions', { body: await signInCode(env, account.email) })).body.token;
   assert.equal((await api(env, 'DELETE', '/v1/account', { token })).status, 204);
   assert.equal((await api(env, 'GET', '/v1/account', { token: second })).status, 401);
-  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { accountKey } })).status, 401);
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: await signInCode(env, account.email) })).status, 400, "a deleted account's address has no codes");
   assert.equal(rows(env, 'SELECT id FROM sessions').length, 0);
 });
 
@@ -207,8 +171,8 @@ test('pairing codes expire, and a new code replaces the previous one', async () 
 
 test('the device list marks this device; any device can be signed out, but only within the account', async () => {
   const env = createEnv();
-  const { accountKey, token } = await createAccount(env);
-  const pixel = (await api(env, 'POST', '/v1/sessions', { body: { accountKey, deviceName: 'Pixel' } })).body;
+  const { account, token } = await createAccount(env);
+  const pixel = (await api(env, 'POST', '/v1/sessions', { body: { ...(await signInCode(env, account.email)), deviceName: 'Pixel' } })).body;
   const other = await createAccount(env, { ip: '203.0.113.9', body: { displayName: 'Rui' } });
 
   const list = (await api(env, 'GET', '/v1/sessions', { token })).body.sessions;
@@ -239,13 +203,13 @@ test('account creation is rate-limited per address', async () => {
   assert.ok(!stored.includes('192.0.2.50'), 'addresses are stored hashed');
 });
 
-test('signing in with keys and codes is rate-limited per address', async () => {
+test('signing in with email codes and pairing codes is rate-limited per address', async () => {
   const env = createEnv();
   const [limit] = LIMITS.signInPerClient;
   for (let i = 0; i < limit; i++) {
-    assert.equal((await api(env, 'POST', '/v1/sessions', { body: { accountKey: generateAccountKey() }, ip: '192.0.2.60' })).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: 'a@example.com', code: '000000' }, ip: '192.0.2.60' })).status, 400);
   }
-  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { accountKey: generateAccountKey() }, ip: '192.0.2.60' })).status, 429);
+  assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: 'a@example.com', code: '000000' }, ip: '192.0.2.60' })).status, 429);
 
   const [pairLimit] = LIMITS.pairPerClient;
   for (let i = 0; i < pairLimit; i++) await api(env, 'POST', '/v1/sessions/pair', { body: { code: 'AAAA-AAAA' }, ip: '192.0.2.61' });

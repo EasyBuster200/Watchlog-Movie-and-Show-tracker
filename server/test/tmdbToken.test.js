@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 import { encryptToken, decryptToken } from '../src/tokenVault.js';
-import { createEnv, createCtx, ORIGIN, signupEmail } from './helpers.js';
+import { createEnv, createCtx, ORIGIN, signupEmail, signInCode } from './helpers.js';
 
 const VAULT_KEY = Buffer.alloc(32, 7).toString('base64');
 const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.c2lnbmF0dXJlLWZvci10ZXN0cw';
@@ -96,8 +96,8 @@ test('approved with "own token needed": the proxy refuses them, they save a toke
   const row = await env.DB.prepare('SELECT tmdb_token_enc AS enc FROM accounts WHERE id = ?').bind(rui.account.id).first();
   assert.ok(row.enc && !row.enc.includes(TOKEN), 'stored encrypted');
 
-  // A second device signs in with the key and fetches it.
-  const second = (await api(env, 'POST', '/v1/sessions', { body: { accountKey: rui.accountKey, deviceName: 'Laptop' }, ip: nextIp() })).body;
+  // A second device signs in and fetches it.
+  const second = (await api(env, 'POST', '/v1/sessions', { body: { ...(await signInCode(env, rui.account.email)), deviceName: 'Laptop' }, ip: nextIp() })).body;
   assert.equal(second.account.tmdbMode, 'own');
   assert.equal((await sync(env, second.token)).body.tmdb.tokenSetAt, saved.body.setAt);
   assert.deepEqual((await api(env, 'GET', '/v1/account/tmdb-token', { token: second.token })).body, { mode: 'own', token: TOKEN, setAt: saved.body.setAt });

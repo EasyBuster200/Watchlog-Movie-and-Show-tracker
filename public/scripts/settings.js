@@ -6,8 +6,8 @@
 //   - Library: region and language (used for TMDB requests - localApi.js, profiles.js)
 //   - Data & backup: auto-backup on/off, back up now, export, import (autoBackup.js, backup.js)
 //   - Account (decided with the user: one section for both kinds of profile).
-//     Online (serverApi.js): sync status and Sync now (sync.js), email, the account key, the
-//     TMDB token when the owner made it use its own, add a device, the device list, switch
+//     Online (serverApi.js): sync status and Sync now (sync.js), email (signing in is a code sent
+//     to it), the TMDB token when the owner made it use its own, add a device, the device list, switch
 //     profile, sign out (removes it from the device), reset, turn into an offline profile, delete
 //     the account. Offline: make it an online account, TMDB token, switch profile, reset, delete.
 //   - Privacy (online accounts): friends, username, what friends see
@@ -564,10 +564,6 @@ async function accountAction(action, title) {
   }
 }
 
-function saveKeyUrl() {
-  return `profile-picker.html?screen=save-key&profile=${encodeURIComponent(user.id)}&next=settings.html`;
-}
-
 // The picker's create screen does it (it asks for whatever the sign-up mode needs: an invite
 // code, or a note for the owner), keeping this profile and its library.
 async function makeOnline() {
@@ -580,52 +576,10 @@ async function makeOnline() {
   window.location.href = `profile-picker.html?screen=create&upgrade=${encodeURIComponent(user.id)}`;
 }
 
-// "Account key": the key hidden (dots) under the label, Show / Hide reveals it in place, and New
-// makes a new one (decided with the user, replacing the separate "Make a new key" row). A device
-// signed in with a code has no key: only New.
-function accountKeyRow(account) {
-  const row = settingsRow({ label: 'Account key', sub: account.accountKey ? '••••-••••-••••-••••-••••-••••-••••' : 'Not on this device (signed in with a code)' });
-  const sub = row.querySelector('.settings-row__sub');
-  sub.classList.add('settings-row__key');
-  const buttons = el('div', 'settings-row__btns');
-  if (account.accountKey) {
-    const show = el('button', 'settings-row__btn', 'Show');
-    show.type = 'button';
-    show.setAttribute('aria-expanded', 'false');
-    show.addEventListener('click', () => {
-      const shown = show.getAttribute('aria-expanded') !== 'true';
-      sub.textContent = shown ? formatAccountKey(account.accountKey) : '••••-••••-••••-••••-••••-••••-••••';
-      sub.classList.toggle('is-shown', shown);
-      show.textContent = shown ? 'Hide' : 'Show';
-      show.setAttribute('aria-expanded', String(shown));
-    });
-    buttons.appendChild(show);
-  }
-  const fresh = el('button', 'settings-row__btn', 'New');
-  fresh.type = 'button';
-  fresh.setAttribute('aria-label', 'Make a new account key');
-  fresh.addEventListener('click', () => newAccountKey());
-  buttons.appendChild(fresh);
-  row.appendChild(buttons);
-  return row;
-}
-
-async function newAccountKey({ confirmed = false } = {}) {
-  if (!confirmed) {
-    const ok = await confirmDialog({
-      title: 'Make a new account key?',
-      message: 'The current key stops working straight away. Devices that are signed in stay signed in.',
-      confirmLabel: 'Make a new key',
-    });
-    if (!ok) return;
-  }
-  if (await accountAction(() => makeNewAccountKey(user), "Couldn't make a new key")) window.location.href = saveKeyUrl();
-}
-
-// The account's email (recovery, and notices about the account). Decided with the user: a
-// signed-in device isn't enough, so first prove it's the owner (a code to the current address,
-// or the account key), then a code to the new address. The old address is emailed a link to
-// change it back, and "Lost your key?" waits 7 days (the server's side).
+// The account's email (signing in, and notices about the account). Decided with the user: a
+// signed-in device isn't enough, so first prove it's the owner (a code to the current address),
+// then a code to the new address. The old address is emailed a link to change it back (the
+// server's side).
 async function changeEmail() {
   const email = await promptDialog({ title: 'Change your email', label: 'New email', placeholder: 'you@example.com', confirmLabel: 'Next', value: '' });
   if (!email) return;
@@ -639,55 +593,19 @@ async function changeEmail() {
   renderSections();
 }
 
-// "Confirm it's you": a code to the current address (works on any device), or the account key.
-// Resolves the proof for requestEmailChangeCode, or null when cancelled.
+// "Confirm it's you" (decided with the user: a signed-in device alone isn't enough): a code to the
+// current address. Resolves the proof for requestEmailChangeCode, or null when cancelled.
 async function proveItsYou() {
   const current = user.account.email;
-  const how = await new Promise(resolve => {
-    const { overlay, modal } = openDialog();
-    modal.appendChild(el('h2', null, "Confirm it's you"));
-    modal.appendChild(el('p', null, current
-      ? `To keep your account safe, changing the email needs a code sent to ${current}, or your account key.`
-      : 'To keep your account safe, changing the email needs your account key.'));
-    const actions = el('div', 'confirm-actions confirm-actions--stacked');
-    const close = result => { overlay.remove(); resolve(result); };
-    if (current) {
-      const code = dialogButton(`Email a code to ${current}`, 'primary');
-      code.addEventListener('click', () => close('code'));
-      actions.appendChild(code);
-    }
-    const key = dialogButton('Use my account key', current ? 'secondary' : 'primary');
-    key.addEventListener('click', () => close('key'));
-    const cancel = dialogButton('Cancel', 'secondary');
-    cancel.addEventListener('click', () => close(null));
-    actions.append(key, cancel);
-    modal.appendChild(actions);
-    overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
-  });
-  if (how === 'code') {
-    if (await accountAction(() => requestCurrentEmailCode(user), "Couldn't send the code") === undefined) return null;
-    const code = await promptDialog({ title: 'Check your inbox', label: `The 6-digit code sent to ${current}`, placeholder: '123456', confirmLabel: 'Next' });
-    return code ? { currentEmailCode: code } : null;
-  }
-  if (how === 'key') {
-    const key = await promptDialog({ title: 'Your account key', label: 'Account key', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX', confirmLabel: 'Next' });
-    return key ? { accountKey: key } : null;
-  }
-  return null;
-}
-
-async function cancelRecoveryFromSettings() {
   const ok = await confirmDialog({
-    title: 'Cancel the recovery?',
-    message: "A device asked to recover your account with a code sent to your email. If it wasn't you, cancel it and check that your email account is safe. Your account key stays the same.",
-    confirmLabel: 'Cancel the recovery',
-    cancelLabel: 'It was me',
-    danger: true,
+    title: "Confirm it's you",
+    message: `To keep your account safe, changing the email needs a code sent to ${current}.`,
+    confirmLabel: 'Email me a code',
   });
-  if (!ok) return;
-  if (await accountAction(() => cancelAccountRecovery(user), "Couldn't cancel") === undefined) return;
-  user = getActiveProfile();
-  renderSections();
+  if (!ok) return null;
+  if (await accountAction(() => requestCurrentEmailCode(user), "Couldn't send the code") === undefined) return null;
+  const code = await promptDialog({ title: 'Check your inbox', label: `The 6-digit code sent to ${current}`, placeholder: '123456', confirmLabel: 'Next' });
+  return code ? { currentEmailCode: code } : null;
 }
 
 async function addDevice() {
@@ -791,7 +709,7 @@ function offlineTokenDialog() {
     const list = el('ul', 'dialog-list');
     [
       "it's no longer backed up to your account or synced. Back up with Export data (Data & backup) from now on;",
-      'the online account is deleted: your other devices are signed out and remove it, your friends lose you, and the account key stops working;',
+      'the online account is deleted: your other devices are signed out and remove it, and your friends lose you;',
       ownToken ? 'it keeps using your own TMDB token.' : 'it needs its own TMDB token, because Watchlog\'s is only for online accounts.',
     ].forEach(text => list.appendChild(el('li', null, text)));
     form.appendChild(list);
@@ -945,7 +863,7 @@ async function syncFromSettings(row) {
 }
 
 // The Account section (decided with the user: the online account's rows and the profile's rows
-// together). Online: recovery warning, sync, email, key, own TMDB token (when the owner made it
+// together). Online: sync, email, own TMDB token (when the owner made it
 // use one), devices, switch, sign out, reset, then the two ways to leave the account. Offline:
 // make it online, TMDB token, switch, reset, delete.
 function accountSection() {
@@ -968,21 +886,12 @@ function accountSection() {
   const syncRow = settingsRow({ label: 'Sync', sub: 'Checking…', action: 'Sync now', onClick: () => syncFromSettings(syncRow) });
   currentSyncRow = syncRow;
   showSyncStatus(syncRow);
-  const recoveryRow = account.recovery ? settingsRow({
-    label: 'Someone is recovering this account',
-    sub: `It gets a new key on ${new Date(account.recovery.completesAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}. Not you?`,
-    action: 'Cancel',
-    danger: true,
-    onClick: cancelRecoveryFromSettings,
-  }) : null;
   const tokenRow = usesOwnTmdbToken(user)
     ? settingsRow({ label: 'TMDB token', sub: 'Your own, as the owner asked. Saved to your account for all your devices', action: 'Change', onClick: changeOwnTmdbToken })
     : null;
   return settingsSection('Account', [
-    recoveryRow,
     syncRow,
-    settingsRow({ label: 'Email', sub: account.email || 'None yet', action: 'Change', onClick: changeEmail }),
-    accountKeyRow(account),
+    settingsRow({ label: 'Email', sub: account.email ? `${account.email} · you sign in with codes sent here` : 'None yet', action: 'Change', onClick: changeEmail }),
     tokenRow,
     settingsRow({ label: 'Add a device', sub: 'A QR code or one-time code to sign in on another device', onClick: addDevice }),
     settingsRow({ label: 'Signed-in devices', onClick: showDevices }),

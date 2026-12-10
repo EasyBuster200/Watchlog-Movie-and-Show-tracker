@@ -177,24 +177,18 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
   note so the owner knows who you are (for example "Ana's brother"). If the owner gave you an
   **invite code**, enter it too and you're in straight away. Watchlog emails you a 6-digit code:
   type it in to finish.
-- You get an **account key**: a long code that signs you in on any device. **Save it** somewhere
-  safe (a password manager, your files, or on paper).
-- **Lost your key**, and no device still signed in? On the sign-in screen, tap **Lost your key?**,
-  enter your email and the code it gets. To keep your account safe from someone who got into your
-  email, the new key is ready **24 hours** later; meanwhile any device still signed in shows
-  "Someone is recovering your account" with a **Cancel** button, and you get an email about it.
-  When the time comes, open Watchlog and tap **Check now**: you get a new key, and every other
-  device is signed out.
-- Your email is only used for this and for notices about your account. Change it in
-  **Settings → Email**.
+- **Signing in** on another device: tap **Sign in**, enter your email, and type the 6-digit code
+  Watchlog emails you. There's no password or key to remember. Didn't get the code? Check your
+  spam folder; you can ask for another after 30 seconds (then after a minute, then every
+  5 minutes).
+- Your email is only used for signing in and for notices about your account. Change it in
+  **Settings → Email**: keep it an address you can open, since it's how you get back in.
 - Sending a code may show a short **"Checking that you're not a robot…"** step first. It usually
   passes by itself; sometimes it asks you to tap a box.
-- If even that fails, ask the owner of this Watchlog: they can **email you a new key** (to your
-  account's email; they never see it).
 - Without an invite, you see **Waiting for approval** until the owner lets you in. You get an
   email with the answer either way; tap **Check again** any time.
 - To add another device: on a signed-in one, go to **Settings → Add a device** and enter the code
-  it shows on the new one (or sign in there with your key).
+  it shows on the new one (or scan its QR code), or just sign in there with your email.
 - An existing offline profile can become an online account in **Settings → Make this an online
   account**; everything in it is kept.
 
@@ -414,8 +408,8 @@ version you have at the bottom of Settings.
   address only delivers the app itself.)
 - **Online accounts** keep your library on the Watchlog server (on Cloudflare) so it can sync
   between your devices. The server knows your account's name and email, the note you sent when
-  asking to join, and your signed-in devices; your account key is stored only as a scrambled
-  fingerprint. Emails (codes and account notices) are sent through Resend. The owner's admin page
+  asking to join, and your signed-in devices; sign-in codes are stored only as scrambled
+  fingerprints and work once. Emails (codes and account notices) are sent through Resend. The owner's admin page
   shows names, emails and counts, not what you watch. Deleting your account
   (**Settings → Delete online account**) deletes it all from the server.
 - The only thing it connects to is **TMDB**, to get movie and show information and pictures,

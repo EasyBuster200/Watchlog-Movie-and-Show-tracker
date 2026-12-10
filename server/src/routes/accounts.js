@@ -1,28 +1,32 @@
-// Online accounts: create one (or ask to join), sign a device in (account key or pairing code),
-// see and change the account, make a new key, add a device, list and sign out devices, delete
-// the account. See docs/DEVELOPMENT.md ("Accounts API") for the request and response shapes.
+// Online accounts: create one (or ask to join), sign a device in (a code emailed to the account,
+// or a pairing code from a signed-in device), see and change the account, add a device, list and
+// sign out devices, delete the account. See docs/DEVELOPMENT.md ("Accounts API") for the request
+// and response shapes.
+//
+// There are no account keys or passwords (decided with the user; migration 0014): signing in is
+// POST /sign-in/code { email } then POST /sessions { email, code }. The code request answers the
+// same whether or not the address has an account (one without gets a note instead), and both code
+// requests make the next one wait (email.js's RESEND_WAITS).
 //
 // Who may create an account depends on the admin page's sign-up mode (settings.js). In
-// 'approval' mode an account without an invite code starts 'pending': it gets its key and a
-// session like any account, but can only check on itself until the owner approves it, and the
+// 'approval' mode an account without an invite code starts 'pending': it gets a session like
+// any account, but can only check on itself until the owner approves it, and the
 // owner's devices get a push notification (push.js) and an email (email.js).
 //
 // Every account has a verified email (roadmap Phase 3c): sign-up first asks for a code sent to
 // it (POST /email-codes), and POST /accounts needs that code. The address can be changed later
-// (POST /account/email-code, then PUT /account/email). Recovery with it is in recovery.js.
+// (POST /account/email-code, then PUT /account/email).
 //
-// Changing it is guarded three ways (decided with the user; migration 0012):
-//   1. POST /account/email-code needs proof it's the owner, not just a signed-in device: the
-//      account key (`accountKey`), or a code sent to the current address (POST
-//      /account/email-confirm-code, then `currentEmailCode`).
+// Changing it is guarded two ways (decided with the user; migration 0012):
+//   1. POST /account/email-code needs proof it's the owner, not just a signed-in device: a code
+//      sent to the current address (POST /account/email-confirm-code, then `currentEmailCode`).
 //   2. The old address gets a link to change it back for EMAIL_UNDO_DAYS (POST /email-undo, no
-//      sign-in): the email goes back, every device is signed out and any recovery is cancelled.
-//   3. Recovery is refused for 7 days after a change (recovery.js).
+//      sign-in): the email goes back and every device is signed out.
 
 import { route, json, noContent, readJson, ApiError } from '../router.js';
 import { verifyTurnstile, turnstileSiteKey } from '../turnstile.js';
 import {
-  generateAccountKey, accountKeyData, hashAccountKey, generateSessionToken, sha256,
+  generateSessionToken, sha256,
   generatePairingCode, pairingCodeData, hashPairingCode, hashInviteCode, PAIRING_CODE_MINUTES,
   createSession, requireAuth, rateLimit, clientKey, cleanName, nowIso, burstLimit, BURST_LIMITS,
 } from '../auth.js';
@@ -30,8 +34,8 @@ import { getSettings } from '../settings.js';
 import { isAdmin, adminIds } from '../admin.js';
 import { notifyAdmins } from '../push.js';
 import {
-  normalizeEmail, hashEmail, sendEmail, sendNotice, issueEmailCode, useEmailCode,
-  codeEmail, alreadyHaveAccountEmail, emailChangedEmail, emailRestoredEmail, joinRequestEmail,
+  normalizeEmail, hashEmail, sendEmail, sendNotice, issueEmailCode, useEmailCode, checkCodeWait, recordCodeSend,
+  codeEmail, alreadyHaveAccountEmail, noAccountEmail, emailChangedEmail, emailRestoredEmail, joinRequestEmail,
 } from '../email.js';
 
 const NAME_MAX = 40;
@@ -46,9 +50,10 @@ export const LIMITS = {
   signInPerClient: [10, 15 * 60],
   pairPerClient: [10, 15 * 60],
   pairingCodesPerAccount: [10, HOUR],
-  newKeyPerAccount: [5, HOUR],
   emailCodesPerClient: [10, HOUR],
-  emailCodesPerAddress: [5, HOUR],
+  emailCodesPerAddress: [6, HOUR],
+  signInCodesPerClient: [10, HOUR],
+  signInCodesPerAddress: [6, HOUR],
   emailChangesPerAccount: [5, HOUR],
   emailConfirmCodesPerAccount: [5, HOUR],
   emailUndoPerClient: [10, HOUR],
@@ -64,15 +69,15 @@ const limited = (env, key, [limit, seconds]) => rateLimit(env, key, limit, secon
 // (routes/tmdbToken.js); tmdbTokenSetAt: when its own token was last saved to the account.
 export function accountJson(row) {
   return {
-    id: row.id, displayName: row.displayName, email: row.email || null, createdAt: row.createdAt, keyChangedAt: row.keyChangedAt, status: row.status || 'active',
+    id: row.id, displayName: row.displayName, email: row.email || null, createdAt: row.createdAt, status: row.status || 'active',
     tmdbMode: row.tmdbMode || 'shared', tmdbTokenSetAt: row.tmdbTokenSetAt || null,
   };
 }
 
-export const ACCOUNT_COLUMNS = 'id, display_name AS displayName, email, created_at AS createdAt, key_changed_at AS keyChangedAt, status, tmdb_mode AS tmdbMode, tmdb_token_set_at AS tmdbTokenSetAt';
+export const ACCOUNT_COLUMNS = 'id, display_name AS displayName, email, created_at AS createdAt, status, tmdb_mode AS tmdbMode, tmdb_token_set_at AS tmdbTokenSetAt';
 
 const INVALID_EMAIL = () => new ApiError(400, 'invalid_email', "That doesn't look like an email address.");
-const EMAIL_TAKEN = () => new ApiError(409, 'email_taken', 'Another account already uses that email. If it is yours, choose "Lost your key?" to get back in.');
+const EMAIL_TAKEN = () => new ApiError(409, 'email_taken', 'Another account already uses that email. If it is yours, choose Sign in.');
 
 async function accountIdByEmail(env, email) {
   const row = await env.DB.prepare('SELECT id FROM accounts WHERE email_hash = ?').bind(await hashEmail(email)).first();
@@ -85,7 +90,7 @@ async function emailAdminsAboutRequest(env, request, { displayName, note, email 
   if (!ids.length) return;
   const { results } = await env.DB.prepare(`SELECT email FROM accounts WHERE email IS NOT NULL AND id IN (${ids.map(() => '?').join(', ')})`).bind(...ids).all();
   const adminUrl = `${new URL(request.url).origin}/admin.html#requests`;
-  for (const row of results) await sendNotice(env, { to: row.email, ...joinRequestEmail({ displayName, note, email, adminUrl }) });
+  for (const row of results) await sendNotice(env, { to: row.email, ...joinRequestEmail({ displayName, note, email, adminUrl }) }, { kind: 'owner' });
 }
 
 function sessionJson(session, currentId) {
@@ -105,11 +110,6 @@ function deviceNameFrom(body) {
 async function signedInResponse(env, account, deviceName, extra = {}) {
   const { token, session } = await createSession(env, account.id, deviceName);
   return json({ account: accountJson(account), session: sessionJson(session, session.id), token, ...extra }, 201);
-}
-
-async function accountByKey(env, data) {
-  const row = await env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE key_hash = ?`).bind(await hashAccountKey(data)).first();
-  return row || null;
 }
 
 const SUSPENDED = () => new ApiError(403, 'account_suspended', 'This account is suspended. Ask the owner of this Watchlog.');
@@ -151,18 +151,42 @@ route('POST', '/email-codes', async ({ request, env }) => {
   if (body.purpose !== undefined && body.purpose !== 'signup') throw new ApiError(400, 'invalid_purpose', 'Unknown code purpose.');
   await verifyTurnstile(env, request, body.turnstileToken);
   await limited(env, `email-code:client:${await clientKey(request)}`, LIMITS.emailCodesPerClient);
-  await limited(env, `email-code:address:${await hashEmail(email)}`, LIMITS.emailCodesPerAddress);
+  const emailHash = await hashEmail(email);
+  await checkCodeWait(env, emailHash);
+  await limited(env, `email-code:address:${emailHash}`, LIMITS.emailCodesPerAddress);
   if (await accountIdByEmail(env, email)) {
-    await sendEmail(env, { to: email, ...alreadyHaveAccountEmail() });
+    await sendEmail(env, { to: email, ...alreadyHaveAccountEmail() }, { kind: 'codes' });
   } else {
     const code = await issueEmailCode(env, 'signup', email);
-    await sendEmail(env, { to: email, ...codeEmail('signup', code) });
+    await sendEmail(env, { to: email, ...codeEmail('signup', code) }, { kind: 'codes' });
   }
-  return json({ sent: true });
+  return json({ sent: true, nextSendAt: await recordCodeSend(env, emailHash) });
 });
 
-// Create an account (or, in 'approval' mode without an invite, ask to join). Returns its account
-// key, the only time the server ever sends it.
+// Sign-in step 1: a code to the account's address. An address with no account gets a note
+// saying so instead, and the answer is the same either way.
+route('POST', '/sign-in/code', async ({ request, env }) => {
+  await burstLimit(env, request);
+  const body = await readJson(request);
+  const email = normalizeEmail(body.email);
+  if (!email) throw INVALID_EMAIL();
+  await verifyTurnstile(env, request, body.turnstileToken);
+  await limited(env, `sign-in-code:client:${await clientKey(request)}`, LIMITS.signInCodesPerClient);
+  const emailHash = await hashEmail(email);
+  await checkCodeWait(env, emailHash);
+  await limited(env, `sign-in-code:address:${emailHash}`, LIMITS.signInCodesPerAddress);
+  const accountId = await accountIdByEmail(env, email);
+  if (accountId) {
+    const code = await issueEmailCode(env, 'signin', email, accountId);
+    await sendEmail(env, { to: email, ...codeEmail('signin', code) }, { kind: 'codes' });
+  } else {
+    await sendEmail(env, { to: email, ...noAccountEmail(new URL(request.url).origin) }, { kind: 'codes' });
+  }
+  return json({ sent: true, nextSendAt: await recordCodeSend(env, emailHash) });
+});
+
+// Create an account (or, in 'approval' mode without an invite, ask to join), signed in on this
+// device.
 route('POST', '/accounts', async ({ request, env, ctx }) => {
   await burstLimit(env, request);
   const body = await readJson(request);
@@ -192,12 +216,12 @@ route('POST', '/accounts', async ({ request, env, ctx }) => {
   const { emailHash } = await useEmailCode(env, 'signup', email, body.emailCode);
   if (await accountIdByEmail(env, email)) throw EMAIL_TAKEN();
 
-  const accountKey = generateAccountKey();
-  const account = { id: crypto.randomUUID(), displayName, email, createdAt: now, keyChangedAt: now, status };
+  const account = { id: crypto.randomUUID(), displayName, email, createdAt: now, status };
   try {
+    // key_hash: no keys any more (migration 0014), so a value no hash can equal.
     await env.DB.prepare(`INSERT INTO accounts (id, key_hash, display_name, status, request_note, created_at, key_changed_at, email, email_hash, email_verified_at)
                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(account.id, await hashAccountKey(accountKeyData(accountKey)), displayName, status, requestNote, now, now, email, emailHash, now).run();
+      .bind(account.id, `retired:${account.id}`, displayName, status, requestNote, now, now, email, emailHash, now).run();
   } catch (error) {
     if (/UNIQUE/i.test(String(error && error.message))) throw EMAIL_TAKEN();
     throw error;
@@ -223,18 +247,20 @@ route('POST', '/accounts', async ({ request, env, ctx }) => {
       .catch(error => console.error('Email to the owner failed', error && error.stack ? error.stack : error));
     if (ctx && ctx.waitUntil) { ctx.waitUntil(notify); ctx.waitUntil(mail); } else await Promise.all([notify, mail]);
   }
-  return signedInResponse(env, account, deviceNameFrom(body), { accountKey });
+  return signedInResponse(env, account, deviceNameFrom(body));
 });
 
-// Sign a device in with the account key.
+// Sign-in step 2: the code from the email signs this device in. A pending account signs in too
+// (it can only check on itself until approved).
 route('POST', '/sessions', async ({ request, env }) => {
   await burstLimit(env, request);
   const body = await readJson(request);
   await limited(env, `sign-in:client:${await clientKey(request)}`, LIMITS.signInPerClient);
-  const data = accountKeyData(body.accountKey);
-  if (!data) throw new ApiError(400, 'invalid_key_format', "That doesn't look like an account key. Check it for typos.");
-  const account = await accountByKey(env, data);
-  if (!account) throw new ApiError(401, 'wrong_key', 'No account has that key.');
+  const email = normalizeEmail(body.email);
+  if (!email) throw INVALID_EMAIL();
+  const { accountId } = await useEmailCode(env, 'signin', email, body.code);
+  const account = await env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).bind(accountId).first();
+  if (!account) throw new ApiError(400, 'wrong_email_code', 'That code is wrong or has expired. Ask for a new one.');
   if (account.status === 'suspended') throw SUSPENDED();
   return signedInResponse(env, account, deviceNameFrom(body));
 });
@@ -260,39 +286,28 @@ route('POST', '/sessions/pair', async ({ request, env }) => {
 // Also how a device waiting for approval checks on itself (account.status).
 route('GET', '/account', async ({ request, env }) => {
   const { account, session } = await requireAuth(request, env, { allowPending: true });
-  const recovery = await env.DB.prepare('SELECT completes_at AS completesAt FROM recoveries WHERE account_id = ?').bind(account.id).first();
-  return json({
-    account: accountJson(account), session: sessionJson(session, session.id), isAdmin: isAdmin(env, account.id),
-    recovery: recovery ? { completesAt: recovery.completesAt } : null,
-  });
+  return json({ account: accountJson(account), session: sessionJson(session, session.id), isAdmin: isAdmin(env, account.id) });
 });
 
-// Changing the email, step 0 (when the device has no key, or the person prefers): a code to the
-// current address, to prove they still read it.
+// Changing the email, step 0: a code to the current address, to prove they still read it.
 route('POST', '/account/email-confirm-code', async ({ request, env }) => {
   const { account } = await requireAuth(request, env, { allowPending: true });
   if (!account.email) throw new ApiError(400, 'no_email', 'This account has no email yet.');
   await limited(env, `email-confirm:account:${account.id}`, LIMITS.emailConfirmCodesPerAccount);
   const code = await issueEmailCode(env, 'confirm', account.email, account.id);
-  await sendEmail(env, { to: account.email, ...codeEmail('confirm', code) });
+  await sendEmail(env, { to: account.email, ...codeEmail('confirm', code) }, { kind: 'account' });
   return json({ sent: true });
 });
 
-// Proof that the person is the account's owner: its key, or the code sent to its current address.
+// Proof that the person is the account's owner: the code sent to its current address.
 async function proveOwner(env, account, body) {
-  if (body.accountKey) {
-    const data = accountKeyData(body.accountKey);
-    const row = await env.DB.prepare('SELECT key_hash AS keyHash FROM accounts WHERE id = ?').bind(account.id).first();
-    if (!data || !row || await hashAccountKey(data) !== row.keyHash) throw new ApiError(403, 'wrong_key', "That isn't this account's key.");
-    return;
-  }
   if (body.currentEmailCode && account.email) {
     const { accountId } = await useEmailCode(env, 'confirm', account.email, body.currentEmailCode);
     if (accountId !== account.id) throw new ApiError(400, 'wrong_email_code', 'That code is wrong or has expired. Ask for a new one.');
     return;
   }
   // Only an account that somehow has no email can skip it (every account has one since 0006).
-  if (account.email) throw new ApiError(403, 'proof_required', 'Confirm it\'s you with your account key or a code sent to your current email.');
+  if (account.email) throw new ApiError(403, 'proof_required', 'Confirm it\'s you with a code sent to your current email.');
 }
 
 // Changing the email, step 1: proof it's the owner, then a code to the new address.
@@ -307,7 +322,7 @@ route('POST', '/account/email-code', async ({ request, env }) => {
   if (owner) throw EMAIL_TAKEN();
   await proveOwner(env, account, body);
   const code = await issueEmailCode(env, 'change', email, account.id);
-  await sendEmail(env, { to: email, ...codeEmail('change', code) });
+  await sendEmail(env, { to: email, ...codeEmail('change', code) }, { kind: 'account' });
   return json({ sent: true });
 });
 
@@ -341,14 +356,14 @@ route('PUT', '/account/email', async ({ request, env }) => {
       ).bind(account.id, account.email, await hashUndoToken(token), now, undoUntil).run();
       undoUrl = `${new URL(request.url).origin}/email-undo#${token}`;
     }
-    await sendNotice(env, { to: account.email, ...emailChangedEmail(email, { undoUrl, undoUntil }) });
+    await sendNotice(env, { to: account.email, ...emailChangedEmail(email, { undoUrl, undoUntil }) }, { kind: 'account' });
   }
   return json({ account: accountJson({ ...account, email }) });
 });
 
 // The old address's "change it back" link (no sign-in: whoever changed it may hold the devices).
-// The email goes back, every device is signed out (pairing codes and any recovery go too), and
-// recovery is allowed again, so the owner can sign in with their key or "Lost your key?".
+// The email goes back and every device is signed out (pairing codes go too), so the owner signs
+// in again with a code to that address.
 route('POST', '/email-undo', async ({ request, env }) => {
   await burstLimit(env, request);
   const body = await readJson(request);
@@ -367,10 +382,9 @@ route('POST', '/email-undo', async ({ request, env }) => {
     env.DB.prepare('UPDATE accounts SET email = ?, email_hash = ?, email_verified_at = ?, email_changed_at = NULL WHERE id = ?').bind(row.oldEmail, oldHash, now, row.accountId),
     env.DB.prepare('DELETE FROM sessions WHERE account_id = ?').bind(row.accountId),
     env.DB.prepare('DELETE FROM pairing_codes WHERE account_id = ?').bind(row.accountId),
-    env.DB.prepare('DELETE FROM recoveries WHERE account_id = ?').bind(row.accountId),
     env.DB.prepare('DELETE FROM email_codes WHERE account_id = ?').bind(row.accountId),
   ]);
-  await sendNotice(env, { to: row.oldEmail, ...emailRestoredEmail() });
+  await sendNotice(env, { to: row.oldEmail, ...emailRestoredEmail() }, { kind: 'account' });
   return json({ restored: true, email: row.oldEmail });
 });
 
@@ -389,17 +403,6 @@ route('DELETE', '/account', async ({ request, env }) => {
   const { account } = await requireAuth(request, env, { allowPending: true });
   await env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(account.id).run();
   return noContent();
-});
-
-// Make a new account key. The old one stops working at once; signed-in devices stay signed in.
-route('POST', '/account/key', async ({ request, env }) => {
-  const { account } = await requireAuth(request, env);
-  await limited(env, `new-key:account:${account.id}`, LIMITS.newKeyPerAccount);
-  const accountKey = generateAccountKey();
-  const now = nowIso();
-  await env.DB.prepare('UPDATE accounts SET key_hash = ?, key_changed_at = ? WHERE id = ?')
-    .bind(await hashAccountKey(accountKeyData(accountKey)), now, account.id).run();
-  return json({ accountKey, account: accountJson({ ...account, keyChangedAt: now }) });
 });
 
 // A one-time code for adding a device. Any earlier unused code for the account stops working.

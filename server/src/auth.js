@@ -1,17 +1,12 @@
-// Account keys, session tokens, pairing codes, signing requests in, and rate limits.
-//
-// ACCOUNT KEY: the account's credential (docs/ROADMAP.md, Phase 3). 27 random characters of
-// Crockford base32 (135 bits) plus 1 check character, shown as 7 groups of 4:
-// "7KQ2-WLG4-…-…-…-…-…". Crockford base32 has no I, L, O or U, and reading accepts the usual
-// mix-ups (O→0, I/L→1), lower case, spaces and dashes. The check character catches a mistyped
-// or swapped character before the server is asked. Only a SHA-256 hash of the 27 data
-// characters is stored: the key is random and long, so a fast hash is safe (and fits the free
-// plan's 10 ms CPU per request, which a password hash wouldn't).
+// Session tokens, pairing codes, signing requests in, and rate limits. (Signing in itself is a
+// code emailed to the account: routes/accounts.js and email.js. Account keys were removed,
+// decided with the user; migration 0014.)
 //
 // SESSION TOKEN: 32 random bytes (base64url), sent as `Authorization: Bearer <token>`. Stored
 // hashed. A session expires SESSION_IDLE_DAYS after it was last used; using it pushes that out.
 //
-// PAIRING CODE: 8 Crockford characters ("XXXX-XXXX", 40 bits), single use, valid
+// PAIRING CODE: 8 Crockford base32 characters ("XXXX-XXXX", 40 bits; no I, L, O or U, and
+// reading accepts O→0, I/L→1, lower case, spaces and dashes), single use, valid
 // PAIRING_CODE_MINUTES. Short enough to type; rate limits make guessing hopeless. Invite codes
 // (the admin page) have the same shape, hashed under their own name.
 //
@@ -22,7 +17,6 @@
 import { ApiError } from './router.js';
 
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const KEY_DATA_LENGTH = 27;
 const PAIRING_CODE_LENGTH = 8;
 export const SESSION_IDLE_DAYS = 180;
 export const PAIRING_CODE_MINUTES = 10;
@@ -36,14 +30,6 @@ function randomChars(count) {
   return Array.from(bytes, b => ALPHABET[b & 31]).join('');
 }
 
-function checkChar(data) {
-  // Weighted sum mod 31 (a prime): any single wrong character, and any two neighbours swapped,
-  // change it (except the rare 0↔Z pair, 31 apart).
-  let sum = 0;
-  for (let i = 0; i < data.length; i++) sum += ALPHABET.indexOf(data[i]) * (i + 1);
-  return ALPHABET[sum % 31];
-}
-
 function groups(text) {
   return text.match(/.{1,4}/g).join('-');
 }
@@ -54,20 +40,6 @@ export function normalizeCode(input) {
     .replace(/[\s-]/g, '')
     .replace(/O/g, '0')
     .replace(/[IL]/g, '1');
-}
-
-export function generateAccountKey() {
-  const data = randomChars(KEY_DATA_LENGTH);
-  return groups(data + checkChar(data));
-}
-
-// The key's 27 data characters if it's well formed and its check character matches, else null.
-export function accountKeyData(input) {
-  const clean = normalizeCode(input);
-  if (clean.length !== KEY_DATA_LENGTH + 1) return null;
-  if ([...clean].some(c => !ALPHABET.includes(c))) return null;
-  const data = clean.slice(0, KEY_DATA_LENGTH);
-  return checkChar(data) === clean[KEY_DATA_LENGTH] ? data : null;
 }
 
 export function generatePairingCode() {
@@ -91,7 +63,6 @@ export async function sha256(text) {
 }
 
 // Hashes are namespaced so a value of one kind can never match a stored hash of another.
-export const hashAccountKey = data => sha256(`account-key:${data}`);
 export const hashSessionToken = token => sha256(`session:${token}`);
 export const hashPairingCode = code => sha256(`pairing:${code}`);
 export const hashInviteCode = code => sha256(`invite:${code}`);
@@ -137,7 +108,7 @@ export async function requireAuth(request, env, { now = new Date(), allowPending
   if (!token) throw SIGNED_OUT();
   const row = await env.DB.prepare(
     `SELECT s.id AS session_id, s.device_name, s.created_at AS session_created_at, s.last_used_at, s.expires_at,
-            a.id AS account_id, a.display_name, a.email, a.created_at AS account_created_at, a.key_changed_at, a.status,
+            a.id AS account_id, a.display_name, a.email, a.created_at AS account_created_at, a.status,
             a.tmdb_mode, a.tmdb_token_set_at
        FROM sessions s JOIN accounts a ON a.id = s.account_id
       WHERE s.token_hash = ?`
@@ -155,7 +126,7 @@ export async function requireAuth(request, env, { now = new Date(), allowPending
       .bind(lastUsedAt, sessionExpiry(now), row.session_id).run();
   }
   return {
-    account: { id: row.account_id, displayName: row.display_name, email: row.email, createdAt: row.account_created_at, keyChangedAt: row.key_changed_at, status: row.status,
+    account: { id: row.account_id, displayName: row.display_name, email: row.email, createdAt: row.account_created_at, status: row.status,
       tmdbMode: row.tmdb_mode || 'shared', tmdbTokenSetAt: row.tmdb_token_set_at || null },
     session: { id: row.session_id, deviceName: row.device_name, createdAt: row.session_created_at, lastUsedAt },
   };
@@ -183,8 +154,8 @@ export async function clientKey(request) {
 }
 
 // Per-minute burst limits (admin page part 2), on top of each route's hourly/daily limits:
-// every route anyone can call without signing in (sign-up, email codes, signing in, pairing,
-// recovery) shares one count per address, so a script hammering several of them at once is
+// every route anyone can call without signing in (sign-up, email codes, signing in, pairing)
+// shares one count per address, so a script hammering several of them at once is
 // slowed down within a minute instead of an hour.
 export const BURST_LIMITS = {
   perClient: [20, 60],

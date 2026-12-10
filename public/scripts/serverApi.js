@@ -6,8 +6,7 @@
 // An online profile is an ordinary profile (profiles.js) with an `account` on its registry entry:
 //   { id, displayName,            the server's account
 //     sessionId, sessionToken,    this device's sign-in (sessionToken null once signed out)
-//     accountKey,                 the key, only on a device that created or typed it
-//     keySavedAt,                 when the person confirmed saving the key (null = not yet)
+//     email,                      the account's address: signing in is a code sent to it
 //     status,                     'active', or 'pending' while waiting for the owner's approval
 //     isAdmin,                    the owner (the server's ADMIN_ACCOUNT_IDS): sees the admin page
 //     pendingRequests,            for the owner: sign-up requests waiting (from each sync)
@@ -84,7 +83,10 @@ async function serverRequest(method, path, { body, token } = {}) {
   if (!response.ok) {
     const retryAfter = Number(response.headers.get('Retry-After')) || null;
     const message = (data && data.message) || `Something went wrong (error ${response.status}). Try again.`;
-    throw new ServerError(response.status, (data && data.error) || 'error', message + (response.status === 429 ? waitText(retryAfter) : ''), retryAfter);
+    const code = (data && data.error) || 'error';
+    // code_wait ("Send again" too soon) already says how long, to the second.
+    const hint = response.status === 429 && code !== 'code_wait' ? waitText(retryAfter) : '';
+    throw new ServerError(response.status, code, message + hint, retryAfter);
   }
   return data;
 }
@@ -110,28 +112,6 @@ function guessDeviceName() {
   return browser ? `${browser} on ${device}` : device;
 }
 
-// ---------- The account key ----------
-
-// Same reading rules as the server (server/src/auth.js): case, spaces and dashes don't matter,
-// and O/0, I/L/1 are the same character.
-function normalizeAccountCode(input) {
-  return String(input || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-}
-
-function formatAccountKey(key) {
-  const clean = normalizeAccountCode(key);
-  return clean ? clean.match(/.{1,4}/g).join('-') : '';
-}
-
-// The "did you save it?" check: the last 4 characters of the key, typed back.
-const KEY_CONFIRM_LENGTH = 4;
-
-function accountKeyConfirmMatches(key, typed) {
-  const clean = normalizeAccountCode(key);
-  const answer = normalizeAccountCode(typed);
-  return answer.length === KEY_CONFIRM_LENGTH && clean.endsWith(answer);
-}
-
 // ---------- Linking profiles and accounts ----------
 
 // The profile on this device linked to an account (signed in, or signed out by the server).
@@ -142,8 +122,8 @@ function profileForAccount(accountId) {
   return getProfiles().find(p => p.account && p.account.id === accountId) || null;
 }
 
-// Puts a sign-in response (create, key, or pairing code) on a profile.
-function linkProfileToAccount(profileId, signIn, { accountKey = null, keySaved = false } = {}) {
+// Puts a sign-in response (create, email code, or pairing code) on a profile.
+function linkProfileToAccount(profileId, signIn) {
   const existing = (getProfiles().find(p => p.id === profileId) || {}).account || {};
   const sameAccount = existing.id === signIn.account.id;
   const account = {
@@ -151,11 +131,8 @@ function linkProfileToAccount(profileId, signIn, { accountKey = null, keySaved =
     displayName: signIn.account.displayName,
     sessionId: signIn.session.id,
     sessionToken: signIn.token,
-    accountKey: accountKey ? formatAccountKey(accountKey) : (sameAccount ? existing.accountKey || null : null),
-    keySavedAt: keySaved ? new Date().toISOString() : (sameAccount ? existing.keySavedAt || null : null),
     status: signIn.account.status || 'active',
     email: signIn.account.email || (sameAccount ? existing.email || null : null),
-    recovery: sameAccount ? existing.recovery || null : null,
     isAdmin: sameAccount ? Boolean(existing.isAdmin) : false,
     pendingRequests: sameAccount ? existing.pendingRequests || 0 : 0,
     tmdbMode: signIn.account.tmdbMode || 'shared',
@@ -172,11 +149,23 @@ function unlinkProfileAccount(profileId) {
   return updateProfile(profileId, { account: null });
 }
 
-function markAccountKeySaved(profileId) {
-  const profile = getProfiles().find(p => p.id === profileId);
-  if (!profile || !profile.account) return null;
-  return updateProfile(profileId, { account: { ...profile.account, keySavedAt: new Date().toISOString() } });
+// Account keys and "Lost your key?" recovery were removed (decided with the user: signing in is
+// a code to the account's email). Devices still holding a key, or a waiting recovery, forget
+// them the first time a page loads this script.
+function forgetAccountKeys() {
+  try {
+    localStorage.removeItem('watchlog_recoveries');
+    getProfiles().forEach(profile => {
+      const account = profile.account;
+      if (!account || !('accountKey' in account || 'keySavedAt' in account || 'recovery' in account)) return;
+      const { accountKey, keySavedAt, recovery, ...rest } = account;
+      updateProfile(profile.id, { account: rest });
+    });
+  } catch (error) {
+    console.error('Forgetting old account keys failed:', error);
+  }
 }
+forgetAccountKeys();
 
 function isSignedIn(profile) {
   return Boolean(profile && profile.account && profile.account.sessionToken);
@@ -374,8 +363,16 @@ function createOnlineAccount(displayName, { email, emailCode, inviteCode = null,
   return serverRequest('POST', '/v1/accounts', { body });
 }
 
-function signInWithAccountKey(accountKey) {
-  return serverRequest('POST', '/v1/sessions', { body: { accountKey, deviceName: guessDeviceName() } });
+// Signing in, step 1: a code to the account's email. The answer is the same whether or not an
+// account uses it (one that doesn't gets a note instead). Resolves { sent, nextSendAt }: when
+// "Send again" may ask for another (30 seconds, then 1 minute, then 5 minutes).
+function requestSignInCode(email, turnstileToken = null) {
+  return serverRequest('POST', '/v1/sign-in/code', { body: { email, ...(turnstileToken ? { turnstileToken } : {}) } });
+}
+
+// Step 2: the code signs this device in.
+function signInWithEmailCode(email, code) {
+  return serverRequest('POST', '/v1/sessions', { body: { email, code, deviceName: guessDeviceName() } });
 }
 
 function signInWithPairingCode(code) {
@@ -409,7 +406,7 @@ async function refreshOnlineAccount(profile) {
   const data = await accountRequest(profile, 'GET', '/v1/account');
   updateAccountFields(profile.id, {
     displayName: data.account.displayName, status: data.account.status || 'active', isAdmin: Boolean(data.isAdmin),
-    email: data.account.email || null, recovery: data.recovery || null, tmdbMode: data.account.tmdbMode || 'shared',
+    email: data.account.email || null, tmdbMode: data.account.tmdbMode || 'shared',
   });
   return data;
 }
@@ -417,9 +414,8 @@ async function refreshOnlineAccount(profile) {
 // ---------- The account's email (roadmap Phase 3c) ----------
 
 // Changing it: a code goes to the new address, then confirmEmailChange with it. The old address
-// is told.
-// Changing the email needs proof it's the owner (server/src/routes/accounts.js): `proof` is
-// { accountKey } or { currentEmailCode } (from requestCurrentEmailCode).
+// is told. It needs proof it's the owner (server/src/routes/accounts.js): `proof` is
+// { currentEmailCode } (from requestCurrentEmailCode).
 function requestEmailChangeCode(profile, email, proof = {}) {
   return accountRequest(profile, 'POST', '/v1/account/email-code', { email, ...proof });
 }
@@ -534,71 +530,6 @@ function getTitleFriends(profile, mediaType, tmdbId) {
 // the title's display fields when the record carries them.
 function getFriendActivity(profile) {
   return accountRequest(profile, 'GET', '/v1/friends/activity');
-}
-
-// ---------- Recovering an account with its email ----------
-// "Lost your key?": a code to the email, then a 24-hour hold (any signed-in device can cancel),
-// then this device finishes it and gets a new key. The waiting recoveries are kept on this
-// device (localStorage RECOVERIES_KEY: [{ token, email, displayName, completesAt }]) so the
-// person can close the app and come back.
-
-const RECOVERIES_KEY = 'watchlog_recoveries';
-
-function pendingRecoveries() {
-  try {
-    const list = JSON.parse(localStorage.getItem(RECOVERIES_KEY));
-    return Array.isArray(list) ? list : [];
-  } catch (error) {
-    return [];
-  }
-}
-
-function saveRecoveries(list) {
-  if (list.length) localStorage.setItem(RECOVERIES_KEY, JSON.stringify(list));
-  else localStorage.removeItem(RECOVERIES_KEY);
-}
-
-function forgetRecovery(token) {
-  saveRecoveries(pendingRecoveries().filter(r => r.token !== token));
-}
-
-function requestRecoveryCode(email, turnstileToken = null) {
-  return serverRequest('POST', '/v1/recovery/code', { body: { email, ...(turnstileToken ? { turnstileToken } : {}) } });
-}
-
-async function startRecovery(email, code) {
-  const data = await serverRequest('POST', '/v1/recovery', { body: { email, code, deviceName: guessDeviceName() } });
-  const entry = { token: data.recoveryToken, email: String(email).trim().toLowerCase(), displayName: data.displayName, completesAt: data.completesAt };
-  // A newer recovery of the same account replaces the earlier one on the server too.
-  saveRecoveries([...pendingRecoveries().filter(r => r.email !== entry.email), entry]);
-  return entry;
-}
-
-// Resolves the sign-in (with the new accountKey) once the hold is over. Throws recovery_waiting
-// before then; a cancelled or replaced recovery (recovery_cancelled) is forgotten here.
-async function completeRecovery(entry) {
-  try {
-    const signIn = await serverRequest('POST', '/v1/recovery/complete', { body: { recoveryToken: entry.token, deviceName: guessDeviceName() } });
-    forgetRecovery(entry.token);
-    return signIn;
-  } catch (error) {
-    if (error.code === 'recovery_cancelled') forgetRecovery(entry.token);
-    throw error;
-  }
-}
-
-// A signed-in device stops someone else's recovery of its account.
-async function cancelAccountRecovery(profile) {
-  await accountRequest(profile, 'DELETE', '/v1/account/recovery');
-  updateAccountFields(profile.id, { recovery: null });
-}
-
-// A new key: the old one stops working. The new key is kept on this device until it's saved.
-async function makeNewAccountKey(profile) {
-  const data = await accountRequest(profile, 'POST', '/v1/account/key');
-  const current = getProfiles().find(p => p.id === profile.id);
-  updateProfile(profile.id, { account: { ...current.account, accountKey: formatAccountKey(data.accountKey), keySavedAt: null } });
-  return data;
 }
 
 function createPairingCode(profile) {

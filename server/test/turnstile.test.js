@@ -1,4 +1,4 @@
-// Turnstile (admin page part 2): the bot check before sign-up and recovery email codes.
+// Turnstile (admin page part 2): the bot check before sign-up and sign-in email codes.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,9 +72,9 @@ test('sign-up codes need a passing check before any email goes out', withFakes(a
   assert.deepEqual(fakes.emails, ['a@example.com']);
 }));
 
-test('recovery codes need it too', withFakes(async fakes => {
+test('sign-in codes need it too', withFakes(async fakes => {
   const env = turnstileEnv();
-  assert.equal((await api(env, 'POST', '/v1/recovery/code', { body: { email: 'a@example.com' } })).body.error, 'bot_check_needed');
-  assert.equal((await api(env, 'POST', '/v1/recovery/code', { body: { email: 'a@example.com', turnstileToken: 'good' } })).status, 200);
+  assert.equal((await api(env, 'POST', '/v1/sign-in/code', { body: { email: 'a@example.com' } })).body.error, 'bot_check_needed');
+  assert.equal((await api(env, 'POST', '/v1/sign-in/code', { body: { email: 'a@example.com', turnstileToken: 'good' } })).status, 200);
   assert.equal(fakes.checks.length, 1);
 }));

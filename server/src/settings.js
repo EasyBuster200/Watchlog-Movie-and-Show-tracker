@@ -13,6 +13,11 @@
 //   can make theirs.
 // - tmdb_proxy: 'on' or 'off' (the kill switch). The TMDB_PROXY var "off" also pauses it.
 // - tmdb_daily_cap: TMDB proxy requests per day for everyone together.
+// - email_codes / email_requester / email_owner: 'on' or 'off', switches for kinds of email
+//   (email.js's EMAIL_SWITCHES): sign-up and sign-in codes, the answers to join requests, and
+//   the owner's own alerts (join requests, bug reports). Decided with the user.
+// - email_override_until: an ISO time (the next midnight UTC when set) until which the other
+//   emails may use the whole day's allowance, not just EMAIL_LIMITS.othersPerDay.
 
 export const SIGNUP_MODES = ['closed', 'invite', 'approval', 'open'];
 export const DEFAULT_TMDB_DAILY_CAP = 40000;
@@ -22,9 +27,15 @@ export const SETTING_DEFAULTS = {
   signupMode: 'approval',
   tmdbProxy: 'on',
   tmdbDailyCap: DEFAULT_TMDB_DAILY_CAP,
+  emailCodes: 'on',
+  emailRequester: 'on',
+  emailOwner: 'on',
+  emailOverrideUntil: null,
 };
 
-const COLUMNS = { signupMode: 'signup_mode', tmdbProxy: 'tmdb_proxy', tmdbDailyCap: 'tmdb_daily_cap' };
+const ON_OFF = { emailCodes: 'email_codes', emailRequester: 'email_requester', emailOwner: 'email_owner' };
+
+const COLUMNS = { signupMode: 'signup_mode', tmdbProxy: 'tmdb_proxy', tmdbDailyCap: 'tmdb_daily_cap', ...ON_OFF, emailOverrideUntil: 'email_override_until' };
 const SETTINGS_CACHE_MS = 30 * 1000;
 const cache = new WeakMap(); // database binding -> { at, settings }
 
@@ -34,6 +45,8 @@ function parse(rows) {
     if (row.key === 'signup_mode' && SIGNUP_MODES.includes(row.value)) settings.signupMode = row.value;
     if (row.key === 'tmdb_proxy' && ['on', 'off'].includes(row.value)) settings.tmdbProxy = row.value;
     if (row.key === 'tmdb_daily_cap' && Number(row.value) > 0) settings.tmdbDailyCap = Number(row.value);
+    for (const [name, key] of Object.entries(ON_OFF)) if (row.key === key && ['on', 'off'].includes(row.value)) settings[name] = row.value;
+    if (row.key === 'email_override_until' && row.value && !Number.isNaN(Date.parse(row.value))) settings.emailOverrideUntil = row.value;
   }
   return settings;
 }
@@ -47,7 +60,17 @@ export async function getSettings(env, { fresh = false } = {}) {
   return settings;
 }
 
-// Checks and stores changes ({ signupMode, tmdbProxy, tmdbDailyCap }, any subset). Returns the
+// The start of the next UTC day: when the day's email count (a fixed 24-hour window) starts over.
+export function nextUtcMidnight(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
+}
+
+export function emailOverrideActive(settings, now = new Date()) {
+  return Boolean(settings.emailOverrideUntil) && Date.parse(settings.emailOverrideUntil) > now.getTime();
+}
+
+// Checks and stores changes ({ signupMode, tmdbProxy, tmdbDailyCap, emailCodes, emailRequester,
+// emailOwner, emailOverride: true | false }, any subset). Returns the
 // new settings, or throws a message (string) for a value that isn't allowed.
 export async function updateSettings(env, updates, now = new Date()) {
   const clean = {};
@@ -63,6 +86,15 @@ export async function updateSettings(env, updates, now = new Date()) {
     const cap = Number(updates.tmdbDailyCap);
     if (!Number.isInteger(cap) || cap < 100 || cap > MAX_TMDB_DAILY_CAP) throw `The daily cap must be between 100 and ${MAX_TMDB_DAILY_CAP}.`;
     clean.tmdbDailyCap = cap;
+  }
+  for (const name of Object.keys(ON_OFF)) {
+    if (updates[name] === undefined) continue;
+    if (!['on', 'off'].includes(updates[name])) throw 'Email switches are "on" or "off".';
+    clean[name] = updates[name];
+  }
+  if (updates.emailOverride !== undefined) {
+    if (typeof updates.emailOverride !== 'boolean') throw 'The email override is true or false.';
+    clean.emailOverrideUntil = updates.emailOverride ? nextUtcMidnight(now) : '';
   }
   const keys = Object.keys(clean);
   if (keys.length) {
