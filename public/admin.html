@@ -32,8 +32,12 @@
       </button>
       <h1 class="screen-title">Admin</h1>
     </div>
-    <p class="web-only admin__lede">Sign-ups, invites, accounts and limits. Only the owner's account can open this page; libraries are never shown, only counts.</p>
-    <div id="admin" class="stack admin__body"></div>
+    <!-- The quick-access list (admin.js's drawAdminNav): a sticky column on laptops, a sticky row of
+         links on phones, each with a mark when that section needs a look. -->
+    <div class="admin-layout">
+      <nav class="admin-nav" id="admin-nav" aria-label="Admin sections" hidden></nav>
+      <div id="admin" class="stack admin__body"></div>
+    </div>
   </main>
 </body>
 </html>

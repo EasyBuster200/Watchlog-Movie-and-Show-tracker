@@ -83,32 +83,7 @@ test('declining a request deletes it; the person can also withdraw it themself',
   assert.equal((await api(env, 'DELETE', '/v1/account', { token: other.token })).status, 204);
 });
 
-test('invites: single use, expire, skip the wait in approval mode, and are required in invite mode', async () => {
-  const { env, admin } = await withOwner();
-  const made = await api(env, 'POST', '/v1/admin/invites', { token: admin, body: { note: 'for Mum', days: 3 } });
-  assert.equal(made.status, 201);
-  assert.match(made.body.code, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-
-  const mum = await signUp(env, 'Mum', { inviteCode: made.body.code.toLowerCase() });
-  assert.equal(mum.body.account.status, 'active', 'an invite skips the approval');
-  const again = await signUp(env, 'Someone', { inviteCode: made.body.code });
-  assert.equal(again.status, 400);
-  assert.equal(again.body.error, 'wrong_invite');
-  const invites = (await api(env, 'GET', '/v1/admin/invites', { token: admin })).body.invites;
-  assert.equal(invites[0].usedBy, 'Mum');
-  assert.equal(invites[0].note, 'for Mum');
-
-  await api(env, 'PATCH', '/v1/admin/settings', { token: admin, body: { signupMode: 'invite' } });
-  assert.equal((await signUp(env, 'No code')).body.error, 'invite_required');
-  const fresh = (await api(env, 'POST', '/v1/admin/invites', { token: admin, body: {} })).body;
-  env.DB.sqlite.prepare("UPDATE invites SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(fresh.invite.id);
-  assert.equal((await signUp(env, 'Late', { inviteCode: fresh.code })).body.error, 'wrong_invite', 'expired');
-
-  const cancelled = (await api(env, 'POST', '/v1/admin/invites', { token: admin, body: {} })).body;
-  assert.equal((await api(env, 'DELETE', `/v1/admin/invites/${cancelled.invite.id}`, { token: admin })).status, 204);
-  assert.equal((await signUp(env, 'Cancelled', { inviteCode: cancelled.code })).body.error, 'wrong_invite');
-  assert.equal((await api(env, 'POST', '/v1/admin/invites', { token: admin, body: { days: 99 } })).status, 400);
-});
+// Invites: server/test/invites.test.js.
 
 test('closed means closed, and open lets anyone in', async () => {
   const { env, admin } = await withOwner({ signupMode: 'closed' });

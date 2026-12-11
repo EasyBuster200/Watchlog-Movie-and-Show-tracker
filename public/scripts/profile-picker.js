@@ -935,7 +935,12 @@ const SCREENS = {
   } else if (screen === 'waiting' && profileParam) {
     show('waiting', { profileId: profileParam.id });
   } else if (screen === 'create') {
-    show('create', { upgrade: params.get('upgrade') });
+    // An invite email's link (server/src/routes/admin.js): name, email and code in the #fragment,
+    // filled in, then dropped from the address bar.
+    const invite = new URLSearchParams(window.location.hash.slice(1));
+    const values = invite.get('invite') ? { displayName: invite.get('name') || '', email: invite.get('email') || '', inviteCode: invite.get('invite') } : null;
+    if (values) history.replaceState(null, '', window.location.pathname + window.location.search);
+    show('create', { upgrade: params.get('upgrade'), values });
   } else if (screen === 'signin') {
     show(screen);
   } else if (screen === 'pair') {

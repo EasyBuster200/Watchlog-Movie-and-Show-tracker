@@ -11,7 +11,9 @@
 //   POST   /v1/admin/users/:id/unsuspend
 //   POST   /v1/admin/users/:id/sign-out     signs out all its devices
 //   DELETE /v1/admin/users/:id              deletes it (also how a request is declined; emailed)
-//   GET    /v1/admin/invites                POST { note, days } -> { invite, code }
+//   GET    /v1/admin/invites                POST { name, email, days } -> { invite } (emailed)
+//   GET    /v1/admin/invites/:id/code       an unused invite's code, to show it again
+//   POST   /v1/admin/invites/:id/send       emails the same code again
 //   DELETE /v1/admin/invites/:id            an unused one
 //   GET    /v1/admin/settings               PATCH { signupMode, tmdbProxy, tmdbDailyCap, emailCodes,
 //                                           emailRequester, emailOwner ('on' | 'off'),
@@ -29,9 +31,10 @@ import {
   generatePairingCode, pairingCodeData, hashInviteCode, nowIso, cleanName, rateLimit,
 } from '../auth.js';
 import {
-  sendNotice, emailConfigured, requestApprovedEmail, requestDeclinedEmail,
-  ownTokenRequiredEmail, EMAIL_LIMITS, EMAIL_COUNTER,
+  sendEmail, sendNotice, emailConfigured, requestApprovedEmail, requestDeclinedEmail,
+  ownTokenRequiredEmail, EMAIL_LIMITS, EMAIL_COUNTER, normalizeEmail, hashEmail, inviteEmail,
 } from '../email.js';
+import { encryptToken, decryptToken } from '../tokenVault.js';
 import { requireAdmin, isAdmin, adminIds, audit } from '../admin.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { pushConfigured } from '../push.js';
@@ -225,33 +228,102 @@ route('DELETE', '/admin/users/:id', async ({ request, env, params, ctx }) => {
 
 // ---------- Invites ----------
 
+// Decided with the user: an invite is made for a person, a name and an email. The code is
+// emailed to them (never shown when it's made), works only with that address, and stays
+// readable for the owner while it's unused (Show, stored encrypted), with Send again. An email
+// that already has an account gets nothing. Invites from before (migration 0015) have neither.
+// `name` is the old `note` column.
+const INVITE_RESENDS = [5, DAY]; // Send again, per invite per day
+
 function inviteJson(row) {
-  return { id: row.id, note: row.note, createdAt: row.createdAt, expiresAt: row.expiresAt, usedAt: row.usedAt, usedBy: row.usedByName || null };
+  return {
+    id: row.id, name: row.note, email: row.email || null, createdAt: row.createdAt, expiresAt: row.expiresAt,
+    usedAt: row.usedAt, usedBy: row.usedByName || null, sentAt: row.sentAt || null, hasCode: Boolean(row.codeEnc),
+  };
 }
+
+const INVITE_COLUMNS = `i.id, i.note, i.email, i.code_enc AS codeEnc, i.sent_at AS sentAt, i.created_at AS createdAt,
+       i.expires_at AS expiresAt, i.used_at AS usedAt, a.display_name AS usedByName`;
 
 route('GET', '/admin/invites', async ({ request, env }) => {
   await requireAdmin(request, env);
   const { results } = await env.DB.prepare(
-    `SELECT i.id, i.note, i.created_at AS createdAt, i.expires_at AS expiresAt, i.used_at AS usedAt, a.display_name AS usedByName
-       FROM invites i LEFT JOIN accounts a ON a.id = i.used_by
+    `SELECT ${INVITE_COLUMNS} FROM invites i LEFT JOIN accounts a ON a.id = i.used_by
       ORDER BY i.created_at DESC LIMIT 200`
   ).all();
   return json({ invites: results.map(inviteJson) });
 });
+
+// The link in the invite email: Create account with everything filled in (profile-picker.js).
+function inviteLink(request, { name, email, code }) {
+  const fragment = new URLSearchParams({ invite: code, email, name }).toString();
+  return `${new URL(request.url).origin}/profile-picker.html?screen=create#${fragment}`;
+}
+
+async function sendInvite(env, request, { id, name, email, code, expiresAt }) {
+  await sendEmail(env, { to: email, ...inviteEmail({ name, code, link: inviteLink(request, { name, email, code }), expiresAt }) }, { kind: 'requester' });
+  await env.DB.prepare('UPDATE invites SET sent_at = ? WHERE id = ?').bind(nowIso(), id).run();
+}
+
+// An unused, unexpired invite with an email and a stored code (Show and Send again need one).
+async function openInvite(env, id) {
+  const row = await env.DB.prepare(
+    `SELECT ${INVITE_COLUMNS}, i.expires_at > ? AS live FROM invites i LEFT JOIN accounts a ON a.id = i.used_by WHERE i.id = ?`
+  ).bind(nowIso(), id).first();
+  if (!row || row.usedAt) throw new ApiError(404, 'not_found', 'No unused invite has that id.');
+  if (!row.live) throw new ApiError(400, 'invite_expired', 'That invite has expired. Make a new one.');
+  if (!row.codeEnc) throw new ApiError(400, 'no_code', "That invite was made before codes were kept, so it can't be shown or sent.");
+  const code = await decryptToken(env, row.id, row.codeEnc);
+  if (!code) throw new ApiError(500, 'code_unreadable', "That invite's code can't be read (the TOKEN_ENCRYPTION_KEY secret changed). Cancel it and make a new one.");
+  return { row, code };
+}
 
 route('POST', '/admin/invites', async ({ request, env }) => {
   const { account: admin } = await requireAdmin(request, env);
   const body = await readJson(request);
   const days = body.days === undefined ? INVITE_DAYS_DEFAULT : Number(body.days);
   if (!Number.isInteger(days) || days < 1 || days > INVITE_DAYS_MAX) throw new ApiError(400, 'invalid_days', `An invite lasts 1 to ${INVITE_DAYS_MAX} days.`);
-  const note = cleanName(body.note, { max: 60 });
-  const code = generatePairingCode();
+  const name = cleanName(body.name, { max: 60 });
+  if (!name) throw new ApiError(400, 'name_required', "Enter the person's name.");
+  const email = normalizeEmail(body.email);
+  if (!email) throw new ApiError(400, 'invalid_email', "That doesn't look like an email address.");
+  if (!emailConfigured(env)) throw new ApiError(503, 'email_unavailable', "Email isn't set up on this server, so the invite can't be sent.");
+  const emailHash = await hashEmail(email);
+  const existing = await env.DB.prepare('SELECT display_name AS displayName FROM accounts WHERE email_hash = ?').bind(emailHash).first();
+  if (existing) throw new ApiError(409, 'email_registered', `That email already has an account (${existing.displayName}), so no invite was made.`);
   const now = new Date();
-  const invite = { id: crypto.randomUUID(), note, createdAt: nowIso(now), expiresAt: new Date(now.getTime() + days * DAY * 1000).toISOString(), usedAt: null };
-  await env.DB.prepare('INSERT INTO invites (id, code_hash, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(invite.id, await hashInviteCode(pairingCodeData(code)), note, invite.createdAt, invite.expiresAt).run();
-  await audit(env, admin.id, 'invite.create', invite.id, { note, days });
-  return json({ invite: inviteJson(invite), code }, 201);
+  const open = await env.DB.prepare('SELECT id FROM invites WHERE email_hash = ? AND used_at IS NULL AND expires_at > ?').bind(emailHash, nowIso(now)).first();
+  if (open) throw new ApiError(409, 'invite_exists', 'That email already has an unused invite. Send it again from the list, or cancel it first.');
+
+  const code = generatePairingCode();
+  const invite = { id: crypto.randomUUID(), note: name, email, createdAt: nowIso(now), expiresAt: new Date(now.getTime() + days * DAY * 1000).toISOString(), usedAt: null };
+  const codeEnc = await encryptToken(env, invite.id, code);
+  await env.DB.prepare('INSERT INTO invites (id, code_hash, note, email, email_hash, code_enc, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(invite.id, await hashInviteCode(pairingCodeData(code)), name, email, emailHash, codeEnc, invite.createdAt, invite.expiresAt).run();
+  try {
+    await sendInvite(env, request, { id: invite.id, name, email, code, expiresAt: invite.expiresAt });
+  } catch (error) {
+    // Nobody could use it without the email, so it isn't kept.
+    await env.DB.prepare('DELETE FROM invites WHERE id = ?').bind(invite.id).run();
+    throw error;
+  }
+  await audit(env, admin.id, 'invite.create', invite.id, { name, days });
+  return json({ invite: inviteJson({ ...invite, codeEnc, sentAt: nowIso() }) }, 201);
+});
+
+route('GET', '/admin/invites/:id/code', async ({ request, env, params }) => {
+  await requireAdmin(request, env);
+  const { code } = await openInvite(env, params.id);
+  return json({ code });
+});
+
+route('POST', '/admin/invites/:id/send', async ({ request, env, params }) => {
+  const { account: admin } = await requireAdmin(request, env);
+  const { row, code } = await openInvite(env, params.id);
+  await rateLimit(env, `admin:invite-resend:${row.id}`, ...INVITE_RESENDS);
+  await sendInvite(env, request, { id: row.id, name: row.note, email: row.email, code, expiresAt: row.expiresAt });
+  await audit(env, admin.id, 'invite.send', row.id, { name: row.note });
+  return json({ ok: true });
 });
 
 route('DELETE', '/admin/invites/:id', async ({ request, env, params }) => {
