@@ -327,7 +327,6 @@ function renderImport({ error: message = '' } = {}) {
   const error = errorLine();
   error.show(message);
   authEl.appendChild(error);
-  authEl.appendChild(promptLine('Starting fresh?', 'Back to profiles', () => show('home')));
 }
 
 importInput.addEventListener('change', async () => {
