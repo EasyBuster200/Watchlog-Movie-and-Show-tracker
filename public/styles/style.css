@@ -764,6 +764,31 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .tmdb-howto a { color: var(--accent-text); }
 .tmdb-token__lead { text-align: left; }
 .admin-token-pill { margin-left: 6px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* The admin page's quick-access list (admin.js's drawAdminNav). Phones: a sticky row of links
+   under the title, scrolling sideways; laptops (below): a sticky column, like Settings'. */
+.admin-nav {
+  position: sticky; top: env(safe-area-inset-top); z-index: 5; display: flex; gap: 8px; overflow-x: auto;
+  margin: 0 -16px; padding: 8px 16px; background: var(--bg-page); scrollbar-width: none;
+}
+.admin-nav[hidden] { display: none; }
+.admin-nav::-webkit-scrollbar { display: none; }
+.admin-nav__link {
+  display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; padding: 6px 12px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--bg-card);
+  font-size: 13px; font-weight: 500; color: var(--text-secondary); text-decoration: none; white-space: nowrap;
+}
+.admin-nav__link.is-on { background: var(--accent-subtle); border-color: transparent; color: var(--accent-text); }
+.admin-nav__link--alert { color: var(--text-primary); }
+.admin-nav__link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.admin-nav__dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--rating); }
+.admin-layout { display: flex; flex-direction: column; gap: var(--space-4); }
+/* Jumping to a section keeps its heading clear of the sticky row (laptops: of the TopNav). */
+.admin section[id] { scroll-margin-top: 64px; }
+.admin-invite__code { margin-top: 2px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; letter-spacing: 0.04em; color: var(--text-primary); }
+.admin-invite { flex-wrap: wrap; }
+.admin-invite .settings-row__text { flex: 1 1 160px; }
 .dialog-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 21px; color: var(--text-secondary); }
 .auth__or { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; color: var(--text-muted); }
 .auth__or::before, .auth__or::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle); }
@@ -1036,6 +1061,8 @@ button.settings-row:disabled { cursor: default; opacity: 0.55; background: none;
 .admin-section__head { display: flex; align-items: center; gap: 12px; }
 .admin-request { flex-wrap: wrap; padding: 14px; }
 .admin-request .settings-row__text { flex: 1 1 160px; }
+/* Decline, Approve, own token needed and Approve: they wrap on a phone rather than run off the edge. */
+.admin-request .admin-row__actions, .admin-invite .admin-row__actions { flex-wrap: wrap; flex-shrink: 1; }
 .admin-row--quiet .settings-row__label { color: var(--text-secondary); font-weight: 400; }
 .admin-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .admin-mode-text { margin: 0; font-size: 13px; }
@@ -1597,7 +1624,6 @@ a.tt-btn { text-decoration: none; }
   /* ---------- Laptop Admin (PR 4: the design's WebAdmin) ---------- */
   html:not(.is-native) .admin .tt-crumbs { margin-bottom: -16px; }
   html:not(.is-native) .admin .screen-title { font-size: 36px; line-height: 44px; }
-  html:not(.is-native) .has-shell .admin__lede.web-only { margin: -16px 0 0; font-size: 14px; line-height: 20px; color: var(--text-secondary); }
   html:not(.is-native) .has-shell .admin__body { gap: 32px; padding-top: 8px; }
   html:not(.is-native) .admin-glance { display: flex; flex-direction: column; gap: 12px; }
   html:not(.is-native) .admin-glance .admin-note { margin: 0; font-size: 13px; color: var(--text-muted); }
@@ -1608,6 +1634,17 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .admin-stat span { font-size: 13px; color: var(--text-secondary); }
   html:not(.is-native) .admin-stat__bar { margin-top: 8px; }
   html:not(.is-native) .admin-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
+  /* The quick-access column beside it; below 1280px the side column moves under the main one, so
+     the main column keeps room for its tables. */
+  html:not(.is-native) .has-shell .admin-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 40px; align-items: start; }
+  html:not(.is-native) .has-shell .admin-nav { top: 96px; flex-direction: column; gap: 2px; margin: 0; padding: 0; overflow: visible; background: none; }
+  html:not(.is-native) .has-shell .admin-nav__link { justify-content: space-between; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; font-size: 14px; }
+  html:not(.is-native) .has-shell .admin-nav__link:hover { background: var(--bg-card); color: var(--text-primary); }
+  html:not(.is-native) .has-shell .admin-nav__link.is-on { background: var(--accent-subtle); color: var(--accent-text); }
+  html:not(.is-native) .has-shell .admin section[id] { scroll-margin-top: 88px; }
+  @media (max-width: 1279px) {
+    html:not(.is-native) .admin-grid { grid-template-columns: minmax(0, 1fr); }
+  }
   html:not(.is-native) .admin-main, html:not(.is-native) .admin-aside { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
   html:not(.is-native) .admin .admin-btn { padding: 0 16px; }
   html:not(.is-native) .admin-row__actions { gap: 12px; }

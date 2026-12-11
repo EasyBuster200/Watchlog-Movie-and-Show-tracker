@@ -128,7 +128,7 @@ async function signupMode(env) {
 async function usableInvite(env, code, now) {
   const data = pairingCodeData(code);
   if (!data) return null;
-  const row = await env.DB.prepare('SELECT id FROM invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?')
+  const row = await env.DB.prepare('SELECT id, email_hash AS emailHash FROM invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?')
     .bind(await hashInviteCode(data), now).first();
   return row || null;
 }
@@ -213,6 +213,10 @@ route('POST', '/accounts', async ({ request, env, ctx }) => {
   // The email, proven by the code sent to it (POST /email-codes).
   const email = normalizeEmail(body.email);
   if (!email) throw INVALID_EMAIL();
+  // An invite made for a person only works with their address (routes/admin.js).
+  if (invite && invite.emailHash && invite.emailHash !== await hashEmail(email)) {
+    throw new ApiError(400, 'invite_other_email', 'That invite is for a different email address. Use the address it was sent to.');
+  }
   const { emailHash } = await useEmailCode(env, 'signup', email, body.emailCode);
   if (await accountIdByEmail(env, email)) throw EMAIL_TAKEN();
 

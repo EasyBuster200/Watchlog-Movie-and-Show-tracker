@@ -8,6 +8,11 @@
 // and daily cap, emails (today's count, lifting the 70 for the day, switches), and the activity
 // log. People's libraries are never shown: counts only.
 //
+// A quick-access list of the sections (drawAdminNav, decided with the user, like Settings'): a
+// sticky column on laptops, a sticky row of links on phones, with a count or a mark on sections
+// that need a look (adminAlerts): people asking to join, new feedback, server errors, and emails,
+// usage, TMDB or backups near a limit.
+//
 // Two layouts from the same pieces (the design's Admin and WebAdmin): one column on phones;
 // on laptops (media.js's isLaptopLayout) the browser shell, a stats strip, then requests,
 // accounts and activity as tables in the main column, and the sign-up mode (option cards),
@@ -28,7 +33,7 @@ const SIGNUP_MODE_TEXT = {
 
 const ACTION_TEXT = {
   approve: 'Approved', decline: 'Declined', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
-  'sign-out': 'Signed out', 'tmdb-mode': 'Changed TMDB token', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.cancel': 'Cancelled an invite', 'feedback.update': 'Updated feedback', 'feedback.delete': 'Deleted feedback', settings: 'Changed settings', backup: 'Backed up',
+  'sign-out': 'Signed out', 'tmdb-mode': 'Changed TMDB token', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.send': 'Sent an invite again', 'invite.cancel': 'Cancelled an invite', 'feedback.update': 'Updated feedback', 'feedback.delete': 'Deleted feedback', settings: 'Changed settings', backup: 'Backed up',
 };
 
 function adminRequest(method, path, body) {
@@ -134,7 +139,7 @@ async function findAdminProfile() {
 // where the same device turns on episode, release and recap notifications.
 
 function renderPush(serverHasPush) {
-  const { wrap, card } = section('This device');
+  const { wrap, card } = section('This device', 'device');
   if (!serverHasPush) {
     card.appendChild(row('Notifications', 'Not set up on the server yet (the VAPID keys, see docs/DEVELOPMENT.md).'));
     return wrap;
@@ -251,7 +256,7 @@ function renderNumbers(overview) {
 
 // Phone: chips and the chosen mode's description. Laptop: OptionCards.
 function renderSignupMode(settings) {
-  const { wrap, card } = section('Who can join');
+  const { wrap, card } = section('Who can join', 'signup');
   const pick = mode => act(() => adminRequest('PATCH', '/settings', { signupMode: mode }));
   if (web) {
     card.classList.add('admin-modes');
@@ -292,48 +297,115 @@ function inviteStatus(invite) {
   return `Unused · expires ${new Date(invite.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
 }
 
-async function newInvite() {
-  const note = await promptDialog({ title: 'New invite', label: 'Who is it for? (only you see this)', placeholder: 'e.g. Mum', confirmLabel: 'Make invite' });
-  if (note === null) return;
-  const made = await act(() => adminRequest('POST', '/invites', { note, days: 7 }), "Couldn't make the invite");
-  if (!made) return;
-  const { overlay, modal } = openDialog();
-  modal.appendChild(el('h2', null, 'Invite code'));
-  modal.appendChild(el('p', null, 'Send this to them. In Watchlog: Create an account, then enter it as the invite code. It works once, for 7 days.'));
-  modal.appendChild(el('div', 'code-display', made.code));
-  const status = el('p', 'settings-row__sub');
-  modal.appendChild(status);
-  const actions = el('div', 'confirm-actions');
-  const copy = dialogButton('Copy', 'secondary');
-  copy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(made.code); status.textContent = 'Copied.'; } catch (err) { status.textContent = 'Select the code and copy it.'; }
+// Decided with the user: an invite is for a person. Their name and email; the server emails
+// them the code and a link that fills everything in, and the code only works with that address.
+// An email that already has an account gets nothing (the dialog says so).
+function newInvite() {
+  return new Promise(resolve => {
+    const { overlay, modal } = openDialog();
+    const form = el('form', 'dialog-form');
+    form.appendChild(el('h2', null, 'New invite'));
+    form.appendChild(el('p', null, "They get an email with a code that lets them straight in. It works once, with that address only, for 7 days."));
+    const nameField = buildTextField({ label: 'Name', icon: 'user', placeholder: 'e.g. Mum', maxLength: 60 });
+    const emailField = buildTextField({ label: 'Email', type: 'email', icon: 'mail', placeholder: 'them@example.com', autocomplete: 'off', inputMode: 'email' });
+    const error = el('p', 'auth-error');
+    error.hidden = true;
+    const actions = el('div', 'confirm-actions');
+    const close = result => { overlay.remove(); resolve(result); };
+    const cancel = dialogButton('Cancel', 'secondary');
+    cancel.addEventListener('click', () => close(null));
+    const send = dialogButton('Send invite', 'primary');
+    send.type = 'submit';
+    actions.append(cancel, send);
+    form.append(nameField, emailField, error, actions);
+    modal.appendChild(form);
+    nameField.input.focus();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const name = nameField.input.value.trim();
+      const email = emailField.input.value.trim();
+      nameField.setError(name ? null : 'Enter their name.');
+      emailField.setError(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? null : 'Enter their email address.');
+      if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+      error.hidden = true;
+      send.disabled = true;
+      send.textContent = 'Sending…';
+      try {
+        const made = await adminRequest('POST', '/invites', { name, email, days: 7 });
+        close(made);
+        await confirmDialog({ title: 'Invite sent', message: `${name} has an email at ${made.invite.email} with their code. You can show it or send it again from Invites while it's unused.`, confirmLabel: 'OK', cancelLabel: null });
+        await render();
+      } catch (err) {
+        error.textContent = err.message || "Couldn't send the invite. Try again.";
+        error.hidden = false;
+        send.disabled = false;
+        send.textContent = 'Send invite';
+      }
+    });
   });
-  const done = dialogButton('Done', 'primary');
-  done.addEventListener('click', () => overlay.remove());
-  actions.appendChild(copy);
-  actions.appendChild(done);
-  modal.appendChild(actions);
 }
 
-// The codes are stored hashed, so an invite can only be copied when it's made (newInvite);
-// the list offers Cancel only.
+// An unused invite's code, hidden until Show (GET /invites/:id/code; it's kept encrypted).
+function inviteCodeRow(invite) {
+  const r = row(invite.name || 'Invite', [invite.email, inviteStatus(invite)].filter(Boolean).join(' · '));
+  const text = r.querySelector('.settings-row__text');
+  const codeEl = el('span', 'admin-invite__code', '••••-••••');
+  text.appendChild(codeEl);
+  const box = el('span', 'admin-row__actions');
+  let shown = false;
+  const show = smallButton('Show', 'pill', async () => {
+    if (shown) {
+      codeEl.textContent = '••••-••••';
+      show.textContent = 'Show';
+      shown = false;
+      return;
+    }
+    try {
+      const { code } = await adminRequest('GET', `/invites/${invite.id}/code`);
+      codeEl.textContent = code;
+      show.textContent = 'Hide';
+      shown = true;
+    } catch (err) {
+      await confirmDialog({ title: "Couldn't show it", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: null });
+    }
+  });
+  const again = smallButton('Send again', 'pill', async () => {
+    const ok = await confirmDialog({ title: `Send ${invite.name || 'the invite'} the email again?`, message: `The same code goes to ${invite.email}.`, confirmLabel: 'Send again' });
+    if (!ok) return;
+    const sent = await act(() => adminRequest('POST', `/invites/${invite.id}/send`), "Couldn't send it");
+    if (sent) await confirmDialog({ title: 'Sent', message: `It's on its way to ${invite.email}.`, confirmLabel: 'OK', cancelLabel: null });
+  });
+  const cancel = smallButton('Cancel', 'pill', () => act(() => adminRequest('DELETE', `/invites/${invite.id}`)));
+  box.append(show, again, cancel);
+  r.appendChild(box);
+  r.classList.add('admin-invite');
+  return r;
+}
+
+// Unused invites with their codes first (Show, Send again, Cancel), then used and expired ones.
+// Invites made before codes were kept (migration 0015) can only be cancelled.
 function renderInvites(invites) {
-  const { wrap, head, card } = section('Invites');
+  const { wrap, head, card } = section('Invites', 'invites');
   if (web) {
     head.appendChild(smallButton('New invite', 'primary', newInvite));
   } else {
-    card.appendChild(row('New invite', 'A single-use code that lets someone straight in', [smallButton('Make one', 'primary', newInvite)]));
+    card.appendChild(row('New invite', 'Email someone a code that lets them straight in', [smallButton('Invite', 'primary', newInvite)]));
   }
-  const shown = invites.slice(0, 30);
+  const isOpen = invite => !invite.usedAt && Date.parse(invite.expiresAt) > Date.now();
+  const shown = [...invites.filter(isOpen), ...invites.filter(i => !isOpen(i))].slice(0, 30);
   shown.forEach(invite => {
-    const unused = !invite.usedAt && Date.parse(invite.expiresAt) > Date.now();
-    card.appendChild(row(invite.note || 'Invite', inviteStatus(invite), unused ? [
+    if (isOpen(invite) && invite.hasCode) {
+      card.appendChild(inviteCodeRow(invite));
+      return;
+    }
+    const sub = [invite.email, inviteStatus(invite), isOpen(invite) ? 'code not kept' : null].filter(Boolean).join(' · ');
+    card.appendChild(row(invite.name || 'Invite', sub, isOpen(invite) ? [
       smallButton('Cancel', 'pill', () => act(() => adminRequest('DELETE', `/invites/${invite.id}`))),
     ] : []));
   });
   if (web) {
     if (!shown.length) card.appendChild(row('No invites yet', null));
-    wrap.appendChild(el('p', 'admin-note', 'Single-use codes that let someone straight in. They expire after 7 days.'));
+    wrap.appendChild(el('p', 'admin-note', 'Emailed to the person; each works once, with their address only, for 7 days.'));
   }
   return wrap;
 }
@@ -408,7 +480,7 @@ function userActionsRow(user) {
 
 function renderUsers(users) {
   const others = users.filter(u => u.status !== 'pending');
-  const { wrap, card } = section(`Accounts (${others.length})`);
+  const { wrap, card } = section(`Accounts (${others.length})`, 'accounts');
   if (web) {
     card.classList.add('admin-table', 'admin-table--users');
     const head = el('div', 'admin-trow admin-trow--head');
@@ -443,7 +515,7 @@ function renderUsers(users) {
 }
 
 function renderTmdb(settings) {
-  const { wrap, card } = section(web ? 'TMDB' : 'Movie and show information (TMDB)');
+  const { wrap, card } = section(web ? 'TMDB' : 'Movie and show information (TMDB)', 'tmdb');
   const r = row(web ? 'For online accounts' : 'TMDB for online accounts', settings.tmdbProxy === 'on' ? 'On: online accounts use your TMDB token' : 'Paused: online accounts get no posters or details');
   r.appendChild(buildSwitch('TMDB for online accounts', settings.tmdbProxy === 'on', on => act(() => adminRequest('PATCH', '/settings', { tmdbProxy: on ? 'on' : 'off' }))));
   card.appendChild(r);
@@ -550,7 +622,7 @@ async function backUpNow(button) {
 }
 
 function renderBackups(overview) {
-  const { wrap, card } = section('Backups');
+  const { wrap, card } = section('Backups', 'backups');
   const last = overview.lastBackup;
   const sub = last
     ? `Last: ${last.at ? when(last.at) : backupFileName(last.key)}${last.bytes ? ` · ${formatBytes(last.bytes)}` : ''}. Weekly on Sundays, 03:00 UTC.`
@@ -573,7 +645,7 @@ function activityText(entry) {
 }
 
 function renderActivity(entries) {
-  const { wrap, card } = section('Activity');
+  const { wrap, card } = section('Activity', 'activity');
   if (!entries.length) {
     card.appendChild(row('Nothing yet', null));
     return wrap;
@@ -678,6 +750,7 @@ async function loadUsage(card, updated, fresh) {
     updated.textContent = `Updated ${when(lastUsage.fetchedAt)} · days in UTC`;
     const errors = document.getElementById('server-errors');
     if (errors) errors.replaceWith(renderErrors(lastUsage.errors));
+    drawAdminNav();
   } catch (err) {
     card.innerHTML = '';
     card.appendChild(row("Couldn't load usage", err.message || 'Try again.'));
@@ -699,6 +772,7 @@ function renderErrors(errors) {
     lastUsage = { ...lastUsage, errors: [] };
     const current = document.getElementById('server-errors');
     if (current) current.replaceWith(renderErrors([]));
+    drawAdminNav();
   }));
   errors.forEach(e => card.appendChild(row(e.source, `${e.message} · ${when(e.at)}`)));
   return wrap;
@@ -801,6 +875,113 @@ function renderFeedback(feedback) {
   return wrap;
 }
 
+// ---------- The quick-access list ----------
+
+const ADMIN_NAV_LABELS = {
+  device: 'This device', requests: 'Asking to join', feedback: 'Feedback', usage: 'Usage', accounts: 'Accounts',
+  activity: 'Activity', 'server-errors': 'Server errors', signup: 'Who can join', invites: 'Invites', tmdb: 'TMDB',
+  emails: 'Emails', backups: 'Backups',
+};
+const BACKUP_STALE_DAYS = 8;
+let lastAdminData = null;
+
+// Any free-plan meter at 80% or more (the same numbers as fillUsage).
+function usageIsHigh(usage) {
+  if (!usage) return false;
+  const { limits, cloudflare: cf, storage, app } = usage;
+  const pairs = [];
+  if (cf.workers) pairs.push([cf.workers.requestsToday, limits.workersRequestsPerDay]);
+  if (cf.d1) pairs.push([cf.d1.rowsReadToday, limits.d1RowsReadPerDay], [cf.d1.rowsWrittenToday, limits.d1RowsWrittenPerDay]);
+  if (cf.r2) pairs.push([cf.r2.classA, limits.r2ClassAPerMonth], [cf.r2.classB, limits.r2ClassBPerMonth]);
+  if (storage.databaseBytes != null) pairs.push([storage.databaseBytes, limits.d1DatabaseBytes]);
+  if (storage.backups) pairs.push([storage.backups.bytes, limits.r2StorageBytes]);
+  if (app.tmdbDailyCap) pairs.push([app.tmdbToday, app.tmdbDailyCap]);
+  return pairs.some(([value, max]) => max && value / max >= 0.8);
+}
+
+// What needs a look, per section id: { count } (a number badge) or { note } (a mark, the words
+// in its tooltip).
+function adminAlerts({ overview, users, feedback }) {
+  const alerts = {};
+  const pending = users.filter(u => u.status === 'pending').length;
+  if (pending) alerts.requests = { count: pending, note: `${pending} waiting` };
+  if (feedback && feedback.newCount) alerts.feedback = { count: feedback.newCount, note: `${feedback.newCount} new` };
+  if (lastUsage && lastUsage.errors && lastUsage.errors.length) alerts['server-errors'] = { count: lastUsage.errors.length, note: `${lastUsage.errors.length} recorded` };
+  if (usageIsHigh(lastUsage)) alerts.usage = { note: 'Something is at 80% or more of its free limit' };
+  const emails = overview.emails;
+  if (emails && (emails.configured === false || emails.today >= emails.othersPerDay)) {
+    alerts.emails = { note: emails.configured === false ? "Email isn't set up" : `${emails.today} sent today` };
+  }
+  const settings = overview.settings;
+  if (settings.tmdbProxy !== 'on') alerts.tmdb = { note: 'Paused' };
+  else if (settings.tmdbDailyCap && overview.tmdbToday / settings.tmdbDailyCap >= 0.8) alerts.tmdb = { note: 'Near the daily cap' };
+  const last = overview.lastBackup;
+  const lastAt = last && last.at ? Date.parse(last.at) : null;
+  if (!last || (lastAt && Date.now() - lastAt > BACKUP_STALE_DAYS * 24 * 3600 * 1000)) {
+    alerts.backups = { note: last ? `None in ${BACKUP_STALE_DAYS} days` : 'None yet' };
+  }
+  return alerts;
+}
+
+// The list follows the page's own order (laptops: the main column, then the side column).
+function drawAdminNav() {
+  const nav = document.getElementById('admin-nav');
+  if (!nav || !lastAdminData) return;
+  const alerts = adminAlerts(lastAdminData);
+  nav.innerHTML = '';
+  adminEl.querySelectorAll('section[id]').forEach(sectionEl => {
+    const label = ADMIN_NAV_LABELS[sectionEl.id];
+    if (!label) return;
+    const link = el('a', 'admin-nav__link');
+    link.href = `#${sectionEl.id}`;
+    link.appendChild(el('span', 'admin-nav__label', label));
+    const alert = alerts[sectionEl.id];
+    if (alert) {
+      link.classList.add('admin-nav__link--alert');
+      const mark = alert.count ? el('span', 'tt-badge', String(alert.count)) : el('span', 'admin-nav__dot');
+      mark.setAttribute('aria-hidden', 'true');
+      link.title = alert.note;
+      link.appendChild(mark);
+      link.appendChild(el('span', 'visually-hidden', ` (${alert.note})`));
+    }
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      sectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      history.replaceState(null, '', link.href);
+    });
+    nav.appendChild(link);
+  });
+  nav.hidden = !nav.children.length;
+  markAdminNav();
+}
+
+// Marks the section being read (as Settings' initSectionNav does).
+function markAdminNav() {
+  const nav = document.getElementById('admin-nav');
+  if (!nav || nav.hidden) return;
+  const links = [...nav.querySelectorAll('a')];
+  const offset = web ? 120 : 140;
+  let current = links[0];
+  links.forEach(link => {
+    const target = document.getElementById(link.getAttribute('href').slice(1));
+    if (target && target.getBoundingClientRect().top <= offset) current = link;
+  });
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) current = links[links.length - 1];
+  links.forEach(link => {
+    const on = link === current;
+    link.classList.toggle('is-on', on);
+    if (on) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current');
+  });
+  // Phones: keep the current link in view in the sideways row.
+  if (!web && current && current.dataset.shown !== '1') {
+    links.forEach(link => { delete link.dataset.shown; });
+    current.dataset.shown = '1';
+    nav.scrollTo({ left: Math.max(0, current.offsetLeft - 16), behavior: 'smooth' });
+  }
+}
+
+window.addEventListener('scroll', () => markAdminNav(), { passive: true });
+
 // ---------- Drawing the page ----------
 
 async function render() {
@@ -839,6 +1020,8 @@ async function render() {
       renderErrors(lastUsage && lastUsage.errors),
     );
   }
+  lastAdminData = { overview, users, feedback };
+  drawAdminNav();
   window.scrollTo(0, scroll);
   const target = { '#requests': 'requests', '#feedback': 'feedback', '#emails': 'emails' }[window.location.hash];
   if (target && !render.scrolled) {

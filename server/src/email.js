@@ -299,6 +299,27 @@ ${TMDB_TOKEN_STEPS}${SIGN_OFF}`,
   };
 }
 
+// An invite the owner made for this person (routes/admin.js): the code, and a link that opens
+// Create account with their name, email and the code filled in (in the #fragment, so it never
+// reaches a server log).
+export function inviteEmail({ name, code, link, expiresAt }) {
+  const until = new Date(expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return {
+    subject: "You're invited to Watchlog",
+    text: `Hi ${name},
+
+You're invited to Watchlog, an app for keeping track of the shows and movies you watch.
+
+Make your account here (your name, email and invite code are filled in):
+${link}
+
+Or open Watchlog, choose "Create an account", use this email address and enter the invite code:
+${code}
+
+The invite works once, with this email address only, until ${until}.${SIGN_OFF}`,
+  };
+}
+
 export function requestDeclinedEmail(displayName) {
   return {
     subject: 'Your Watchlog request',

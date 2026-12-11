@@ -1,5 +1,7 @@
-// Saved TMDB tokens (an online account that has to use its own; routes/tmdbToken.js) are
-// encrypted with AES-GCM under the TOKEN_ENCRYPTION_KEY Worker secret: 32 random bytes in
+// Saved TMDB tokens (an online account that has to use its own; routes/tmdbToken.js), and the
+// codes of invites made for a person (routes/admin.js, so the owner can show an unused one again;
+// the invite id is the additional data) are encrypted with AES-GCM under the
+// TOKEN_ENCRYPTION_KEY Worker secret: 32 random bytes in
 // base64, a different value for production and previews, never in the repo. So a copy of the
 // database (the R2 backups, Time Travel, an export) holds no usable tokens. The account id is
 // the additional data, so a value moved to another account doesn't decrypt.
@@ -37,7 +39,7 @@ async function vaultKey(env) {
   }
   if (!raw || raw.length !== 32) {
     if (env.TOKEN_ENCRYPTION_KEY) console.error('TOKEN_ENCRYPTION_KEY must be 32 bytes in base64');
-    throw new ApiError(503, 'token_storage_unavailable', "This server isn't set up to save TMDB tokens yet. Ask the owner of this Watchlog.");
+    throw new ApiError(503, 'token_storage_unavailable', "This server isn't set up to store this safely yet (the TOKEN_ENCRYPTION_KEY secret is missing). Ask the owner of this Watchlog.");
   }
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }

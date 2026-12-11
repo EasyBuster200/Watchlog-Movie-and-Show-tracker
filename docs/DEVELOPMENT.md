@@ -416,8 +416,19 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
 - **Pending accounts** have a key and a session, but every route except `GET`/`DELETE
   /v1/account` and `DELETE /v1/session` answers `403 account_pending`. The app shows them a
   "Waiting for approval" screen. Declining deletes the account.
-- **Invites:** `XXXX-XXXX` codes (stored hashed), single use, 1 to 30 days, with a note only the
-  owner sees.
+- **Invites** (decided with the user; migration `0015_invite_emails.sql`): made for a person,
+  `POST /v1/admin/invites { name, email, days }`. The `XXXX-XXXX` code is emailed to them
+  (`inviteEmail`, kind `requester`) with a link that opens Create account with their name, email
+  and code filled in (in the `#fragment`, so it never reaches a server log; the picker drops it
+  from the address bar), and is never in the reply. It works once, only with that address
+  (`400 invite_other_email`), for 1 to 30 days (7 from the page). An email that already has an
+  account gets nothing (`409 email_registered`), nor one with an unused invite
+  (`409 invite_exists`). If the email can't be sent, the invite isn't kept. The code is stored
+  hashed (to check it) and encrypted with `TOKEN_ENCRYPTION_KEY` (`tokenVault.js`, the invite
+  id as additional data) so the owner can see it again while it's unused:
+  `GET /v1/admin/invites/:id/code` (the page's Show) and `POST /v1/admin/invites/:id/send`
+  (Send again, the same code, 5 a day per invite). Invites made before 0015 have no email or
+  stored code: they work for anyone and can only be cancelled.
 - **Users:** approve, decline, sign out every device, suspend (signed out everywhere, can't sign
   in), unsuspend, delete. Admin accounts can't be changed from the page. The page shows counts,
   never anyone's library. Approving or declining a request emails the person the answer
@@ -426,6 +437,12 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
 - **TMDB proxy:** an on/off switch and the daily cap (settings `tmdb_proxy`, `tmdb_daily_cap`),
   on top of the `TMDB_PROXY` var.
 - **Audit log:** every admin action, shown under Activity.
+- **Quick-access list** (`admin.js`'s `drawAdminNav`, decided with the user): every section
+  in the page's order, a sticky column on laptops (below 1280px the side column moves under the
+  main one, so the main column keeps room) and a sticky sideways row on phones, the section in
+  view marked. `adminAlerts` puts a count on Asking to join, Feedback (new) and Server errors,
+  and a mark on Usage (anything at 80%+), Emails (70+ today, or not set up), TMDB (paused or 80%
+  of the cap) and Backups (none, or none in 8 days).
 - **Usage** (`server/src/usage.js`, `GET /v1/admin/usage`, cached 10 minutes, `?fresh=1` for the
   page's Refresh): a meter per free-plan limit (`FREE_LIMITS`, days in UTC). Cloudflare's own
   numbers come from its GraphQL Analytics API in one request, with the `USAGE_API_TOKEN`
