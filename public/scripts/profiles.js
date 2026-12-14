@@ -148,10 +148,10 @@ async function validateTmdbApiKey(key) {
     if (/^[0-9a-f]{32}$/i.test(trimmed)) {
       return {
         ok: false,
-        message: 'That looks like the short "API Key". This app needs the long "API Read Access Token" from the same page (themoviedb.org/settings/api).',
+        message: 'That looks like the short "API Key". This app needs the long "API Read Access Token" from the same page (themoviedb.org, Settings → API).',
       };
     }
-    return { ok: false, message: 'TMDB rejected that key. Copy the "API Read Access Token" from themoviedb.org/settings/api.' };
+    return { ok: false, message: 'TMDB rejected that key. Copy the "API Read Access Token" from themoviedb.org (Settings → API).' };
   }
   return { ok: false, message: `TMDB couldn't check the key right now (error ${response.status}). Try again in a moment.` };
 }

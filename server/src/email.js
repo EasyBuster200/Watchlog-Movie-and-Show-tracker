@@ -262,8 +262,8 @@ export function noAccountEmail(origin) {
 // The answer to a join request (approval mode), so nobody waits without knowing.
 // How to get a TMDB token, for the emails to accounts that have to use their own.
 const TMDB_TOKEN_STEPS = `How to get a TMDB token (free, about 5 minutes):
-1. Make a free account at https://www.themoviedb.org/signup and confirm your email.
-2. Open https://www.themoviedb.org/settings/api and ask for an API key: choose "Developer", accept the terms and fill in the form (a personal app; a short description is fine).
+1. Make a free account at https://www.themoviedb.org/ and confirm your email.
+2. Signed in, open Settings → API (from your profile picture) and ask for an API key: choose "Developer", accept the terms and fill in the form (a personal app; a short description is fine).
 3. On the same page, copy the long "API Read Access Token" (not the short "API Key").
 4. Paste it into Watchlog when it asks. You only do this once: your other devices get it from your account.`;
 
