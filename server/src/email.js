@@ -255,7 +255,7 @@ export function alreadyHaveAccountEmail() {
 export function noAccountEmail(origin) {
   return {
     subject: 'No Watchlog account uses this address',
-    text: `Someone asked to sign in to Watchlog with this address, but no account uses it.\n\nIf it was you, check you typed the address your account uses, or make an account: ${origin}/profile-picker.html?screen=create\n\nIf it wasn't you, ignore this email.${SIGN_OFF}`,
+    text: `Someone asked to sign in to Watchlog with this address, but no account uses it.\n\nIf it was you, check you typed the address your account uses, or make an account: ${origin}/login.html?screen=create\n\nIf it wasn't you, ignore this email.${SIGN_OFF}`,
   };
 }
 

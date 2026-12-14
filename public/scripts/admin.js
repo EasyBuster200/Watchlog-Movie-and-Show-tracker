@@ -1057,7 +1057,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (!found.profile) {
     const link = el('a', 'tt-btn tt-btn--primary', 'Sign in');
-    link.href = 'profile-picker.html?screen=signin';
+    link.href = 'login.html?screen=signin';
     message('Sign in first', "Sign in to the owner's online account on this device, then come back here.", [link]);
     return;
   }

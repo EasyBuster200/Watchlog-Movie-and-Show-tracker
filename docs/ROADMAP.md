@@ -208,7 +208,7 @@ The existing client-side behaviour (20 concurrent requests, timeouts, retries, d
 Yes, as far as TMDB's terms go:
 - TMDB's API has **no paid tier for this kind of use**. The free token is the normal token.
 - There's **no daily quota**. The limit is a rate of roughly 50 requests per second, and the Worker's cache plus the app's own detail cache keep a family nowhere near it.
-- **Non-commercial use is allowed**, with attribution (already on `profile-picker.html`). Don't charge for the app or show ads. Using the API commercially needs a separate agreement with TMDB.
+- **Non-commercial use is allowed**, with attribution (already on `login.html`). Don't charge for the app or show ads. Using the API commercially needs a separate agreement with TMDB.
 - Re-read TMDB's API terms before launch (caching rules, attribution, who counts as an "end user"), since they can change.
 
 The tighter limit is **Cloudflare's 100k Worker requests a day** on the free plan. A heavy page load can make a few dozen TMDB calls, so a rough budget:

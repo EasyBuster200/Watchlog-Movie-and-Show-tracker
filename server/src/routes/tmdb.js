@@ -117,7 +117,7 @@ route('GET', '/tmdb/*', async ({ request, env, ctx, params }) => {
   return jsonBody(body, 200);
 });
 
-// The sign-in screens' poster mosaic on laptops (profile-picker.js): GET /v1/posters, no
+// The sign-in screens' poster mosaic on laptops (login.js): GET /v1/posters, no
 // sign-in, answers only the poster paths of this week's trending movies ({ posters: [...] }),
 // which the browser then loads from TMDB's public image server. It's one TMDB request per data
 // centre every POSTERS_CACHE_SECONDS (edge cache, keyed by the TMDB address), so a stranger

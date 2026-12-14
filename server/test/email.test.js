@@ -116,7 +116,7 @@ test('signing in: a code to the account, a note to an address without one, the s
   assert.deepEqual(Object.keys(nobody.body).sort(), ['nextSendAt', 'sent'], 'the same answer');
   assert.equal(inbox[1].to, 'nobody@example.com');
   assert.match(inbox[1].subject, /No Watchlog account/);
-  assert.match(inbox[1].text, /profile-picker\.html\?screen=create/);
+  assert.match(inbox[1].text, /login\.html\?screen=create/);
   assert.doesNotMatch(inbox[1].text, /Your code is/);
   assert.equal((await api(env, 'POST', '/v1/sign-in/code', { body: { email: 'nope' }, ip: ip() })).body.error, 'invalid_email');
 }));

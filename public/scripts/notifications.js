@@ -207,7 +207,7 @@ async function refreshEpisodeNotifications({ force = false, now = new Date() } =
     return { status: 'cleared' };
   }
 
-  // Pages without the fetch shim (profile-picker.html) can only clear, not schedule.
+  // Pages without the fetch shim (login.html) can only clear, not schedule.
   if (typeof dispatchLocalApi === 'undefined') return { status: 'unsupported' };
 
   const prefs = getProfilePrefs(profile);
