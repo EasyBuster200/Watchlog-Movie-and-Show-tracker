@@ -316,14 +316,14 @@ async function render() {
   if (!me.account) {
     root.innerHTML = '';
     const button = el('a', 'tt-btn tt-btn--primary', 'Make this an online account');
-    button.href = `profile-picker.html?screen=create&upgrade=${encodeURIComponent(me.id)}`;
+    button.href = `login.html?screen=create&upgrade=${encodeURIComponent(me.id)}`;
     renderMessage('Friends need an online account', "Friends find each other through their accounts, and see each other's libraries there. Your offline profile stays on this device.", button);
     return;
   }
   if (!isSignedIn(me)) {
     root.innerHTML = '';
     const button = el('a', 'tt-btn tt-btn--primary', 'Sign in');
-    button.href = 'profile-picker.html?screen=signin';
+    button.href = 'login.html?screen=signin';
     renderMessage('Signed out', 'Sign in to your online account again to see your friends.', button);
     return;
   }

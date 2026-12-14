@@ -1,4 +1,4 @@
-// The profile picker and sign-in screens (profile-picker.html), drawn into #auth one screen at a
+// The profile picker and sign-in screens (login.html), drawn into #auth one screen at a
 // time:
 //   home      Who's watching? - the profiles on this device (Edit / Delete), Sign in, Offline
 //             profile, Import backup
@@ -960,27 +960,37 @@ const SCREENS = {
 // of a split layout with a mosaic of posters on the left (the design's browser layout). The
 // posters are this week's trending movies from the server (GET /v1/posters: just poster paths,
 // no sign-in needed), loaded from TMDB's image server. Without them (offline, the server's TMDB
-// switch off) the mosaic shows plain tiles instead. As drawn: four columns of four posters,
-// each column staggered, tilted, under a fade, with the wordmark and a line about the app.
-const MOSAIC_COLUMNS = [0, -90, -40, -130];
-const MOSAIC_PER_COLUMN = 4;
+// switch off) the mosaic shows plain tiles instead. As drawn: columns of posters, each column
+// staggered, tilted, under a fade, with the wordmark and a line about the app.
+// The posters fill the whole side whatever the window's size (decided with the user: four
+// columns of four left the bottom and sides empty on big screens): the tiles grow a little with
+// the side's width, and there are as many columns and rows as cover it, redrawn on resize.
+const MOSAIC_OFFSETS = [0, -90, -40, -130];
+const MOSAIC_GAP = 16;
+let mosaicPosters = null;
 
-async function fillPosterMosaic() {
-  const mosaic = document.getElementById('auth-mosaic');
-  if (!mosaic || mosaic.dataset.filled || !isLaptopLayout()) return;
-  mosaic.dataset.filled = '1';
-  let posters = [];
-  try {
-    const response = await fetch(`${serverBaseUrl()}/v1/posters`);
-    if (response.ok) posters = ((await response.json()).posters || []).filter(p => typeof p === 'string');
-  } catch (error) { /* offline: plain tiles */ }
+// Columns, rows and tile width that cover a side of this size, tilt and stagger included.
+function mosaicGrid(width, height) {
+  const tile = Math.max(150, Math.min(220, Math.round(width / 4.2)));
+  const columns = Math.ceil((width + 160) / (tile + MOSAIC_GAP)) + 1;
+  const rows = Math.ceil((height + 260) / (tile * 1.5 + MOSAIC_GAP)) + 1;
+  return { tile, columns, rows };
+}
+
+function drawPosterArt(mosaic) {
+  const old = mosaic.querySelector('.auth__mosaic-art');
+  const { tile, columns, rows } = mosaicGrid(mosaic.clientWidth, mosaic.clientHeight);
+  if (old && old.dataset.grid === `${tile}:${columns}:${rows}`) return;
+  const posters = mosaicPosters || [];
   const art = el('div', 'auth__mosaic-art');
   art.setAttribute('aria-hidden', 'true');
+  art.dataset.grid = `${tile}:${columns}:${rows}`;
+  art.style.setProperty('--mosaic-tile', `${tile}px`);
   let n = 0;
-  MOSAIC_COLUMNS.forEach(offset => {
+  for (let c = 0; c < columns; c++) {
     const column = el('div', 'auth__mosaic-col');
-    column.style.marginTop = `${offset}px`;
-    for (let i = 0; i < MOSAIC_PER_COLUMN; i++, n++) {
+    column.style.marginTop = `${MOSAIC_OFFSETS[c % MOSAIC_OFFSETS.length]}px`;
+    for (let i = 0; i < rows; i++, n++) {
       const tile = el('div', 'auth__mosaic-tile');
       const path = posters.length ? posters[n % posters.length] : null;
       if (path) {
@@ -995,6 +1005,26 @@ async function fillPosterMosaic() {
       column.appendChild(tile);
     }
     art.appendChild(column);
+  }
+  if (old) old.replaceWith(art);
+  else mosaic.prepend(art);
+}
+
+async function fillPosterMosaic() {
+  const mosaic = document.getElementById('auth-mosaic');
+  if (!mosaic || mosaic.dataset.filled || !isLaptopLayout()) return;
+  mosaic.dataset.filled = '1';
+  let posters = [];
+  try {
+    const response = await fetch(`${serverBaseUrl()}/v1/posters`);
+    if (response.ok) posters = ((await response.json()).posters || []).filter(p => typeof p === 'string');
+  } catch (error) { /* offline: plain tiles */ }
+  mosaicPosters = posters;
+  drawPosterArt(mosaic);
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (isLaptopLayout()) drawPosterArt(mosaic); }, 150);
   });
   const fade = el('div', 'auth__mosaic-fade');
   fade.setAttribute('aria-hidden', 'true');
@@ -1004,7 +1034,7 @@ async function fillPosterMosaic() {
   pitch.appendChild(el('p', null, 'Track episodes, keep a watchlist and see what airs next across your phone and browser.'));
   // The tiles are decoration (hidden above); the wordmark and the line are read out.
   mosaic.removeAttribute('aria-hidden');
-  mosaic.append(art, fade, pitch);
+  mosaic.append(fade, pitch);
 }
 
 fillPosterMosaic();

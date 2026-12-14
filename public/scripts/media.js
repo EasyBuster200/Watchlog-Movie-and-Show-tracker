@@ -447,7 +447,7 @@ function buildSiteFooter() {
     return col;
   };
   top.appendChild(column('Browse', [['Movies', 'movies.html'], ['Shows', 'shows.html'], ['Watchlist', 'bookmarks.html'], ['Lists', 'lists.html']]));
-  top.appendChild(column('Account', [['Profile', 'profile.html'], ['Settings', 'settings.html'], typeof exportBackup === 'function' ? ['Export data', null, exportFromFooter] : ['Export data', 'settings.html'], ['Switch profile', 'profile-picker.html']]));
+  top.appendChild(column('Account', [['Profile', 'profile.html'], ['Settings', 'settings.html'], typeof exportBackup === 'function' ? ['Export data', null, exportFromFooter] : ['Export data', 'settings.html'], ['Switch profile', 'login.html']]));
   top.appendChild(column('About', [['About Watchlog', 'about.html'], ["What's new", 'news.html'], ['Send feedback', 'feedback.html'], ['Licences', 'licences.html']]));
   inner.appendChild(top);
 
@@ -1423,7 +1423,7 @@ function buildToggle(icon, pos, extraClass) {
 
 async function ensureProfileOrRedirect() {
   const user = await getCurrentUser();
-  if (!user) window.location.href = 'profile-picker.html';
+  if (!user) window.location.href = 'login.html';
   return user;
 }
 

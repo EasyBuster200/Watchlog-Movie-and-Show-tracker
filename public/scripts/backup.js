@@ -7,7 +7,7 @@
 // Backups deliberately do NOT contain the profile's TMDB API key. They end up in shared places
 // (public Documents, Drive, email), and a key in plain text there is readable by anything that
 // can read the file. A TMDB key is free and re-obtainable, so restoring asks for one instead
-// (profile-picker.js) or reuses the current profile's (profile.js). Version 1 backups, made
+// (login.js) or reuses the current profile's (profile.js). Version 1 backups, made
 // before this change, did include it - restoring still accepts those (legacyBackupApiKey).
 
 // Ratings were removed from the app: new backups don't have them, and old backups' `ratings`

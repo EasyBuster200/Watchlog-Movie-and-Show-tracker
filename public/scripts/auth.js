@@ -12,7 +12,7 @@
 function pendingAccountRedirect(profile = getActiveProfile()) {
   if (typeof removeSignedOutProfiles === 'function' && profile && profile.account && !profile.account.sessionToken) {
     removeSignedOutProfiles();
-    window.location.replace('profile-picker.html');
+    window.location.replace('login.html');
     return true;
   }
   if (typeof needsTmdbToken === 'function' && needsTmdbToken(profile)) {
@@ -20,11 +20,11 @@ function pendingAccountRedirect(profile = getActiveProfile()) {
     let page = window.location.pathname.split('/').pop() || 'main.html';
     if (!page.endsWith('.html')) page += '.html';
     const next = page + window.location.search;
-    window.location.replace(`profile-picker.html?screen=tmdb-token&profile=${encodeURIComponent(profile.id)}&next=${encodeURIComponent(next)}`);
+    window.location.replace(`login.html?screen=tmdb-token&profile=${encodeURIComponent(profile.id)}&next=${encodeURIComponent(next)}`);
     return true;
   }
   if (typeof isPendingAccount !== 'function' || !isPendingAccount(profile) || !profile.account.sessionToken) return false;
-  window.location.replace(`profile-picker.html?screen=waiting&profile=${encodeURIComponent(profile.id)}`);
+  window.location.replace(`login.html?screen=waiting&profile=${encodeURIComponent(profile.id)}`);
   return true;
 }
 pendingAccountRedirect();
@@ -36,7 +36,7 @@ async function getCurrentUser() {
 async function requireLogin() {
   const user = await getCurrentUser();
   if (!user) {
-    window.location.href = 'profile-picker.html';
+    window.location.href = 'login.html';
     return null;
   }
   if (pendingAccountRedirect(user)) return null;
@@ -45,5 +45,5 @@ async function requireLogin() {
 
 async function logout() {
   clearActiveProfile();
-  window.location.href = 'profile-picker.html';
+  window.location.href = 'login.html';
 }

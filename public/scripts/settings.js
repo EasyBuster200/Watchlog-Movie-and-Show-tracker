@@ -554,7 +554,7 @@ async function accountAction(action, title) {
   } catch (err) {
     if (err && err.code === 'signed_out') {
       removeSignedOutProfiles();
-      window.location.href = 'profile-picker.html';
+      window.location.href = 'login.html';
       return undefined;
     }
     user = getActiveProfile();
@@ -573,7 +573,7 @@ async function makeOnline() {
     confirmLabel: 'Continue',
   });
   if (!ok) return;
-  window.location.href = `profile-picker.html?screen=create&upgrade=${encodeURIComponent(user.id)}`;
+  window.location.href = `login.html?screen=create&upgrade=${encodeURIComponent(user.id)}`;
 }
 
 // The account's email (signing in, and notices about the account). Decided with the user: a
@@ -694,7 +694,7 @@ async function signOutThisDevice() {
   await syncNow().catch(() => {});
   if ((await accountAction(() => signOutOnlineAccount(user).then(() => true), "Couldn't sign out")) === undefined) return;
   deleteProfile(user.id);
-  window.location.href = 'profile-picker.html';
+  window.location.href = 'login.html';
 }
 
 // Asks for a TMDB token with the how-to, checks it, and resolves it (null when cancelled).
@@ -775,7 +775,7 @@ async function deleteAccountAndLibrary() {
   if (!ok) return;
   if ((await accountAction(() => deleteOnlineAccount(user).then(() => true), "Couldn't delete the account")) === undefined) return;
   deleteProfile(user.id);
-  window.location.href = 'profile-picker.html';
+  window.location.href = 'login.html';
 }
 
 // Changing the account's own TMDB token (only when the owner made it use one): checked with
@@ -931,7 +931,7 @@ async function deleteThisProfile() {
   // An online profile's sign-in ends too; the account itself stays (delete it above for that).
   if (user.account) await signOutOnlineAccount(user).catch(() => {});
   deleteProfile(user.id);
-  window.location.href = 'profile-picker.html';
+  window.location.href = 'login.html';
 }
 
 async function resetAllData() {

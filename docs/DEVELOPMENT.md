@@ -102,7 +102,7 @@ Without the properties file, release builds come out unsigned and can't be insta
 
 The app is a static site until Capacitor wraps it, so most of it can be developed in a browser:
 serve `public/` with any static file server (`.claude/launch.json` has an `npx serve public`
-configuration) and open `profile-picker.html` to create a profile. Turn off "clean URLs" if your
+configuration) and open `login.html` to create a profile. Turn off "clean URLs" if your
 server has them (`serve.json` does this for `npx serve`): pages pass their parameters in the query
 string, and `npx serve`'s redirect from `page.html?id=1` to `/page` drops it. Native-only
 features (the weekly backup file, notifications, the hardware back button) need the real Android
@@ -621,7 +621,7 @@ the copy reaches it.
 
 Online accounts are shown to everyone; who can make one is the admin page's sign-up mode (above).
 The create screen asks for what that mode needs (an invite code, or a note for the owner), and a
-request waits on a "Waiting for approval" screen (`profile-picker.html?screen=waiting`) that
+request waits on a "Waiting for approval" screen (`login.html?screen=waiting`) that
 every page sends a waiting profile to (`auth.js`). The web app calls the
 server on its own address; the Android app calls production; setting
 `localStorage.watchlog_server_url` points either at another server (it must allow the page's
@@ -800,7 +800,7 @@ the newest deploy. State is in localStorage `watchlog_app_update`. Tests: `tests
 public/            the whole app: loaded into Capacitor's WebView, and published as the web app
   *.html           one page per screen (main, movies, shows, detail, episodes, person,
                    airing-soon, stats, lists, bookmarks (the Watchlist), media-list (every
-                   "See all"), search, profile, settings, licences, profile-picker)
+                   "See all"), search, profile, settings, licences, login)
   scripts/         localApi.js (the fetch shim / local "server"), localDb.js (IndexedDB),
                    profiles.js, standardItem.js (shared item shape), media.js (shared UI
                    components), browse.js (Movies/Shows filter & sort), theme.js (theme and

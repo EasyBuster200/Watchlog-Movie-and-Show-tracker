@@ -72,7 +72,7 @@ test('an invite is emailed to the person, works once, only with their address, a
   assert.equal(mail.to, 'mum@example.com');
   assert.match(mail.subject, /invited/);
   const code = codeIn(mail);
-  assert.match(mail.text, /profile-picker\.html\?screen=create#invite=/, 'a link with everything filled in');
+  assert.match(mail.text, /login\.html\?screen=create#invite=/, 'a link with everything filled in');
   assert.ok(mail.text.includes(`invite=${code}`));
   const stored = env.DB.sqlite.prepare('SELECT code_enc FROM invites WHERE id = ?').get(made.body.invite.id);
   assert.ok(stored.code_enc && !stored.code_enc.includes(code), 'kept encrypted');

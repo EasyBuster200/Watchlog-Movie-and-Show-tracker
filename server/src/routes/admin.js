@@ -254,10 +254,10 @@ route('GET', '/admin/invites', async ({ request, env }) => {
   return json({ invites: results.map(inviteJson) });
 });
 
-// The link in the invite email: Create account with everything filled in (profile-picker.js).
+// The link in the invite email: Create account with everything filled in (login.js).
 function inviteLink(request, { name, email, code }) {
   const fragment = new URLSearchParams({ invite: code, email, name }).toString();
-  return `${new URL(request.url).origin}/profile-picker.html?screen=create#${fragment}`;
+  return `${new URL(request.url).origin}/login.html?screen=create#${fragment}`;
 }
 
 async function sendInvite(env, request, { id, name, email, code, expiresAt }) {
