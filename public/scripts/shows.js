@@ -31,14 +31,15 @@ async function renderWebKeepWatching(container, inProgress) {
   container.innerHTML = '';
   shows.forEach((show, i) => {
     const next = show.nextUnwatched;
+    const progress = showProgressOf(show);
     container.appendChild(buildLandscapeCard({
       href: next ? `${detailUrl(show)}&season=${next.seasonNumber}` : detailUrl(show),
       title: show.title,
-      meta: next ? `Next: S${next.seasonNumber} · E${next.episodeNumber}` : null,
+      meta: progress.next,
       image: details[i] ? backdropUrl(details[i].backdrop_path) : null,
-      badge: show.hasNewEpisodes ? 'New' : null,
-      watched: show.watched,
-      total: show.total,
+      badge: show.rewatch ? 'Rewatching' : show.hasNewEpisodes ? 'New' : null,
+      watched: progress.watched,
+      total: progress.total,
     }));
   });
 }
@@ -52,7 +53,7 @@ async function loadKeepWatching(context, trackedShows) {
     // Shows with aired episodes left that aren't dropped (localApi.js's computeShowStatus).
     const inProgress = shows
       .filter(s => s.status === 'watching')
-      .sort((a, b) => (b.lastWatchedAt || '').localeCompare(a.lastWatchedAt || ''));
+      .sort(byLastActivity);
     container.innerHTML = '';
     if (inProgress.length === 0) {
       container.appendChild(el('p', 'empty-note', 'No shows in progress. Start watching something!'));
@@ -64,7 +65,8 @@ async function loadKeepWatching(context, trackedShows) {
     }
     inProgress.slice(0, KEEP_WATCHING_PREVIEW_LIMIT).forEach(show => {
       const card = showCard(show, context);
-      addCardDetail(card, `${show.watched}/${show.total} episodes watched`);
+      const progress = showProgressOf(show);
+      addCardDetail(card, show.rewatch ? `Rewatch ${show.rewatch.round} · ${progress.watched}/${progress.total}` : `${show.watched}/${show.total} episodes watched`);
       if (show.hasNewEpisodes) card.overlayActionsEl.appendChild(el('span', 'tt-poster__badge', 'New'));
       container.appendChild(card);
     });

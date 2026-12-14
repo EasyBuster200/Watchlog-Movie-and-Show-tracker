@@ -375,3 +375,25 @@ test('taste match: shared titles over both libraries, only once both have a few'
   assert.deepEqual(match.titles.map(t => `${t.mediaType}:${t.tmdbId}`).sort(), ['movie:1', 'movie:2', 'tv:1399']);
   assert.equal(match.titles[0].tmdbId, 1399, 'most recently watched by them first');
 });
+
+test('activity: rewatches show as their own items, marked rewatched', async () => {
+  const env = createEnv();
+  const me = await person(env, 'Me');
+  const ana = await person(env, 'Ana');
+  await befriend(env, ana, me);
+  const today = daysAgo(0.01);
+  episode(env, ana, 1399, 1, 1, daysAgo(300));
+  episode(env, ana, 1399, 1, 2, daysAgo(300));
+  movie(env, ana, 550, daysAgo(300), 'Fight Club');
+  for (const [id, s, e] of [['r1', 1, 1], ['r2', 1, 2]]) {
+    recent(env, ana, 'rewatch', id, { target: `tv:1399:${s}:${e}`, mediaType: 'tv', tmdbId: 1399, showId: 1399, seasonNumber: s, episodeNumber: e, watchedAt: today }, today);
+  }
+  recent(env, ana, 'rewatch', 'r3', { target: 'movie:550', mediaType: 'movie', tmdbId: 550, watchedAt: daysAgo(1), title: 'Fight Club' });
+
+  const feed = (await api(env, 'GET', '/v1/friends/activity', { token: me.token })).body.items;
+  assert.deepEqual(feed.map(i => `${i.type} ${i.tmdbId} ${Boolean(i.rewatched)}`), ['episodes 1399 true', 'watched 550 true']);
+  assert.equal(feed[0].episodes, 2);
+  assert.deepEqual([feed[0].first, feed[0].last], [{ season: 1, episode: 1 }, { season: 1, episode: 2 }]);
+  assert.equal(feed[1].title, 'Fight Club');
+  assert.equal(feed[1].mediaType, 'movie');
+});

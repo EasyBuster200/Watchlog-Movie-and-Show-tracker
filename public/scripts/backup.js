@@ -13,12 +13,14 @@
 // Ratings were removed from the app: new backups don't have them, and old backups' `ratings`
 // are ignored when restoring.
 const BACKUP_STORE_NAMES = ['lists', 'list_items', 'watched_movies', 'watched_episodes', 'favorites'];
+// Stores newer backups also carry, which older backup files don't have: rewatches (localDb.js v6).
+const OPTIONAL_BACKUP_STORE_NAMES = ['rewatches'];
 const BACKUP_FORMAT_VERSION = 2;
 
 async function buildBackupPayload(profile) {
   const db = await openProfileDb(profile.id);
   const data = {};
-  for (const storeName of BACKUP_STORE_NAMES) {
+  for (const storeName of [...BACKUP_STORE_NAMES, ...OPTIONAL_BACKUP_STORE_NAMES]) {
     data[storeName] = await dbGetAll(db, storeName);
   }
   db.close();
@@ -193,8 +195,8 @@ async function restoreBackup(payload, { displayName, tmdbApiKey }) {
   if (payload.data.lists.some(l => l.isDefault)) {
     for (const list of (await dbGetAll(db, 'lists')).filter(l => l.isDefault)) await dbDelete(db, 'lists', list.id);
   }
-  for (const storeName of BACKUP_STORE_NAMES) {
-    for (const record of payload.data[storeName]) {
+  for (const storeName of [...BACKUP_STORE_NAMES, ...OPTIONAL_BACKUP_STORE_NAMES]) {
+    for (const record of (Array.isArray(payload.data[storeName]) ? payload.data[storeName] : [])) {
       await dbPut(db, storeName, record);
     }
   }
@@ -260,6 +262,14 @@ async function importBackupIntoProfile(profile, payload, { mode = 'merge' } = {}
       if (current) updated++; else added++;
       records.push(record(merged));
     }
+  }
+
+  // Rewatches: each is its own watch, kept by id (one already here stays as it is).
+  for (const row of (Array.isArray(payload.data.rewatches) ? payload.data.rewatches : [])) {
+    if (!row || !row.id || await dbGet(db, 'rewatches', row.id)) continue;
+    await dbPut(db, 'rewatches', row);
+    added++;
+    if (syncing) records.push(syncRecordForRewatch(row));
   }
 
   // Lists: match each backup list to one here, or make it.

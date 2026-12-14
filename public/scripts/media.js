@@ -265,7 +265,9 @@ function buildAiringCard({ href, show, episode, when = null, badge = null, badge
 // and runtime, synopsis, and a "Mark watched" / "Watched" pill. onToggle() does the work and
 // resolves the new state; an unaired episode's pill is disabled and dashed ("Coming soon", the
 // design's EpisodeRow `upcoming`).
-function buildEpisodeRow(episode, { watched = false, isNew = false, onToggle } = {}) {
+// `count`: times watched (rewatches, decided with the user), shown from 2 on ("Watched 2×").
+// `onToggle` resolves the new state: { watched, count }, a plain boolean, or null (cancelled).
+function buildEpisodeRow(episode, { watched = false, count = watched ? 1 : 0, isNew = false, onToggle } = {}) {
   const unreleased = isUnreleased(episode.air_date);
   const hasRealTitle = episode.name && !/^Episode\s+\d+$/i.test(episode.name.trim());
   const row = el('article', 'tt-eprow');
@@ -293,15 +295,19 @@ function buildEpisodeRow(episode, { watched = false, isNew = false, onToggle } =
 
   const check = el('button', 'tt-eprow__check');
   check.type = 'button';
-  const setOn = on => {
+  let current = { watched, count };
+  const setOn = (on, n = on ? Math.max(1, current.count) : 0) => {
+    current = { watched: on, count: n };
     row.classList.toggle('tt-eprow--watched', on);
     check.classList.toggle('tt-eprow__check--on', on);
     check.setAttribute('aria-pressed', on ? 'true' : 'false');
-    check.setAttribute('aria-label', `${on ? 'Unmark' : 'Mark'} episode ${episode.episode_number} as watched`);
+    check.setAttribute('aria-label', on
+      ? `Episode ${episode.episode_number}, watched${n >= 2 ? ` ${n} times` : ''}: watch again or mark unwatched`
+      : `Mark episode ${episode.episode_number} as watched`);
     check.innerHTML = ttIcon('eye', { size: 18, filled: on });
-    check.appendChild(document.createTextNode(on ? 'Watched' : 'Mark watched'));
+    check.appendChild(document.createTextNode(on ? `Watched${n >= 2 ? ` ${n}×` : ''}` : 'Mark watched'));
   };
-  setOn(watched);
+  setOn(watched, count);
   if (unreleased) {
     check.disabled = true;
     check.classList.add('tt-eprow__check--upcoming');
@@ -311,7 +317,9 @@ function buildEpisodeRow(episode, { watched = false, isNew = false, onToggle } =
   } else if (onToggle) {
     check.addEventListener('click', async () => {
       check.disabled = true;
-      setOn(await onToggle());
+      const next = await onToggle(current);
+      if (next && typeof next === 'object') setOn(next.watched, next.count);
+      else if (typeof next === 'boolean') setOn(next);
       check.disabled = false;
     });
   }
@@ -1215,9 +1223,27 @@ const SHOW_STATUS_LABELS = {
   dropped: 'Dropped',
   unknown: 'Unknown',
 };
+// A show's progress for Keep watching / Continue watching: the rewatch's own progress while it's
+// being rewatched (decided with the user), else its first watch. `next` is "Next: S2 · E5", or
+// "Rewatch · Next: S1 · E11".
+function showProgressOf(show) {
+  const n = show.nextUnwatched;
+  const next = n ? `${show.rewatch ? 'Rewatch · ' : ''}Next: S${n.seasonNumber} · E${n.episodeNumber}` : null;
+  if (show.rewatch) return { watched: show.rewatch.watched, total: show.rewatch.aired, next };
+  return { watched: show.watched, total: show.total, next };
+}
+
+// Most recently active first (a rewatch counts), for Keep watching / Continue watching.
+function byLastActivity(a, b) {
+  return (b.lastActivityAt || b.lastWatchedAt || '').localeCompare(a.lastActivityAt || a.lastWatchedAt || '');
+}
+
+// A show being rewatched (localApi.js's computeShowStatus `rewatch`) shows "Rewatching" and the
+// rewatch's own progress (decided with the user).
 function buildShowProgressRow(show) {
-  const aired = show.airedCount || 0;
-  const watchedAired = aired - (show.unwatchedCount || 0);
+  const rewatch = show.rewatch || null;
+  const aired = rewatch ? rewatch.aired : show.airedCount || 0;
+  const watchedAired = rewatch ? rewatch.watched : aired - (show.unwatchedCount || 0);
   const row = buildMediaRow({
     href: detailUrl(show),
     title: show.title,
@@ -1227,9 +1253,12 @@ function buildShowProgressRow(show) {
   const head = el('span', 'tt-media__head');
   titleEl.replaceWith(head);
   head.appendChild(titleEl);
-  if (show.status) head.appendChild(el('span', `status-pill status-${show.status}`, SHOW_STATUS_LABELS[show.status] || show.status));
+  if (show.status) head.appendChild(el('span', `status-pill status-${show.status}`, rewatch ? 'Rewatching' : SHOW_STATUS_LABELS[show.status] || show.status));
   row.bodyEl.appendChild(buildProgressBar(watchedAired, aired, `${show.title} progress`));
-  row.bodyEl.appendChild(el('span', 'tt-media__meta', `${watchedAired}/${aired} aired episodes`));
+  const times = !rewatch && show.timesWatched >= 2 ? ` · watched ${show.timesWatched}×` : '';
+  row.bodyEl.appendChild(el('span', 'tt-media__meta', rewatch
+    ? `Rewatch ${rewatch.round} · ${watchedAired}/${aired} episodes`
+    : `${watchedAired}/${aired} aired episodes${times}`));
   return row;
 }
 
@@ -1417,8 +1446,72 @@ function buildToggle(icon, pos, extraClass) {
     button.setAttribute('aria-pressed', on ? 'true' : 'false');
     button.innerHTML = ttIcon(icon, { size: 18, filled: on });
   };
+  button.setCount = n => setWatchCountBadge(button, n);
   button.setOn(false);
   return button;
+}
+
+// ---------- Watching again (rewatches; decided with the user) ----------
+// The eye on something already watched asks "Watched it again?": watch it again (a rewatch,
+// dated now) or mark it unwatched (only the latest watch goes). Counts show from 2 on ("3×").
+
+const WATCH_COUNT_EVENT = 'tt:watch-count';
+
+function watchCountText(count) {
+  return count >= 2 ? `${count}×` : '';
+}
+
+// "3×" on an eye button (a corner toggle, the movie page's round buttons, an episode card's eye).
+function setWatchCountBadge(button, count) {
+  const old = button.querySelector('.tt-count');
+  if (old) old.remove();
+  button.classList.toggle('has-count', count >= 2);
+  if (count >= 2) button.appendChild(el('span', 'tt-count', watchCountText(count)));
+}
+
+// Resolves 'again', 'unwatch' or null (cancelled).
+function askWatchedAgain(name, count = 1) {
+  return new Promise(resolve => {
+    const { overlay, modal } = openDialog();
+    modal.appendChild(el('h2', null, 'Watched it again?'));
+    modal.appendChild(el('p', null, count >= 2 ? `You've watched ${name} ${count} times.` : `${name} is marked watched.`));
+    const actions = el('div', 'confirm-actions confirm-actions--stacked');
+    const close = result => { overlay.remove(); resolve(result); };
+    const again = dialogButton('Watched it again', 'primary');
+    again.addEventListener('click', () => close('again'));
+    // With several watches only the latest goes, so the button says so.
+    const unwatch = dialogButton(count >= 2 ? `Remove the latest watch (${count}× → ${count - 1}×)` : 'Mark unwatched', 'secondary');
+    unwatch.addEventListener('click', () => close('unwatch'));
+    const cancel = dialogButton('Cancel', 'secondary');
+    cancel.addEventListener('click', () => close(null));
+    actions.append(again, unwatch, cancel);
+    modal.appendChild(actions);
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(null); });
+    again.focus();
+  });
+}
+
+// A watched-route request; resolves the count it answers with.
+async function watchRequest(url, method, body) {
+  const init = { method, credentials: 'same-origin' };
+  if (body) {
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, init);
+  const data = await response.json().catch(() => ({}));
+  return typeof data.count === 'number' ? data.count : (method === 'DELETE' ? 0 : 1);
+}
+
+// An episode's eye: marks it watched, or (already watched) asks and adds a rewatch or removes
+// the latest watch. Resolves { count, added } (count 0 = unwatched; `added` true for a first
+// watch), or null when cancelled.
+async function toggleEpisodeWatch(showId, season, episode, { count = 0, name = `S${season} E${episode}` } = {}) {
+  const url = `/api/watched/shows/${showId}/season/${season}/episode/${episode}`;
+  if (!count) return { count: await watchRequest(url, 'POST'), added: true };
+  const choice = await askWatchedAgain(name, count);
+  if (!choice) return null;
+  return { count: choice === 'again' ? await watchRequest(`${url}/again`, 'POST') : await watchRequest(url, 'DELETE'), added: false };
 }
 
 async function ensureProfileOrRedirect() {
@@ -1614,9 +1707,11 @@ function attachRemoveButton(card, item, listId, onRemoved, { listName = 'this li
   card.overlayActionsEl.appendChild(button);
 }
 
-// Movies are watched as a single unit. `watchedMovieIds` is a Set fetched once per page.
-// `onChange` runs after a successful toggle so pages listing watched items can refresh.
-function attachWatchedButton(actionsEl, item, watchedMovieIds, onChange, { button = null } = {}) {
+// Movies are watched as a single unit. `watchedMovieIds` is a Set fetched once per page, and
+// `counts` (context.watchCounts) a Map of the movies watched 2 or more times. Unwatched, a tap
+// marks it watched; watched, it asks (askWatchedAgain). `onChange` runs after a change so pages
+// listing watched items can refresh. Every button for the same movie on the page follows.
+function attachWatchedButton(actionsEl, item, watchedMovieIds, onChange, { button = null, counts = null } = {}) {
   const btn = button || buildToggle('eye', 'tr', 'tt-toggle--watch');
   if (!button) actionsEl.appendChild(btn);
 
@@ -1626,36 +1721,51 @@ function attachWatchedButton(actionsEl, item, watchedMovieIds, onChange, { butto
     return;
   }
 
+  const countOf = () => (watchedMovieIds.has(item.tmdbId) ? Math.max(1, (counts && counts.get(item.tmdbId)) || 1) : 0);
   const sync = () => {
-    const on = watchedMovieIds.has(item.tmdbId);
-    btn.setOn(on);
-    btn.setAttribute('aria-label', `${on ? 'Unmark' : 'Mark'} ${item.title} as watched`);
+    const n = countOf();
+    btn.setOn(n > 0);
+    if (btn.setCount) btn.setCount(n);
+    btn.setAttribute('aria-label', n > 0
+      ? `${item.title}, watched${n >= 2 ? ` ${n} times` : ''}: watch again or mark unwatched`
+      : `Mark ${item.title} as watched`);
   };
   sync();
+  document.addEventListener(WATCH_COUNT_EVENT, event => {
+    if (event.detail.mediaType === 'movie' && event.detail.tmdbId === item.tmdbId) sync();
+  });
 
   btn.addEventListener('click', async event => {
     event.stopPropagation();
     if (!(await ensureProfileOrRedirect())) return;
 
     const url = `/api/watched/movies/${item.tmdbId}`;
-    if (watchedMovieIds.has(item.tmdbId)) {
-      await fetch(url, { method: 'DELETE', credentials: 'same-origin' });
-      watchedMovieIds.delete(item.tmdbId);
-    } else {
+    const before = countOf();
+    let count;
+    if (!before) {
       // Sends the display fields the card already has, so localApi.js can store them with the
       // id and watched lists render straight from IndexedDB.
-      await fetch(url, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pickSummaryFields(item)),
-      });
-      watchedMovieIds.add(item.tmdbId);
+      count = await watchRequest(url, 'POST', pickSummaryFields(item));
       announceTitleWatched('movie', item.tmdbId);
+    } else {
+      const choice = await askWatchedAgain(item.title, before);
+      if (!choice) return;
+      count = choice === 'again' ? await watchRequest(`${url}/again`, 'POST') : await watchRequest(url, 'DELETE');
     }
-    sync();
+    setMovieWatchCount(item.tmdbId, count, watchedMovieIds, counts);
     if (onChange) onChange();
   });
+}
+
+// Records a movie's new watch count in the page's context and tells every button for it.
+function setMovieWatchCount(tmdbId, count, watchedMovieIds, counts) {
+  if (count > 0) watchedMovieIds.add(tmdbId);
+  else watchedMovieIds.delete(tmdbId);
+  if (counts) {
+    if (count >= 2) counts.set(tmdbId, count);
+    else counts.delete(tmdbId);
+  }
+  document.dispatchEvent(new CustomEvent(WATCH_COUNT_EVENT, { detail: { mediaType: 'movie', tmdbId, count } }));
 }
 
 function favoriteKey(item) {
@@ -1699,12 +1809,13 @@ function attachFavoriteButton(actionsEl, item, favoriteIds, onChange, { button =
 // Fetches the active profile's watched-movie ids, favourite ids and Watchlist contents once
 // per page, so every card's toggle state is known without a request per card.
 async function fetchStandardActionContext() {
-  const empty = { watchedMovieIds: new Set(), favoriteIds: new Set(), watchlistKeys: new Set(), watchlistId: null };
+  const empty = { watchedMovieIds: new Set(), watchCounts: new Map(), favoriteIds: new Set(), watchlistKeys: new Set(), watchlistId: null };
   const user = await getCurrentUser();
   if (!user) return empty;
 
-  const [watchedMovies, favoriteIdsByType, lists] = await Promise.all([
+  const [watchedMovies, watchCounts, favoriteIdsByType, lists] = await Promise.all([
     fetchJson('/api/watched/movies'),
+    fetchJson('/api/watched/movies/counts').catch(() => ({})),
     fetchJson('/api/favorites/ids'),
     fetchJson('/api/lists'),
   ]);
@@ -1719,6 +1830,8 @@ async function fetchStandardActionContext() {
 
   return {
     watchedMovieIds: new Set(watchedMovies),
+    // Movies watched 2 or more times (the "3×" on posters).
+    watchCounts: new Map(Object.entries(watchCounts || {}).map(([id, n]) => [Number(id), n])),
     favoriteIds,
     watchlistKeys: new Set(watchlistItems.map(watchlistKey)),
     watchlistId: watchlist ? watchlist.id : null,
@@ -1729,7 +1842,7 @@ async function fetchStandardActionContext() {
 // their page), favourite, and save. `onChange` fires after a watched/favourite toggle.
 function attachStandardActions(card, item, context, { includeSave = true, onChange } = {}) {
   if (item.mediaType === 'movie') {
-    attachWatchedButton(card.overlayActionsEl, item, context.watchedMovieIds, onChange);
+    attachWatchedButton(card.overlayActionsEl, item, context.watchedMovieIds, onChange, { counts: context.watchCounts });
   }
   attachFavoriteButton(card.overlayActionsEl, item, context.favoriteIds, onChange);
   if (includeSave) attachSaveButton(card.overlayActionsEl, item, context);

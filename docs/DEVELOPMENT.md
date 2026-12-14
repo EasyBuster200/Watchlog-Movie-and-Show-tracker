@@ -554,7 +554,7 @@ response: { cursor, changes: [...same shape...], more, accepted, serverTime }
 ```
 
 - Every record of every account is one row of `sync_records` (migration `0003_sync.sql`), keyed by
-  account, `kind` (`watched_movie`, `watched_episode`, `favorite`, `list`, `list_item`, `prefs`) and
+  account, `kind` (`watched_movie`, `watched_episode`, `rewatch`, `favorite`, `list`, `list_item`, `prefs`) and
   `key`. A deletion stays as a tombstone (`deleted: true`, `data: null`) so devices that were offline
   still hear about it.
 - **Newest wins** per record: a change is stored only if its `updatedAt` is later than the stored

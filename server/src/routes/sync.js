@@ -24,7 +24,9 @@ import { route, json, readJson, ApiError } from '../router.js';
 import { requireAuth, rateLimit } from '../auth.js';
 import { isAdmin } from '../admin.js';
 
-export const SYNC_KINDS = ['watched_movie', 'watched_episode', 'favorite', 'list', 'list_item', 'prefs'];
+// 'rewatch': one extra watch of a movie or an episode (the app's localApi.js; key = its own id,
+// data { mediaType, tmdbId, showId?, seasonNumber?, episodeNumber?, watchedAt, ... }).
+export const SYNC_KINDS = ['watched_movie', 'watched_episode', 'rewatch', 'favorite', 'list', 'list_item', 'prefs'];
 export const MAX_CHANGES_IN = 200;
 export const MAX_CHANGES_OUT = 500;
 const MAX_BODY_BYTES = 128 * 1024;

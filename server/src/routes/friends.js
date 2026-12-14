@@ -457,7 +457,9 @@ route('GET', '/friends/title/:type/:id', async ({ request, env, params }) => {
 });
 
 // What friends did lately (ACTIVITY_DAYS), newest first, at most ACTIVITY_LIMIT items. Episodes
-// are grouped per friend, show and day ("Ana watched 3 episodes of Severance"). Times are the
+// are grouped per friend, show and day ("Ana watched 3 episodes of Severance"). Rewatches show
+// too (decided with the user), as their own items with `rewatched: true` (episodes grouped
+// apart from first watches). Times are the
 // records' own (watchedAt, favoritedAt, addedAt), so an imported history doesn't flood the feed.
 route('GET', '/friends/activity', async ({ request, env }) => {
   const { account } = await requireAuth(request, env);
@@ -467,14 +469,16 @@ route('GET', '/friends/activity', async ({ request, env }) => {
   const [episodes, others] = await Promise.all([
     env.DB.prepare(
       `SELECT f.id AS friendId, f.displayName, CAST(json_extract(r.data, '$.showId') AS INTEGER) AS tmdbId,
+              r.kind = 'rewatch' AS rewatched,
               substr(json_extract(r.data, '$.watchedAt'), 1, 10) AS day, COUNT(*) AS episodes,
               MAX(json_extract(r.data, '$.watchedAt')) AS at,
               MIN(json_extract(r.data, '$.seasonNumber') * 10000 + json_extract(r.data, '$.episodeNumber')) AS first,
               MAX(json_extract(r.data, '$.seasonNumber') * 10000 + json_extract(r.data, '$.episodeNumber')) AS last
          FROM (${friendsSql}) f JOIN sync_records r ON r.account_id = f.id
-        WHERE f.sw = 1 AND r.kind = 'watched_episode' AND r.deleted = 0
+        WHERE f.sw = 1 AND r.deleted = 0
+          AND (r.kind = 'watched_episode' OR (r.kind = 'rewatch' AND json_extract(r.data, '$.mediaType') = 'tv'))
           AND r.updated_at >= ? AND json_extract(r.data, '$.watchedAt') >= ?
-        GROUP BY f.id, tmdbId, day ORDER BY at DESC LIMIT ?`
+        GROUP BY f.id, tmdbId, day, rewatched ORDER BY at DESC LIMIT ?`
     ).bind(me, me, me, since, since, ACTIVITY_LIMIT).all(),
     env.DB.prepare(
       `SELECT f.id AS friendId, f.displayName, r.kind, r.data,
@@ -484,7 +488,7 @@ route('GET', '/friends/activity', async ({ request, env }) => {
          LEFT JOIN sync_records l ON l.account_id = r.account_id AND l.kind = 'list' AND l.deleted = 0
                                  AND l.record_key = json_extract(r.data, '$.list')
         WHERE r.deleted = 0 AND r.updated_at >= ?
-          AND (   (r.kind = 'watched_movie' AND f.sw = 1)
+          AND (   ((r.kind = 'watched_movie' OR (r.kind = 'rewatch' AND json_extract(r.data, '$.mediaType') = 'movie')) AND f.sw = 1)
                OR (r.kind = 'favorite' AND f.sf = 1)
                OR (r.kind = 'list_item' AND json_extract(r.data, '$.list') = '${WATCHLIST_SYNC_ID}' AND f.swl = 1)
                OR (r.kind = 'list_item' AND l.record_key IS NOT NULL AND f.sl = 1))
@@ -497,14 +501,16 @@ route('GET', '/friends/activity', async ({ request, env }) => {
     ...episodes.results.map(r => ({
       type: 'episodes', friend: { id: r.friendId, displayName: r.displayName }, at: r.at,
       mediaType: 'tv', tmdbId: r.tmdbId, episodes: r.episodes, first: ep(r.first), last: ep(r.last),
+      ...(r.rewatched ? { rewatched: true } : {}),
     })),
     ...others.results.map(r => {
       const data = JSON.parse(r.data);
       const item = {
-        type: r.kind === 'watched_movie' ? 'watched' : r.kind === 'favorite' ? 'favorite' : r.listName ? 'list' : 'watchlist',
+        type: r.kind === 'watched_movie' || r.kind === 'rewatch' ? 'watched' : r.kind === 'favorite' ? 'favorite' : r.listName ? 'list' : 'watchlist',
         friend: { id: r.friendId, displayName: r.displayName }, at: r.at,
-        mediaType: r.kind === 'watched_movie' ? 'movie' : data.mediaType, tmdbId: Number(data.tmdbId),
+        mediaType: r.kind === 'watched_movie' || r.kind === 'rewatch' ? 'movie' : data.mediaType, tmdbId: Number(data.tmdbId),
       };
+      if (r.kind === 'rewatch') item.rewatched = true;
       if (r.listName) item.listName = r.listName;
       for (const field of ['title', 'year', 'releaseDate', 'posterPath', 'voteAverage']) if (data[field] != null) item[field] = data[field];
       return item;

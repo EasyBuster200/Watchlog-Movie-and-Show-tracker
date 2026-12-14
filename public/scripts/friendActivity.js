@@ -19,15 +19,17 @@ async function activityTitle(item) {
   }
 }
 
-// "Ana watched S2 · E3", "Ana watched 3 episodes, up to S2 · E3", "Ana added it to Horror".
+// "Ana watched S2 · E3", "Ana watched 3 episodes, up to S2 · E3", "Ana added it to Horror";
+// a rewatch (item.rewatched) says "rewatched".
 function activitySentence(item) {
   const name = item.friend.displayName;
+  const verb = item.rewatched ? 'rewatched' : 'watched';
   switch (item.type) {
     case 'episodes': {
       const last = `S${item.last.season} · E${item.last.episode}`;
-      return item.episodes === 1 ? `${name} watched ${last}` : `${name} watched ${item.episodes} episodes, up to ${last}`;
+      return item.episodes === 1 ? `${name} ${verb} ${last}` : `${name} ${verb} ${item.episodes} episodes, up to ${last}`;
     }
-    case 'watched': return `${name} watched it`;
+    case 'watched': return `${name} ${verb} it`;
     case 'favorite': return `${name} added it to their favourites`;
     case 'watchlist': return `${name} added it to their Watchlist`;
     case 'list': return `${name} added it to “${item.listName}”`;

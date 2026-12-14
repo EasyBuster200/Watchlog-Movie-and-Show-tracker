@@ -7,7 +7,7 @@
 // database *is* one profile's data), with JS-camelCase field names matching the rest of the app's
 // existing "standard item shape" conventions.
 
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 // Sync (sync.js) knows lists by a sync id shared by every device, not by their local numbers.
 // The Watchlist has the same fixed one everywhere, so every device's Watchlist is the same list.
@@ -91,6 +91,17 @@ function openProfileDb(profileId) {
       }
       if (!db.objectStoreNames.contains('sync_outbox')) db.createObjectStore('sync_outbox', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('sync_state')) db.createObjectStore('sync_state', { keyPath: 'key' });
+
+      // v6: rewatches (decided with the user). The first watch stays in watched_movies /
+      // watched_episodes; every later one is its own row here, so two devices adding rewatches
+      // both keep theirs when they sync. Row: { id, target, mediaType, tmdbId, seasonNumber,
+      // episodeNumber, watchedAt, ...display fields for a movie }. `target` is 'movie:<id>' or
+      // 'tv:<show>:<season>:<episode>' (localApi.js's rewatchTarget); `title` finds a title's.
+      if (!db.objectStoreNames.contains('rewatches')) {
+        const rewatches = db.createObjectStore('rewatches', { keyPath: 'id' });
+        rewatches.createIndex('target', 'target');
+        rewatches.createIndex('title', ['mediaType', 'tmdbId']);
+      }
     };
 
     let pruneAfterOpen = false;
