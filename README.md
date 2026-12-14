@@ -103,10 +103,9 @@ Watchlog gets all its movie and show information from TMDB, and TMDB asks every 
 have their own free key. Think of it as the app's "password" for talking to TMDB: you only
 need it when you create your profile, and it's stored only on your phone.
 
-1. **Create a free TMDB account** at [themoviedb.org/signup](https://www.themoviedb.org/signup),
+1. **Create a free TMDB account** at [themoviedb.org](https://www.themoviedb.org/) (**Join TMDB**),
    then open the confirmation email TMDB sends you and click the link in it.
-2. **Log in** and go to [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api)
-   (you can also get there from your profile picture → **Settings** → **API**).
+2. **Log in** and go to your profile picture → **Settings** → **API**.
 3. **Request an API key.** Click the link to create or request one, choose the **Developer**
    option, and accept TMDB's terms of use.
 4. **Fill in the short form.** TMDB asks what you'll use the key for and for some contact
@@ -115,7 +114,7 @@ need it when you create your profile, and it's stored only on your phone.
    - Application name: **Watchlog**
    - Application URL: `https://github.com/EasyBuster200/Watchlog-Movie-and-Show-tracker`
    - Application summary: *"Personal movie and TV tracker app on my phone."*
-5. **Copy your token.** Back on the [API settings page](https://www.themoviedb.org/settings/api)
+5. **Copy your token.** Back on the API settings page (**Settings** → **API**)
    you'll see two codes. You need the long one called **API Read Access Token** (it starts with
    `eyJ` and is a few hundred characters long), **not** the short "API Key".
 
@@ -421,7 +420,7 @@ version you have at the bottom of Settings.
 
 **"TMDB rejected that key"**: make sure you copied the long **API Read Access Token**, all of
 it, not the short "API Key". If Watchlog says it looks like the short API Key, go back to
-[themoviedb.org/settings/api](https://www.themoviedb.org/settings/api) and copy the long one.
+[themoviedb.org](https://www.themoviedb.org/) → **Settings** → **API** and copy the long one.
 
 **"Couldn't reach TMDB"** or pages say "Couldn't load…": check your internet connection.
 Watchlog needs internet to fetch movie and show information (your own data is always available).

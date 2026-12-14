@@ -463,7 +463,7 @@ function buildSiteFooter() {
   tmdb.appendChild(logo);
   const credit = el('p', null, 'This app uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Each profile uses its own TMDB API key. Get a free one at ');
   const link = el('a', null, 'themoviedb.org');
-  link.href = 'https://www.themoviedb.org';
+  link.href = 'https://www.themoviedb.org/';
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   credit.appendChild(link);
@@ -1793,8 +1793,9 @@ function buildTmdbTokenHowTo() {
     parts.forEach(p => li.appendChild(typeof p === 'string' ? document.createTextNode(p) : p));
     list.appendChild(li);
   };
-  step('Make a free account at ', link('https://www.themoviedb.org/signup', 'themoviedb.org'), ' and confirm your email.');
-  step('Open ', link('https://www.themoviedb.org/settings/api', 'Settings → API'), ' and ask for an API key: choose Developer, accept the terms and fill in the short form (a personal app).');
+  // Every TMDB link goes to the home page, themoviedb.org (decided with the user).
+  step('Make a free account at ', link('https://www.themoviedb.org/', 'themoviedb.org'), ' and confirm your email.');
+  step('Signed in, open Settings → API (from your profile picture) and ask for an API key: choose Developer, accept the terms and fill in the short form (a personal app).');
   step('Copy the long "API Read Access Token" (not the short "API Key") and paste it below.');
   box.appendChild(list);
   return box;
