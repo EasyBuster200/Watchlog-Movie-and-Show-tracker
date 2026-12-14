@@ -27,7 +27,7 @@ async function loadContinueWatching() {
     // most recently watched first.
     const watching = shows
       .filter(s => s.status === 'watching')
-      .sort((a, b) => (b.lastWatchedAt || '').localeCompare(a.lastWatchedAt || ''));
+      .sort(byLastActivity);
 
     container.innerHTML = '';
     if (watching.length === 0) {
@@ -35,13 +35,13 @@ async function loadContinueWatching() {
       return;
     }
     watching.slice(0, HOME_ROW_LIMIT).forEach(show => {
-      const next = show.nextUnwatched;
+      const progress = showProgressOf(show);
       container.appendChild(buildMediaRow({
         href: detailUrl(show),
         title: show.title,
-        meta: next ? `Next: S${next.seasonNumber} · E${next.episodeNumber}` : null,
+        meta: progress.next,
         imageSrc: thumbUrl(show.posterPath),
-        progress: { watched: show.watched, total: show.total },
+        progress: { watched: progress.watched, total: progress.total },
       }));
     });
   } catch (error) {
@@ -159,12 +159,13 @@ function renderWebHero(show, ep, details) {
   info.appendChild(meta);
   const overview = (ep.overview && ep.overview.trim()) || (details && textOrEnglish(details, 'overview'));
   if (overview) info.appendChild(el('p', 'web-hero__overview', overview));
-  if (show.total) {
+  const shown = showProgressOf(show);
+  if (shown.total) {
     const progress = el('div', 'web-hero__progress');
     const barBox = el('div', 'web-hero__bar');
-    barBox.appendChild(buildProgressBar(show.watched, show.total, `${show.title} progress`));
+    barBox.appendChild(buildProgressBar(shown.watched, shown.total, `${show.title} progress`));
     progress.appendChild(barBox);
-    progress.appendChild(document.createTextNode(`${show.watched} of ${show.total} episodes`));
+    progress.appendChild(document.createTextNode(`${show.rewatch ? `Rewatch ${show.rewatch.round} · ` : ''}${shown.watched} of ${shown.total} episodes`));
     info.appendChild(progress);
   }
   const actions = el('div', 'web-hero__actions');
@@ -195,14 +196,15 @@ async function renderWebContinue(main, watching) {
   shows.forEach((show, i) => {
     const ep = episodes[i];
     const still = (details[i] && backdropUrl(details[i].backdrop_path)) || (ep && ep.still ? stillUrl(ep.still) : null);
+    const progress = showProgressOf(show);
     grid.appendChild(buildLandscapeCard({
       href: ep ? showSeasonUrl(show, ep.seasonNumber) : detailUrl(show),
       title: show.title,
-      meta: ep ? episodeLabel(ep) : null,
+      meta: ep ? `${show.rewatch ? 'Rewatch · ' : ''}${episodeLabel(ep)}` : null,
       image: still,
-      badge: show.hasNewEpisodes ? 'New' : null,
-      watched: show.watched,
-      total: show.total,
+      badge: show.rewatch ? 'Rewatching' : show.hasNewEpisodes ? 'New' : null,
+      watched: progress.watched,
+      total: progress.total,
     }));
   });
   // The hero takes the first show in progress, with its backdrop.
@@ -223,6 +225,8 @@ function airBadge(ep, { aired, isToday, dayName }) {
   return isToday ? { badge: 'Today', tone: 'accent' } : { badge: null, tone: null };
 }
 
+// The week strip's eye. Watched episodes leave the strip, so this only ever marks a first watch
+// or, on one still shown, removes it again (no rewatch prompt here).
 async function setEpisodeWatched(ep, on) {
   const response = await fetch(`/api/watched/shows/${ep.tmdbId}/season/${ep.seasonNumber}/episode/${ep.episodeNumber}`, { method: on ? 'POST' : 'DELETE' });
   if (!response.ok) throw new Error(`Episode update failed (${response.status})`);
@@ -313,7 +317,7 @@ async function renderWebHome() {
     const shows = await fetchJson('/api/watched/shows?includeStatus=true');
     watching = shows
       .filter(s => s.status === 'watching')
-      .sort((a, b) => (b.lastWatchedAt || '').localeCompare(a.lastWatchedAt || ''));
+      .sort(byLastActivity);
   } catch (error) {
     console.error('Failed to load shows for the laptop Home:', error);
   }

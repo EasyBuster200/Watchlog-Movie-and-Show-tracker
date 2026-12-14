@@ -277,7 +277,8 @@ async function loadTitles(env, type, ids) {
 }
 
 // The notifications due right now: [{ sub, tag, message }], in send order.
-async function dueNotifications(env, subs, now) {
+// Exported for tests (the recap's numbers), not called from elsewhere.
+export async function dueNotifications(env, subs, now) {
   const clocks = new Map(subs.map(sub => [sub.id, localClock(sub.time_zone, now)]));
   const wants = (sub, column, hour) => sub[column] === 1 && clocks.get(sub.id).hour >= hour;
   const episodeSubs = subs.filter(s => wants(s, 'notify_episodes', EPISODE_HOUR));
@@ -317,8 +318,12 @@ async function dueNotifications(env, subs, now) {
   for (let i = 0; i < recapAccounts.length; i += 90) {
     const chunk = recapAccounts.slice(i, i + 90);
     const { results } = await env.DB.prepare(
-      `SELECT account_id, kind, record_key, json_extract(data, '$.showId') AS show_id FROM sync_records
-        WHERE kind IN ('watched_episode', 'watched_movie') AND deleted = 0 AND updated_at >= ?
+      `SELECT account_id, kind, record_key, json_extract(data, '$.showId') AS show_id,
+              CASE WHEN kind = 'watched_movie' THEN CAST(record_key AS INTEGER)
+                   WHEN kind = 'rewatch' AND json_extract(data, '$.mediaType') = 'movie' THEN CAST(json_extract(data, '$.tmdbId') AS INTEGER)
+              END AS movie_id
+         FROM sync_records
+        WHERE kind IN ('watched_episode', 'watched_movie', 'rewatch') AND deleted = 0 AND updated_at >= ?
           AND json_extract(data, '$.watchedAt') >= ? AND json_extract(data, '$.watchedAt') <= ?
           AND account_id IN (${bindIds(chunk)})`
     ).bind(weekStart, weekStart, now.toISOString(), ...chunk).all();
@@ -330,7 +335,8 @@ async function dueNotifications(env, subs, now) {
   recapSubs.forEach(s => showIds.push(...(showsByAccount.get(s.account_id) || [])));
   const movieIds = [];
   releaseSubs.forEach(s => movieIds.push(...(watchlistByAccount.get(s.account_id) || [])));
-  recapAccounts.forEach(a => (weekByAccount.get(a) || []).filter(r => r.kind === 'watched_movie').forEach(r => movieIds.push(Number(r.record_key))));
+  // Rewatches count in the recap too (decided with the user): movie_id is set for a movie watch.
+  recapAccounts.forEach(a => (weekByAccount.get(a) || []).filter(r => r.movie_id != null).forEach(r => movieIds.push(Number(r.movie_id))));
   const shows = await loadTitles(env, 'tv', showIds);
   const movies = await loadTitles(env, 'movie', movieIds);
 
@@ -359,9 +365,9 @@ async function dueNotifications(env, subs, now) {
     let episodes = 0;
     let watchedMovies = 0;
     week.forEach(r => {
-      if (r.kind === 'watched_movie') {
+      if (r.movie_id != null) {
         watchedMovies++;
-        const movie = movies.get(Number(r.record_key));
+        const movie = movies.get(Number(r.movie_id));
         minutes += (movie && movie.runtime) || 0;
       } else {
         episodes++;

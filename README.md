@@ -242,7 +242,7 @@ Every poster has round buttons on it:
 
 | Button | What it does |
 | --- | --- |
-| 👁 **Eye** (top right, movies) | Mark the movie as watched. Not available until it's released. |
+| 👁 **Eye** (top right, movies) | Mark the movie as watched. Not available until it's released. Tap it again on a watched movie to say you **watched it again**, or to mark it unwatched. |
 | ♥ **Heart** (bottom left) | Add to your favourites. |
 | 🔖 **Bookmark** (bottom right) | Save it to your Watchlist or one of your lists. It's filled in when the title is on your Watchlist. |
 
@@ -253,6 +253,14 @@ season you've watched. Tap a season to open its episodes, then tap the eye on an
 it watched. If earlier episodes aren't watched yet, Watchlog asks whether to mark those too,
 which is handy when you're adding a show you're already halfway through. Episodes that haven't
 aired yet can't be marked.
+
+**Watching something again.** Tap the eye on a movie or an episode you've already watched and
+choose **Watched it again**. From the second time, it shows how often (**2×**, **3×**), and the
+movie's page lists the date of each watch. **Mark unwatched** (or **Remove the latest watch**)
+takes away one watch at a time. Rewatching a show you've finished puts it back in **Keep watching**
+as **Rewatching**, with its own progress, until you've watched every episode again (or haven't
+rewatched anything for 30 days). Every watch counts in your stats, watch time and weekly recap,
+and your friends see "rewatched" in their activity.
 
 ### Keep up with your shows
 

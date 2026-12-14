@@ -65,8 +65,92 @@ function buildIconButton(icon) {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.innerHTML = ttIcon(icon, { size: 20, filled: on });
   };
+  // The watched button's "3×" (media.js's attachWatchedButton calls it after setOn).
+  btn.setCount = n => setWatchCountBadge(btn, n);
   btn.setOn(false);
   return btn;
+}
+
+function shortDate(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// A watched movie's watches (rewatches, decided with the user): "Watched 3 times · last on
+// 12 Dec 2026 · See all", shown from the second watch. See all lists every watch's date, newest
+// first, each with a remove (×).
+// `className`: the phone page's line is phone-only, like the buttons above it.
+function renderMovieWatches(after, item, context, className = '') {
+  const line = el('p', `detail-watches ${className}`.trim());
+  line.hidden = true;
+  after.insertAdjacentElement('afterend', line);
+  const draw = async () => {
+    const { watches } = await fetchJson(`/api/watched/movies/${item.tmdbId}/watches`).catch(() => ({ watches: [] }));
+    line.replaceChildren();
+    line.hidden = watches.length < 2;
+    if (watches.length < 2) return;
+    line.appendChild(document.createTextNode(`Watched ${watches.length} times · last on ${shortDate(watches[0].watchedAt)} · `));
+    const all = el('button', 'tt-link', 'See all');
+    all.type = 'button';
+    all.addEventListener('click', () => showWatchesDialog(item, watches, context));
+    line.appendChild(all);
+  };
+  document.addEventListener(WATCH_COUNT_EVENT, event => {
+    if (event.detail.mediaType === 'movie' && event.detail.tmdbId === item.tmdbId) draw();
+  });
+  draw();
+}
+
+function showWatchesDialog(item, watches, context) {
+  const { overlay, modal } = openDialog();
+  modal.appendChild(el('h2', null, 'Your watches'));
+  const list = el('ul', 'watch-list');
+  watches.forEach((watch, i) => {
+    const row = el('li', 'watch-list__row');
+    row.appendChild(el('span', null, `${shortDate(watch.watchedAt)}${i === watches.length - 1 ? ' · first watch' : ''}`));
+    const remove = el('button', 'watch-list__remove');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', `Remove the watch on ${shortDate(watch.watchedAt)}`);
+    remove.innerHTML = ttIcon('close', { size: 16 });
+    remove.addEventListener('click', async () => {
+      remove.disabled = true;
+      const count = await watchRequest(`/api/watched/movies/${item.tmdbId}/watches/${encodeURIComponent(watch.id)}`, 'DELETE');
+      overlay.remove();
+      setMovieWatchCount(item.tmdbId, count, context.watchedMovieIds, context.watchCounts);
+    });
+    row.appendChild(remove);
+    list.appendChild(row);
+  });
+  modal.appendChild(list);
+  const actions = el('div', 'confirm-actions');
+  const close = dialogButton('Close', 'secondary');
+  close.addEventListener('click', () => overlay.remove());
+  actions.appendChild(close);
+  modal.appendChild(actions);
+  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+}
+
+// Times each watched episode was watched, by 'season:episode'.
+function episodeCounts(watchedEpisodes) {
+  return new Map(watchedEpisodes.map(e => [`${e.seasonNumber}:${e.episodeNumber}`, e.count || 1]));
+}
+
+// How many times every episode of a season was watched (0 when any isn't): the "· 2×".
+function seasonTimes(counts, seasonNumber, episodeCount) {
+  if (!episodeCount) return 0;
+  let min = Infinity;
+  for (let n = 1; n <= episodeCount; n++) min = Math.min(min, counts.get(`${seasonNumber}:${n}`) || 0);
+  return min;
+}
+
+// The show's progress line: the rewatch's own progress while it's being rewatched (decided with
+// the user), else the first watch's. `res` is GET /api/watched/shows/:id/episodes.
+function showProgress(res, total) {
+  if (res.rewatch) {
+    return { watched: res.rewatch.watched, total: res.rewatch.aired, text: `Rewatch ${res.rewatch.round} · ${res.rewatch.watched} of ${res.rewatch.aired} episodes` };
+  }
+  const watched = (res.episodes || []).length;
+  const times = res.timesWatched >= 2 ? ` · watched ${res.timesWatched}×` : '';
+  return { watched, total, text: `${watched} of ${total} episodes watched${times}` };
 }
 
 function findTrailer(data) {
@@ -81,7 +165,8 @@ function renderActions(data, item, context) {
   if (item.mediaType === 'movie') {
     const watched = buildIconButton('eye');
     actionsEl.appendChild(watched);
-    attachWatchedButton(null, item, context.watchedMovieIds, null, { button: watched });
+    attachWatchedButton(null, item, context.watchedMovieIds, null, { button: watched, counts: context.watchCounts });
+    renderMovieWatches(actionsEl, item, context, 'phone-only');
   }
 
   // The save popover positions itself against the button's parent.
@@ -113,15 +198,17 @@ async function renderSeasons(data, item) {
   const rowsEl = document.getElementById('season-rows');
   section.hidden = false;
 
-  const { episodes: watchedEpisodes, newSeasonNumbers } = await fetchJson(`/api/watched/shows/${item.tmdbId}/episodes`)
+  const res = await fetchJson(`/api/watched/shows/${item.tmdbId}/episodes`)
     .catch(() => ({ episodes: [], newSeasonNumbers: [] }));
+  const { episodes: watchedEpisodes, newSeasonNumbers } = res;
   const newSeasons = new Set(newSeasonNumbers || []);
   const watchedBySeason = new Map();
   watchedEpisodes.forEach(e => watchedBySeason.set(e.seasonNumber, (watchedBySeason.get(e.seasonNumber) || 0) + 1));
+  const counts = episodeCounts(watchedEpisodes);
 
-  const total = data.number_of_episodes || 0;
-  document.getElementById('show-progress-label').textContent = `${watchedEpisodes.length}/${total} episodes watched`;
-  document.getElementById('show-progress-bar').appendChild(buildProgressBar(watchedEpisodes.length, total, 'Episodes watched'));
+  const progress = showProgress(res, data.number_of_episodes || 0);
+  document.getElementById('show-progress-label').textContent = progress.text;
+  document.getElementById('show-progress-bar').appendChild(buildProgressBar(progress.watched, progress.total, 'Episodes watched'));
 
   (data.seasons || []).filter(s => s.season_number > 0).forEach(season => {
     const comingSoon = season.episode_count === 0;
@@ -140,7 +227,8 @@ async function renderSeasons(data, item) {
       count.textContent = 'Coming soon';
     } else {
       if (done) count.insertAdjacentHTML('beforeend', ttIcon('check', { size: 16, strokeWidth: 2.2 }));
-      count.appendChild(document.createTextNode(`${watched}/${season.episode_count} watched`));
+      const times = seasonTimes(counts, season.season_number, season.episode_count);
+      count.appendChild(document.createTextNode(`${watched}/${season.episode_count} watched${times >= 2 ? ` · ${times}×` : ''}`));
       count.insertAdjacentHTML('beforeend', ttIcon('chevron', { size: 16 }));
     }
     row.appendChild(count);
@@ -423,6 +511,11 @@ function webIconButton(icon, label, { iconOnly = false, primary = false } = {}) 
     btn.innerHTML = ttIcon(icon, { size: 20, filled: on });
     if (!iconOnly) btn.appendChild(el('span', null, label));
   };
+  // "Watched 3×" (media.js's attachWatchedButton calls it after setOn).
+  btn.setCount = n => {
+    const span = btn.querySelector('span');
+    if (span && !iconOnly) span.textContent = n >= 2 ? `${label} ${watchCountText(n)}` : label;
+  };
   if (iconOnly) btn.setAttribute('aria-label', label);
   btn.setOn(false);
   return btn;
@@ -462,7 +555,7 @@ function fillWebHero(web, data, mediaType, item, context, progress) {
     web.info.appendChild(box);
     progress.update = () => {
       progress.bar.setProgress(progress.watched, progress.total);
-      progress.label.textContent = `${progress.watched} of ${progress.total} episodes watched`;
+      progress.label.textContent = progress.text;
     };
     progress.update();
   }
@@ -480,7 +573,7 @@ function fillWebHero(web, data, mediaType, item, context, progress) {
   if (mediaType === 'movie') {
     const watched = webIconButton('eye', 'Watched');
     actions.appendChild(watched);
-    attachWatchedButton(null, item, context.watchedMovieIds, null, { button: watched });
+    attachWatchedButton(null, item, context.watchedMovieIds, null, { button: watched, counts: context.watchCounts });
   }
   const saveAnchor = el('span', 'save-anchor');
   const save = webIconButton('bookmark', 'Add to List');
@@ -491,6 +584,7 @@ function fillWebHero(web, data, mediaType, item, context, progress) {
   actions.appendChild(favorite);
   attachFavoriteButton(null, item, context.favoriteIds, null, { button: favorite });
   web.info.appendChild(actions);
+  if (mediaType === 'movie') renderMovieWatches(actions, item, context);
 }
 
 function fillWebAside(web, data, mediaType) {
@@ -565,8 +659,13 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
   web.mainCol.appendChild(section);
 
   const watchedSet = new Set(watchedEpisodes.map(e => `${e.seasonNumber}:${e.episodeNumber}`));
+  const counts = episodeCounts(watchedEpisodes);
   const seasonCounts = new Map(seasons.map(s => [s.season_number, s.episode_count]));
   const countWatched = n => [...watchedSet].filter(k => k.startsWith(`${n}:`)).length;
+  const timesLabel = n => {
+    const times = seasonTimes(counts, n, seasonCounts.get(n));
+    return times >= 2 ? ` · ${times}×` : '';
+  };
   const requested = Number(new URLSearchParams(window.location.search).get('season'));
   const firstUnfinished = seasons.find(s => s.episode_count > 0 && countWatched(s.season_number) < s.episode_count);
   let current = seasonCounts.has(requested) ? requested
@@ -584,27 +683,35 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
     picker.innerHTML = '';
     seasons.forEach(s => {
       const name = s.name && !/^Season \d+$/.test(s.name) ? s.name : `Season ${s.season_number}`;
-      const count = s.episode_count ? `${countWatched(s.season_number)}/${s.episode_count}` : 'coming soon';
+      const count = s.episode_count ? `${countWatched(s.season_number)}/${s.episode_count}${timesLabel(s.season_number)}` : 'coming soon';
       const option = el('option', null, `${name} · ${count}`);
       option.value = String(s.season_number);
       option.selected = s.season_number === current;
       picker.appendChild(option);
     });
     const total = seasonCounts.get(current) || 0;
-    summary.textContent = total ? `Season ${current} · ${countWatched(current)} of ${total} watched` : `Season ${current} · coming soon`;
+    summary.textContent = total ? `Season ${current} · ${countWatched(current)} of ${total} watched${timesLabel(current)}` : `Season ${current} · coming soon`;
   }
 
-  async function setWatched(s, e, on) {
-    await fetch(`/api/watched/shows/${item.tmdbId}/season/${s}/episode/${e}`, { method: on ? 'POST' : 'DELETE', credentials: 'same-origin' });
+  // The hero's progress, asked again after a change (a rewatch's progress comes from the route).
+  async function refreshProgress() {
+    if (!progress) return;
+    const res = await fetchJson(`/api/watched/shows/${item.tmdbId}/episodes`).catch(() => null);
+    if (!res) return;
+    Object.assign(progress, showProgress(res, data.number_of_episodes || 0));
+    progress.update();
+  }
+
+  function noteCount(s, e, count) {
     const key = `${s}:${e}`;
-    const had = watchedSet.has(key);
-    if (on) watchedSet.add(key);
-    else watchedSet.delete(key);
-    if (had !== on && progress) {
-      progress.watched += on ? 1 : -1;
-      progress.update();
-    }
-    if (s === current && rows.has(e)) rows.get(e).setWatched(on);
+    if (count > 0) { watchedSet.add(key); counts.set(key, count); } else { watchedSet.delete(key); counts.delete(key); }
+    if (s === current && rows.has(e)) rows.get(e).setWatched(count > 0, count);
+  }
+
+  // Catch-up marks first watches only (rewatches are one episode at a time, decided with the user).
+  async function setWatched(s, e) {
+    const count = await watchRequest(`/api/watched/shows/${item.tmdbId}/season/${s}/episode/${e}`, 'POST');
+    noteCount(s, e, count);
   }
 
   function unwatchedBefore(season, e) {
@@ -637,11 +744,13 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
         && lastWatchedAt && new Date(episode.air_date) > new Date(lastWatchedAt);
       const row = buildEpisodeRow(episode, {
         watched: watchedSet.has(key),
+        count: counts.get(key) || 0,
         isNew,
         onToggle: async () => {
-          const nowWatched = !watchedSet.has(key);
-          await setWatched(season, episode.episode_number, nowWatched);
-          if (nowWatched) {
+          const result = await toggleEpisodeWatch(item.tmdbId, season, episode.episode_number, { count: counts.get(key) || 0 });
+          if (!result) return null;
+          noteCount(season, episode.episode_number, result.count);
+          if (result.added) {
             const before = unwatchedBefore(season, episode.episode_number);
             if (before.length) {
               const ok = await confirmDialog({
@@ -650,11 +759,12 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
                 confirmLabel: 'Mark watched',
                 cancelLabel: 'No',
               });
-              if (ok) await Promise.all(before.map(([s, n]) => setWatched(s, n, true)));
+              if (ok) await Promise.all(before.map(([s, n]) => setWatched(s, n)));
             }
           }
           renderTabs();
-          return nowWatched;
+          refreshProgress();
+          return { watched: result.count > 0, count: result.count };
         },
       });
       rows.set(episode.episode_number, row);
@@ -674,7 +784,7 @@ async function renderWebDetail(web, data, mediaType, item, context) {
     const res = await fetchJson(`/api/watched/shows/${item.tmdbId}/episodes`).catch(() => ({ episodes: [] }));
     watchedEpisodes = res.episodes || [];
     lastWatchedAt = res.lastWatchedAt || null;
-    if (data.number_of_episodes) progress = { watched: watchedEpisodes.length, total: data.number_of_episodes };
+    if (data.number_of_episodes) progress = showProgress(res, data.number_of_episodes);
   }
   fillWebHero(web, data, mediaType, item, context, progress);
   fillWebAside(web, data, mediaType);

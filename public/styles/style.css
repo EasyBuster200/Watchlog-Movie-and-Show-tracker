@@ -155,6 +155,11 @@ img { display: block; }
 .tt-toggle.pos-tl { top: 8px; left: 8px; }
 .tt-toggle.pos-bl { bottom: 8px; left: 8px; }
 .tt-toggle.pos-br { bottom: 8px; right: 8px; }
+/* Rewatches: "3×" on an eye button (media.js's setWatchCountBadge), from the second watch. The
+   button grows sideways into a pill; a corner toggle keeps its corner. */
+/* !important: the toggles have a fixed width in several places (poster grids, the laptop block). */
+.tt-toggle.has-count, .tt-btn--icon.has-count { width: auto !important; padding: 0 10px 0 8px; gap: 3px; }
+.tt-count { font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .tt-poster__badge {
   position: absolute; top: 8px; left: 8px;
   padding: 2px 8px; border-radius: var(--radius-pill);
@@ -1826,3 +1831,13 @@ a.tt-btn { text-decoration: none; }
   .web-friends-card .detail-friends__summary:hover { background: none; color: var(--accent-text); }
   .web-friends-card .detail-friends__list { margin-top: 4px; }
 }
+
+/* A movie's watches (detail.js's renderMovieWatches): "Watched 3 times · last on … · See all",
+   and the dialog listing them. */
+.detail-watches { margin: var(--space-2) 0 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
+.detail-watches .tt-link { font-size: 13px; }
+.watch-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.watch-list__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 0; font-size: 14px; color: var(--text-primary); }
+.watch-list__row + .watch-list__row { border-top: 1px solid var(--border-subtle); }
+.watch-list__remove { display: inline-flex; padding: 6px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-muted); cursor: pointer; }
+.watch-list__remove:hover { color: var(--text-primary); background: var(--bg-card); }

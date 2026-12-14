@@ -396,19 +396,27 @@ async function computeNewEpisodeSeasons({ tmdbId, watchedRows, lastWatchedAt, sh
   return { hasNewEpisodes: newSeasonNumbers.length > 0, newSeasonNumbers };
 }
 
-// Mirrors server/routes/watched.js's getDistinctWatchedShows query — one entry per show with
-// its watched-episode count, most-recently-watched first.
+// One entry per show with its watched-episode count (first watches) and its episodes' rewatches,
+// most recently active first (a rewatch counts). `lastWatchedAt` is the newest first watch (the
+// "New" episode check compares air dates with it); `lastActivityAt` includes rewatches.
 async function groupWatchedShows(db) {
-  const episodes = await dbGetAll(db, 'watched_episodes');
+  const [episodes, rewatches] = await Promise.all([dbGetAll(db, 'watched_episodes'), dbGetAll(db, 'rewatches')]);
   const byShow = new Map();
   episodes.forEach(ep => {
-    const entry = byShow.get(ep.showId) || { showId: ep.showId, watchedCount: 0, lastWatchedAt: null, rows: [] };
+    const entry = byShow.get(ep.showId) || { showId: ep.showId, watchedCount: 0, lastWatchedAt: null, lastActivityAt: null, rows: [], rewatchRows: [] };
     entry.watchedCount += 1;
     entry.rows.push(ep);
     if (!entry.lastWatchedAt || ep.watchedAt > entry.lastWatchedAt) entry.lastWatchedAt = ep.watchedAt;
     byShow.set(ep.showId, entry);
   });
-  return [...byShow.values()].sort((a, b) => (b.lastWatchedAt || '').localeCompare(a.lastWatchedAt || ''));
+  rewatches.filter(r => r.mediaType === 'tv').forEach(r => {
+    const entry = byShow.get(r.tmdbId);
+    if (entry) entry.rewatchRows.push(r);
+  });
+  byShow.forEach(entry => {
+    entry.lastActivityAt = [entry.lastWatchedAt, ...entry.rewatchRows.map(r => r.watchedAt)].filter(Boolean).sort().pop() || null;
+  });
+  return [...byShow.values()].sort((a, b) => (b.lastActivityAt || '').localeCompare(a.lastActivityAt || ''));
 }
 
 function toListDto(list, itemCount) {
@@ -435,6 +443,58 @@ async function removeFromWatchlist(db, tmdbId, mediaType) {
   if (!match) return;
   await dbDelete(db, 'list_items', match.id);
   await recordSyncChanges(db, [syncTombstone('list_item', listItemSyncKey(watchlist.syncId, mediaType, Number(tmdbId)))]);
+}
+
+// ---------- Rewatches (decided with the user) ----------
+// Watching a movie or an episode again: the first watch stays in watched_movies /
+// watched_episodes, and each later one is its own row in `rewatches` (localDb.js v6), synced as
+// its own record (kind 'rewatch'), so two devices adding rewatches both keep theirs. A watch
+// count is the first watch plus its rewatches. Rewatches whose first watch is gone (removed on
+// another device) don't count anywhere. A rewatch is always dated now. "Mark unwatched" removes
+// only the latest watch.
+
+function rewatchTarget(mediaType, tmdbId, seasonNumber, episodeNumber) {
+  return mediaType === 'movie' ? `movie:${Number(tmdbId)}` : `tv:${Number(tmdbId)}:${Number(seasonNumber)}:${Number(episodeNumber)}`;
+}
+
+function rewatchesOf(db, target) {
+  return dbGetAllByIndex(db, 'rewatches', 'target', target);
+}
+
+const newestWatchFirst = (a, b) => (b.watchedAt || '').localeCompare(a.watchedAt || '');
+
+async function addRewatch(db, fields) {
+  const row = {
+    id: newSyncId(),
+    target: rewatchTarget(fields.mediaType, fields.tmdbId, fields.seasonNumber, fields.episodeNumber),
+    watchedAt: new Date().toISOString(),
+    ...fields,
+  };
+  await dbPut(db, 'rewatches', row);
+  await recordSyncChanges(db, [syncRecordForRewatch(row)]);
+  return row;
+}
+
+async function deleteRewatch(db, row) {
+  await dbDelete(db, 'rewatches', row.id);
+  await recordSyncChanges(db, [syncTombstone('rewatch', row.id)]);
+}
+
+// target -> number of rewatches, counting only targets in `firstTargets` (a Set).
+function countRewatches(rows, firstTargets) {
+  const counts = new Map();
+  rows.forEach(r => { if (firstTargets.has(r.target)) counts.set(r.target, (counts.get(r.target) || 0) + 1); });
+  return counts;
+}
+
+async function movieWatchCount(db, tmdbId) {
+  if (!(await dbGet(db, 'watched_movies', Number(tmdbId)))) return 0;
+  return 1 + (await rewatchesOf(db, rewatchTarget('movie', tmdbId))).length;
+}
+
+async function episodeWatchCount(db, key, target) {
+  if (!(await dbGet(db, 'watched_episodes', key))) return 0;
+  return 1 + (await rewatchesOf(db, target)).length;
 }
 
 route('GET', '/api/lists', async () => {
@@ -563,6 +623,9 @@ route('DELETE', '/api/lists/:listId/items/:tmdbId/:mediaType', async ({ listId, 
 
 route('POST', '/api/watched/movies/:tmdbId', async ({ tmdbId }, searchParams, getBody) => {
   const db = await getDb();
+  // Already watched: a second "mark watched" (a page that hadn't caught up) changes nothing.
+  // Watching it again is POST .../again.
+  if (await dbGet(db, 'watched_movies', Number(tmdbId))) return jsonResponse({ count: await movieWatchCount(db, tmdbId) });
   // The client already has the standard item shape in hand when this fires (it's the card
   // being clicked) - storing its display fields here means the Watched Movies preview on the
   // Profile page can render straight from IndexedDB later, no TMDB round trip per item. Body
@@ -577,14 +640,65 @@ route('POST', '/api/watched/movies/:tmdbId', async ({ tmdbId }, searchParams, ge
   await dbPut(db, 'watched_movies', row);
   await recordSyncChanges(db, [syncRecordForMovie(row)]);
   await removeFromWatchlist(db, tmdbId, 'movie');
-  return jsonResponse({});
+  return jsonResponse({ count: 1 });
 });
 
+// Watched it again: a rewatch dated now. Resolves the new count.
+route('POST', '/api/watched/movies/:tmdbId/again', async ({ tmdbId }) => {
+  const db = await getDb();
+  const first = await dbGet(db, 'watched_movies', Number(tmdbId));
+  if (!first) return jsonResponse({ error: "This movie isn't marked watched yet" }, 409);
+  await addRewatch(db, { mediaType: 'movie', tmdbId: Number(tmdbId), ...pickSummaryFields(first) });
+  return jsonResponse({ count: await movieWatchCount(db, tmdbId) });
+});
+
+// Mark unwatched: removes only the latest watch (a rewatch if there is one). Resolves the count left.
 route('DELETE', '/api/watched/movies/:tmdbId', async ({ tmdbId }) => {
   const db = await getDb();
-  await dbDelete(db, 'watched_movies', Number(tmdbId));
-  await recordSyncChanges(db, [syncTombstone('watched_movie', Number(tmdbId))]);
-  return jsonResponse({});
+  const rewatches = (await rewatchesOf(db, rewatchTarget('movie', tmdbId))).sort(newestWatchFirst);
+  if (rewatches.length) {
+    await deleteRewatch(db, rewatches[0]);
+  } else {
+    await dbDelete(db, 'watched_movies', Number(tmdbId));
+    await recordSyncChanges(db, [syncTombstone('watched_movie', Number(tmdbId))]);
+  }
+  return jsonResponse({ count: await movieWatchCount(db, tmdbId) });
+});
+
+// Every watch of a movie, newest first: { watches: [{ id, watchedAt }] }. The first watch's id is
+// 'first'. The movie page lists them.
+route('GET', '/api/watched/movies/:tmdbId/watches', async ({ tmdbId }) => {
+  const db = await getDb();
+  const first = await dbGet(db, 'watched_movies', Number(tmdbId));
+  if (!first) return jsonResponse({ watches: [] });
+  const rewatches = await rewatchesOf(db, rewatchTarget('movie', tmdbId));
+  const watches = [{ id: 'first', watchedAt: first.watchedAt }, ...rewatches.map(r => ({ id: r.id, watchedAt: r.watchedAt }))];
+  return jsonResponse({ watches: watches.sort(newestWatchFirst) });
+});
+
+// Removes one watch from the movie page's list. Removing the first watch while there are
+// rewatches makes the oldest rewatch the first one, so the count drops by one either way.
+route('DELETE', '/api/watched/movies/:tmdbId/watches/:watchId', async ({ tmdbId, watchId }) => {
+  const db = await getDb();
+  const first = await dbGet(db, 'watched_movies', Number(tmdbId));
+  const rewatches = (await rewatchesOf(db, rewatchTarget('movie', tmdbId))).sort(newestWatchFirst);
+  if (watchId === 'first') {
+    if (!first) return jsonResponse({ count: 0 });
+    const oldest = rewatches[rewatches.length - 1];
+    if (oldest) {
+      const promoted = { ...first, watchedAt: oldest.watchedAt };
+      await dbPut(db, 'watched_movies', promoted);
+      await recordSyncChanges(db, [syncRecordForMovie(promoted)]);
+      await deleteRewatch(db, oldest);
+    } else {
+      await dbDelete(db, 'watched_movies', Number(tmdbId));
+      await recordSyncChanges(db, [syncTombstone('watched_movie', Number(tmdbId))]);
+    }
+  } else {
+    const row = rewatches.find(r => r.id === watchId);
+    if (row) await deleteRewatch(db, row);
+  }
+  return jsonResponse({ count: await movieWatchCount(db, tmdbId) });
 });
 
 route('GET', '/api/watched/movies', async () => {
@@ -592,6 +706,16 @@ route('GET', '/api/watched/movies', async () => {
   const rows = await dbGetAll(db, 'watched_movies');
   rows.sort((a, b) => b.watchedAt.localeCompare(a.watchedAt));
   return jsonResponse(rows.map(r => r.tmdbId));
+});
+
+// Movies watched more than once: { <tmdbId>: count } (2 or more), for the "3×" on posters.
+route('GET', '/api/watched/movies/counts', async () => {
+  const db = await getDb();
+  const [movies, rewatches] = await Promise.all([dbGetAll(db, 'watched_movies'), dbGetAll(db, 'rewatches')]);
+  const counts = countRewatches(rewatches, new Set(movies.map(m => rewatchTarget('movie', m.tmdbId))));
+  const result = {};
+  counts.forEach((n, target) => { result[target.slice('movie:'.length)] = n + 1; });
+  return jsonResponse(result);
 });
 
 // `limit`, if given, caps how many items get enriched with a TMDB request - profile.js's
@@ -625,6 +749,13 @@ route('GET', '/api/watched/movies/details', async (params, searchParams) => {
 //   you haven't watched. So a show returning from a long break gets a fresh 30 days, and one
 //   you've stopped following leaves Keep Watching (it stays in Airing Soon/notifications).
 // - unknown: the TMDB lookup failed.
+//
+// Rewatches (decided with the user): once every aired episode has been watched, watching some of
+// them again makes the show 'watching' again, as a rewatch: `rewatch: { round, watched, aired }`
+// (round 2 = the second time through; `watched` = aired episodes watched that many times) and
+// `nextUnwatched` is the first aired episode behind. When every aired episode reaches the round,
+// or nothing has been rewatched for SHOW_DROP_AFTER_MS, the show is completed / caught up again.
+// `timesWatched`: how many times every aired episode has been watched (1 for a first watch).
 const SHOW_DROP_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 const SHOW_ENDED_STATUSES = ['Ended', 'Canceled'];
 
@@ -645,24 +776,48 @@ function airedEpisodeKeys(show) {
   return keys;
 }
 
-async function computeShowStatus({ showId, show, watchedRows, lastWatchedAt, now = new Date() }) {
+async function computeShowStatus({ showId, show, watchedRows, rewatchRows = [], lastWatchedAt, now = new Date() }) {
   if (!show) return { status: 'unknown', airedCount: null, unwatchedCount: null };
 
   const watchedSet = new Set(watchedRows.map(r => `${r.seasonNumber}:${r.episodeNumber}`));
   const aired = airedEpisodeKeys(show);
   const unwatched = aired.filter(key => !watchedSet.has(key));
   const counts = { airedCount: aired.length, unwatchedCount: unwatched.length };
+  const toEpisode = key => {
+    const [seasonNumber, episodeNumber] = key.split(':').map(Number);
+    return { seasonNumber, episodeNumber };
+  };
   // The first aired episode not yet watched - Home's Continue Watching shows it as "Next".
-  if (unwatched.length) {
-    const [nextSeason, nextEpisode] = unwatched[0].split(':').map(Number);
-    counts.nextUnwatched = { seasonNumber: nextSeason, episodeNumber: nextEpisode };
-  }
+  if (unwatched.length) counts.nextUnwatched = toEpisode(unwatched[0]);
+
+  // Times each aired episode was watched (its first watch plus rewatches).
+  const times = new Map(aired.map(key => [key, watchedSet.has(key) ? 1 : 0]));
+  rewatchRows.forEach(r => {
+    const key = `${r.seasonNumber}:${r.episodeNumber}`;
+    if (times.get(key) > 0) times.set(key, times.get(key) + 1);
+  });
+  const lastRewatchAt = rewatchRows.map(r => r.watchedAt).filter(Boolean).sort().pop() || null;
 
   if (unwatched.length === 0) {
-    return { status: SHOW_ENDED_STATUSES.includes(show.status) ? 'completed' : 'caught_up', ...counts };
+    const done = SHOW_ENDED_STATUSES.includes(show.status) ? 'completed' : 'caught_up';
+    const values = [...times.values()];
+    const round = values.length ? Math.max(...values) : 1;
+    const behind = aired.filter(key => times.get(key) < round);
+    if (round >= 2 && behind.length && lastRewatchAt && now.getTime() - Date.parse(lastRewatchAt) < SHOW_DROP_AFTER_MS) {
+      return {
+        status: 'watching', ...counts,
+        nextUnwatched: toEpisode(behind[0]),
+        rewatch: { round, watched: aired.length - behind.length, aired: aired.length },
+        timesWatched: round - 1,
+      };
+    }
+    return { status: done, ...counts, timesWatched: values.length ? Math.min(...values) : 1 };
   }
 
-  const lastWatchedMs = lastWatchedAt ? Date.parse(lastWatchedAt) : 0;
+  // Not finished the first time: today's rules. A rewatch of earlier episodes still counts as
+  // watching it, so it isn't dropped meanwhile.
+  const lastActivityAt = [lastWatchedAt, lastRewatchAt].filter(Boolean).sort().pop();
+  const lastWatchedMs = lastActivityAt ? Date.parse(lastActivityAt) : 0;
   if (now.getTime() - lastWatchedMs < SHOW_DROP_AFTER_MS) return { status: 'watching', ...counts };
 
   // Only now is the oldest unwatched episode's air date needed - one season fetch, and only for
@@ -698,10 +853,10 @@ route('GET', '/api/watched/shows', async (params, searchParams) => {
     }
 
     const status = includeStatus
-      ? await computeShowStatus({ showId: group.showId, show, watchedRows: group.rows, lastWatchedAt: group.lastWatchedAt })
+      ? await computeShowStatus({ showId: group.showId, show, watchedRows: group.rows, rewatchRows: group.rewatchRows, lastWatchedAt: group.lastWatchedAt })
       : {};
 
-    return { ...summary, watched, total, hasNewEpisodes, lastWatchedAt: group.lastWatchedAt, ...status };
+    return { ...summary, watched, total, hasNewEpisodes, lastWatchedAt: group.lastWatchedAt, lastActivityAt: group.lastActivityAt, ...status };
   }));
 
   return jsonResponse(enriched);
@@ -712,8 +867,13 @@ route('POST', '/api/watched/shows/:tmdbId/season/:seasonNumber/episode/:episodeN
   const showId = Number(tmdbId);
   const season = Number(seasonNumber);
   const episode = Number(episodeNumber);
+  const key = `${showId}:${season}:${episode}`;
+  // Already watched: nothing changes (watching it again is POST .../again).
+  if (await dbGet(db, 'watched_episodes', key)) {
+    return jsonResponse({ count: await episodeWatchCount(db, key, rewatchTarget('tv', showId, season, episode)) });
+  }
   const row = {
-    key: `${showId}:${season}:${episode}`,
+    key,
     showId,
     seasonNumber: season,
     episodeNumber: episode,
@@ -722,35 +882,67 @@ route('POST', '/api/watched/shows/:tmdbId/season/:seasonNumber/episode/:episodeN
   await dbPut(db, 'watched_episodes', row);
   await recordSyncChanges(db, [syncRecordForEpisode(row)]);
   await removeFromWatchlist(db, showId, 'tv');
-  return jsonResponse({});
+  return jsonResponse({ count: 1 });
 });
 
+// Watched this episode again: a rewatch dated now. Resolves the new count.
+route('POST', '/api/watched/shows/:tmdbId/season/:seasonNumber/episode/:episodeNumber/again', async ({ tmdbId, seasonNumber, episodeNumber }) => {
+  const db = await getDb();
+  const showId = Number(tmdbId);
+  const season = Number(seasonNumber);
+  const episode = Number(episodeNumber);
+  const key = `${showId}:${season}:${episode}`;
+  if (!(await dbGet(db, 'watched_episodes', key))) return jsonResponse({ error: "This episode isn't marked watched yet" }, 409);
+  await addRewatch(db, { mediaType: 'tv', tmdbId: showId, seasonNumber: season, episodeNumber: episode });
+  return jsonResponse({ count: await episodeWatchCount(db, key, rewatchTarget('tv', showId, season, episode)) });
+});
+
+// Mark unwatched: removes only the latest watch. Resolves the count left.
 route('DELETE', '/api/watched/shows/:tmdbId/season/:seasonNumber/episode/:episodeNumber', async ({ tmdbId, seasonNumber, episodeNumber }) => {
   const db = await getDb();
   const key = `${Number(tmdbId)}:${Number(seasonNumber)}:${Number(episodeNumber)}`;
-  await dbDelete(db, 'watched_episodes', key);
-  await recordSyncChanges(db, [syncTombstone('watched_episode', key)]);
-  return jsonResponse({});
+  const target = rewatchTarget('tv', tmdbId, seasonNumber, episodeNumber);
+  const rewatches = (await rewatchesOf(db, target)).sort(newestWatchFirst);
+  if (rewatches.length) {
+    await deleteRewatch(db, rewatches[0]);
+  } else {
+    await dbDelete(db, 'watched_episodes', key);
+    await recordSyncChanges(db, [syncTombstone('watched_episode', key)]);
+  }
+  return jsonResponse({ count: await episodeWatchCount(db, key, target) });
 });
 
+// A show's watched episodes, each with its `count` (watches), plus the show's status fields
+// from computeShowStatus (`status`, `rewatch`, `timesWatched`, ...) for its page's progress.
 route('GET', '/api/watched/shows/:tmdbId/episodes', async ({ tmdbId }) => {
   const db = await getDb();
   const showId = Number(tmdbId);
-  const watchedRows = await dbGetAllByIndex(db, 'watched_episodes', 'showId', showId);
+  const [watchedRows, rewatchRows] = await Promise.all([
+    dbGetAllByIndex(db, 'watched_episodes', 'showId', showId),
+    dbGetAllByIndex(db, 'rewatches', 'title', ['tv', showId]),
+  ]);
   const lastWatchedAt = watchedRows.reduce((max, r) => (!max || r.watchedAt > max ? r.watchedAt : max), null);
+  const rewatchCounts = countRewatches(rewatchRows, new Set(watchedRows.map(r => rewatchTarget('tv', showId, r.seasonNumber, r.episodeNumber))));
 
   let newSeasonNumbers = [];
+  let status = {};
   if (lastWatchedAt) {
     const show = await fetchLocalTmdb(`/tv/${showId}`);
     if (show) {
       ({ newSeasonNumbers } = await computeNewEpisodeSeasons({ tmdbId: showId, watchedRows, lastWatchedAt, show }));
+      status = await computeShowStatus({ showId, show, watchedRows, rewatchRows, lastWatchedAt });
     }
   }
 
   return jsonResponse({
-    episodes: watchedRows.map(r => ({ seasonNumber: r.seasonNumber, episodeNumber: r.episodeNumber })),
+    episodes: watchedRows.map(r => ({
+      seasonNumber: r.seasonNumber,
+      episodeNumber: r.episodeNumber,
+      count: 1 + (rewatchCounts.get(rewatchTarget('tv', showId, r.seasonNumber, r.episodeNumber)) || 0),
+    })),
     lastWatchedAt,
     newSeasonNumbers,
+    ...status,
   });
 });
 
@@ -952,19 +1144,58 @@ route('DELETE', '/api/favorites/:mediaType/:tmdbId', async ({ mediaType, tmdbId 
 
 const DEFAULT_EPISODE_RUNTIME_MINUTES = 30;
 
-route('GET', '/api/stats', async () => {
-  const db = await getDb();
-  const [watchedMovies, episodes, favorites] = await Promise.all([
+// Every watch, first watches and rewatches together (decided with the user: stats, watch time
+// and the weekly recap count rewatches). Rewatches whose first watch is gone are left out.
+// Resolves { movies, episodes }: one entry per watch ({ tmdbId, watchedAt } / { showId,
+// seasonNumber, episodeNumber, watchedAt }), plus the first-watch rows themselves.
+async function allWatches(db) {
+  const [watchedMovies, watchedEpisodes, rewatches] = await Promise.all([
     dbGetAll(db, 'watched_movies'),
     dbGetAll(db, 'watched_episodes'),
-    dbGetAll(db, 'favorites'),
+    dbGetAll(db, 'rewatches'),
   ]);
+  const movieIds = new Set(watchedMovies.map(m => m.tmdbId));
+  const episodeKeys = new Set(watchedEpisodes.map(e => e.key));
+  const movies = [...watchedMovies];
+  const episodes = [...watchedEpisodes];
+  rewatches.forEach(r => {
+    if (r.mediaType === 'movie' && movieIds.has(r.tmdbId)) movies.push({ tmdbId: r.tmdbId, watchedAt: r.watchedAt });
+    if (r.mediaType === 'tv' && episodeKeys.has(`${r.tmdbId}:${r.seasonNumber}:${r.episodeNumber}`)) {
+      episodes.push({ showId: r.tmdbId, seasonNumber: r.seasonNumber, episodeNumber: r.episodeNumber, watchedAt: r.watchedAt });
+    }
+  });
+  return { movies, episodes, watchedMovies, watchedEpisodes };
+}
+
+// How many times each title counts in Top genres / Top actors: a movie once per watch, a show
+// once per time through (its highest episode watch count).
+function titleWeights(movies, episodes) {
+  const movieWeights = new Map();
+  movies.forEach(m => movieWeights.set(m.tmdbId, (movieWeights.get(m.tmdbId) || 0) + 1));
+  const perEpisode = new Map();
+  episodes.forEach(e => {
+    const key = `${e.showId}:${e.seasonNumber}:${e.episodeNumber}`;
+    perEpisode.set(key, (perEpisode.get(key) || 0) + 1);
+  });
+  const showWeights = new Map();
+  perEpisode.forEach((n, key) => {
+    const showId = Number(key.split(':')[0]);
+    showWeights.set(showId, Math.max(showWeights.get(showId) || 0, n));
+  });
+  return { movieWeights, showWeights };
+}
+
+route('GET', '/api/stats', async () => {
+  const db = await getDb();
+  const [{ movies: watchedMovies, episodes }, favorites] = await Promise.all([allWatches(db), dbGetAll(db, 'favorites')]);
 
   const episodeCountsByShow = new Map();
   episodes.forEach(ep => episodeCountsByShow.set(ep.showId, (episodeCountsByShow.get(ep.showId) || 0) + 1));
 
-  const [movieRuntimes, showRuntimes] = await Promise.all([
-    Promise.all(watchedMovies.map(row => fetchLocalTmdb(`/movie/${row.tmdbId}`).then(data => (data && data.runtime) || 0))),
+  // One lookup per movie (the cache would share them anyway), counted once per watch.
+  const movieIdList = [...new Set(watchedMovies.map(row => row.tmdbId))];
+  const [movieRuntimeById, showRuntimes] = await Promise.all([
+    Promise.all(movieIdList.map(id => fetchLocalTmdb(`/movie/${id}`).then(data => [id, (data && data.runtime) || 0]))).then(entries => new Map(entries)),
     Promise.all([...episodeCountsByShow.entries()].map(async ([showId, count]) => {
       const show = await fetchLocalTmdb(`/tv/${showId}`);
       const episodeRuntime = (show && show.episode_run_time && show.episode_run_time[0]) || DEFAULT_EPISODE_RUNTIME_MINUTES;
@@ -972,6 +1203,7 @@ route('GET', '/api/stats', async () => {
     })),
   ]);
 
+  const movieRuntimes = watchedMovies.map(row => movieRuntimeById.get(row.tmdbId) || 0);
   const totalWatchMinutes = [...movieRuntimes, ...showRuntimes].reduce((sum, minutes) => sum + minutes, 0);
 
   return jsonResponse({
@@ -1001,19 +1233,20 @@ function lastMonthKeys(now, count) {
 }
 
 // Watch time per month (last 12 months), top genres (by number of watched titles, movies and
-// shows together).
+// shows together; rewatches count again, titleWeights).
 route('GET', '/api/stats/details', async () => {
   const db = await getDb();
-  const [watchedMovies, episodes] = await Promise.all([
-    dbGetAll(db, 'watched_movies'),
-    dbGetAll(db, 'watched_episodes'),
-  ]);
+  const { movies: watchedMovies, episodes } = await allWatches(db);
+  const { movieWeights, showWeights } = titleWeights(watchedMovies, episodes);
 
-  const showIds = [...new Set(episodes.map(ep => ep.showId))];
-  const [movies, shows] = await Promise.all([
-    Promise.all(watchedMovies.map(row => fetchLocalTmdb(`/movie/${row.tmdbId}`))),
+  const showIds = [...showWeights.keys()];
+  const movieIdList = [...movieWeights.keys()];
+  const [movieData, shows] = await Promise.all([
+    Promise.all(movieIdList.map(id => fetchLocalTmdb(`/movie/${id}`))),
     Promise.all(showIds.map(id => fetchLocalTmdb(`/tv/${id}`))),
   ]);
+  const movieById = new Map(movieIdList.map((id, i) => [id, movieData[i]]));
+  const movies = watchedMovies.map(row => movieById.get(row.tmdbId));
   const showById = new Map(showIds.map((id, i) => [id, shows[i]]));
 
   const months = lastMonthKeys(new Date(), STATS_MONTHS);
@@ -1029,8 +1262,12 @@ route('GET', '/api/stats/details', async () => {
   });
 
   const genreCounts = new Map();
-  [...movies, ...shows].forEach(data => {
-    ((data && data.genres) || []).forEach(g => genreCounts.set(g.name, (genreCounts.get(g.name) || 0) + 1));
+  const weighted = [
+    ...movieIdList.map((id, i) => [movieData[i], movieWeights.get(id)]),
+    ...showIds.map((id, i) => [shows[i], showWeights.get(id)]),
+  ];
+  weighted.forEach(([data, weight]) => {
+    ((data && data.genres) || []).forEach(g => genreCounts.set(g.name, (genreCounts.get(g.name) || 0) + weight));
   });
   const genres = [...genreCounts.entries()]
     .map(([name, count]) => ({ name, count }))
@@ -1044,18 +1281,21 @@ route('GET', '/api/stats/details', async () => {
 });
 
 // Actors who appear most across watched movies and shows (top-billed cast only), counted once
-// per title. One credits lookup per title, cached like details.
+// per title, and again for each rewatch (titleWeights). One credits lookup per title, cached
+// like details.
 route('GET', '/api/stats/actors', async () => {
   const db = await getDb();
-  const [watchedMovies, episodes] = await Promise.all([dbGetAll(db, 'watched_movies'), dbGetAll(db, 'watched_episodes')]);
-  const paths = [
-    ...watchedMovies.map(row => `/movie/${row.tmdbId}/credits`),
-    ...[...new Set(episodes.map(ep => ep.showId))].map(id => `/tv/${id}/aggregate_credits`),
+  const { movies: watchedMovies, episodes } = await allWatches(db);
+  const { movieWeights, showWeights } = titleWeights(watchedMovies, episodes);
+  const titles = [
+    ...[...movieWeights].map(([id, weight]) => [`/movie/${id}/credits`, weight]),
+    ...[...showWeights].map(([id, weight]) => [`/tv/${id}/aggregate_credits`, weight]),
   ];
-  const credits = await Promise.all(paths.map(path => fetchLocalTmdb(path)));
+  const credits = await Promise.all(titles.map(([path]) => fetchLocalTmdb(path)));
 
   const actors = new Map();
-  credits.forEach(data => {
+  credits.forEach((data, i) => {
+    const weight = titles[i][1];
     const topBilled = ((data && data.cast) || [])
       .filter(person => (person.order ?? Infinity) < STATS_ACTOR_BILLING_CUTOFF);
     const seen = new Set();
@@ -1063,7 +1303,7 @@ route('GET', '/api/stats/actors', async () => {
       if (seen.has(person.id)) return;
       seen.add(person.id);
       const entry = actors.get(person.id) || { id: person.id, name: person.name, profilePath: person.profile_path || null, count: 0 };
-      entry.count += 1;
+      entry.count += weight;
       actors.set(person.id, entry);
     });
   });
@@ -1224,7 +1464,7 @@ route('GET', '/api/recap', async (params, searchParams) => {
   const inWeek = iso => iso && new Date(iso) >= from && new Date(iso) <= at;
 
   const db = await getDb();
-  const [watchedMovies, episodes] = await Promise.all([dbGetAll(db, 'watched_movies'), dbGetAll(db, 'watched_episodes')]);
+  const { movies: watchedMovies, episodes } = await allWatches(db);
   const weekMovies = watchedMovies.filter(row => inWeek(row.watchedAt));
   const weekEpisodes = episodes.filter(ep => inWeek(ep.watchedAt));
 
@@ -1255,10 +1495,10 @@ route('GET', '/api/recap', async (params, searchParams) => {
 // On an online profile every record is deleted on the account too, so the library is empty on
 // every signed-in device (decided with the user); Settings syncs first, so that covers
 // everything the account has.
-const LIBRARY_STORES = ['lists', 'list_items', 'watched_movies', 'watched_episodes', 'favorites'];
+const LIBRARY_STORES = ['lists', 'list_items', 'watched_movies', 'watched_episodes', 'favorites', 'rewatches'];
 route('POST', '/api/reset', async () => {
   const db = await getDb();
-  const [lists, items, movies, episodes, favorites] = await Promise.all(LIBRARY_STORES.map(store => dbGetAll(db, store)));
+  const [lists, items, movies, episodes, favorites, rewatches] = await Promise.all(LIBRARY_STORES.map(store => dbGetAll(db, store)));
   const listById = new Map(lists.map(l => [l.id, l]));
   const tombstones = [
     ...items.filter(i => listById.has(i.listId)).map(i => syncTombstone('list_item', listItemSyncKey(listById.get(i.listId).syncId, i.mediaType, i.tmdbId))),
@@ -1266,6 +1506,7 @@ route('POST', '/api/reset', async () => {
     ...movies.map(m => syncTombstone('watched_movie', m.tmdbId)),
     ...episodes.map(e => syncTombstone('watched_episode', e.key)),
     ...favorites.map(f => syncTombstone('favorite', f.key)),
+    ...rewatches.map(r => syncTombstone('rewatch', r.id)),
   ];
   await new Promise((resolve, reject) => {
     const tx = db.transaction(LIBRARY_STORES, 'readwrite');

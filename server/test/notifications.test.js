@@ -238,3 +238,23 @@ test('the hourly Cron Trigger runs notifications, not the backup', async () => {
   await Promise.all(ctx.waits);
   assert.equal(env.BACKUPS.objects.size, 0);
 });
+
+test('the weekly recap counts rewatches too', async () => {
+  const env = await setup();
+  const ana = await person(env, 'Ana');
+  await subscribe(env, ana, 'https://push.example/recap', { kinds: { recap: true } });
+  watchedEpisode(env, ana, 1399, 1, 1, '2026-12-01T21:00:00.000Z');
+  record(env, ana, 'rewatch', 'r1', { mediaType: 'tv', tmdbId: 1399, showId: 1399, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-12-02T21:00:00.000Z' });
+  record(env, ana, 'watched_movie', '550', { tmdbId: 550, watchedAt: '2026-11-01T21:00:00.000Z' }); // first watch long ago
+  record(env, ana, 'rewatch', 'r2', { mediaType: 'movie', tmdbId: 550, watchedAt: '2026-12-05T21:00:00.000Z' });
+  const net = fakeNetwork({
+    '/tv/1399': show(1399, 'Dragons', null, { status: 'Ended' }),
+    '/movie/550?append_to_response=release_dates': { id: 550, title: 'Fight Club', runtime: 139, release_dates: { results: [] } },
+  });
+  const now = new Date('2026-12-06T19:00:00Z');
+  await runNotifications(env, { now: new Date('2026-12-06T18:00:00Z'), fetchImpl: net.fetchImpl }); // loads the titles
+  const { dueNotifications } = await import('../src/notifications.js');
+  const subs = env.DB.sqlite.prepare('SELECT * FROM push_subscriptions').all().map(r => ({ ...r }));
+  const recap = (await dueNotifications(env, subs, now)).find(d => d.tag.startsWith('recap:'));
+  assert.equal(recap.message.body, 'This week: 2 episodes, 1 movie (3h 59m).');
+});

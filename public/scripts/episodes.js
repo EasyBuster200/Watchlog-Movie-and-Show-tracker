@@ -1,7 +1,10 @@
 // One season of a show (?id=<tmdbId>&season=<n>), opened from the Seasons rows on the show's
 // detail page: a header with the season's progress, then a card per episode with its still,
 // air date, runtime and synopsis, and a watched toggle. Marking an episode watched offers to
-// mark every earlier unwatched episode (across all seasons) watched too.
+// mark every earlier unwatched episode (across all seasons) watched too. On a watched episode
+// the toggle asks "Watched it again?" (media.js's toggleEpisodeWatch): a rewatch, one episode at
+// a time, or removing the latest watch. While the show is being rewatched, the header shows the
+// rewatch's progress in this season.
 
 function getParams() {
   const params = new URLSearchParams(window.location.search);
@@ -13,7 +16,7 @@ function formatAirDate(airDate) {
   return parseLocalDate(airDate).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function buildEpisodeCard(episode, { watched, isNew, onToggle }) {
+function buildEpisodeCard(episode, { watched, count = watched ? 1 : 0, isNew, onToggle }) {
   const unreleased = isUnreleased(episode.air_date);
   const hasRealTitle = episode.name && !/^Episode\s+\d+$/i.test(episode.name.trim());
   const card = el('article', `tt-episode${unreleased ? ' tt-episode--unreleased' : ''}`);
@@ -37,21 +40,24 @@ function buildEpisodeCard(episode, { watched, isNew, onToggle }) {
 
   const check = el('button', 'tt-toggle tt-toggle--watch tt-episode__check');
   check.type = 'button';
-  const setOn = on => {
+  const setOn = (on, n = on ? 1 : 0) => {
     check.classList.toggle('tt-toggle--on', on);
     check.setAttribute('aria-pressed', on ? 'true' : 'false');
-    check.setAttribute('aria-label', `${on ? 'Unmark' : 'Mark'} episode ${episode.episode_number} as watched`);
+    check.setAttribute('aria-label', on
+      ? `Episode ${episode.episode_number}, watched${n >= 2 ? ` ${n} times` : ''}: watch again or mark unwatched`
+      : `Mark episode ${episode.episode_number} as watched`);
     check.innerHTML = ttIcon('eye', { size: 18, filled: on });
+    setWatchCountBadge(check, n);
   };
-  setOn(watched);
+  setOn(watched, count);
   if (unreleased) {
     check.disabled = true;
     check.setAttribute('aria-label', 'Not aired yet');
   } else {
     check.addEventListener('click', async () => {
       check.disabled = true;
-      const now = await onToggle();
-      setOn(now);
+      const next = await onToggle();
+      if (next) setOn(next.watched, next.count);
       check.disabled = false;
     });
   }
@@ -112,26 +118,47 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.querySelector('[data-back]').setAttribute('aria-label', `Back to ${showTitle}`);
 
   const watchedSet = new Set(progress.episodes.map(e => `${e.seasonNumber}:${e.episodeNumber}`));
+  const counts = new Map(progress.episodes.map(e => [`${e.seasonNumber}:${e.episodeNumber}`, e.count || 1]));
+  let rewatch = progress.rewatch || null;
   const episodes = season.episodes || [];
   const countEl = document.getElementById('season-count');
   const bar = buildProgressBar(0, episodes.length, `${seasonName} progress`);
   document.getElementById('season-progress').appendChild(bar);
 
+  // This season's progress: during a rewatch, its episodes watched that many times.
   function updateProgress() {
-    const watched = episodes.filter(ep => watchedSet.has(`${seasonNumber}:${ep.episode_number}`)).length;
-    countEl.textContent = `${watched}/${episodes.length} watched`;
+    const countOf = ep => counts.get(`${seasonNumber}:${ep.episode_number}`) || 0;
+    if (rewatch) {
+      const done = episodes.filter(ep => countOf(ep) >= rewatch.round).length;
+      countEl.textContent = `Rewatch ${rewatch.round} · ${done}/${episodes.length}`;
+      bar.setProgress(done, episodes.length);
+      return;
+    }
+    const watched = episodes.filter(ep => countOf(ep) > 0).length;
+    const times = episodes.length ? Math.min(...episodes.map(countOf)) : 0;
+    countEl.textContent = `${watched}/${episodes.length} watched${times >= 2 ? ` · ${times}×` : ''}`;
     bar.setProgress(watched, episodes.length);
+  }
+
+  // Whether the show is being rewatched can change with any toggle: asked again afterwards.
+  async function refreshRewatch() {
+    const res = await fetchJson(`/api/watched/shows/${tmdbId}/episodes`).catch(() => null);
+    if (res) rewatch = res.rewatch || null;
+    updateProgress();
   }
 
   const cards = new Map();
   const seasonCounts = new Map((show.seasons || []).filter(s => s.season_number > 0).map(s => [s.season_number, s.episode_count]));
 
-  async function setWatched(s, e, on) {
-    await fetch(`/api/watched/shows/${tmdbId}/season/${s}/episode/${e}`, { method: on ? 'POST' : 'DELETE', credentials: 'same-origin' });
+  function noteCount(s, e, count) {
     const key = `${s}:${e}`;
-    if (on) watchedSet.add(key);
-    else watchedSet.delete(key);
-    if (s === seasonNumber && cards.has(e)) cards.get(e).setWatched(on);
+    if (count > 0) { watchedSet.add(key); counts.set(key, count); } else { watchedSet.delete(key); counts.delete(key); }
+    if (s === seasonNumber && cards.has(e)) cards.get(e).setWatched(count > 0, count);
+  }
+
+  // Catch-up marks first watches only.
+  async function setWatched(s, e) {
+    noteCount(s, e, await watchRequest(`/api/watched/shows/${tmdbId}/season/${s}/episode/${e}`, 'POST'));
   }
 
   // Every earlier aired episode, across all seasons, that isn't watched yet.
@@ -151,12 +178,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       && progress.lastWatchedAt && new Date(episode.air_date) > new Date(progress.lastWatchedAt);
     const card = buildEpisodeCard(episode, {
       watched: watchedSet.has(key),
+      count: counts.get(key) || 0,
       isNew,
       onToggle: async () => {
-        const nowWatched = !watchedSet.has(key);
-        await setWatched(seasonNumber, episode.episode_number, nowWatched);
+        const result = await toggleEpisodeWatch(tmdbId, seasonNumber, episode.episode_number, { count: counts.get(key) || 0 });
+        if (!result) return null;
+        noteCount(seasonNumber, episode.episode_number, result.count);
         updateProgress();
-        if (nowWatched) {
+        if (result.added) {
           const before = unwatchedBefore(episode.episode_number);
           if (before.length) {
             const ok = await confirmDialog({
@@ -166,12 +195,13 @@ document.addEventListener('DOMContentLoaded', async () => {
               cancelLabel: 'No',
             });
             if (ok) {
-              await Promise.all(before.map(([s, n]) => setWatched(s, n, true)));
+              await Promise.all(before.map(([s, n]) => setWatched(s, n)));
               updateProgress();
             }
           }
         }
-        return nowWatched;
+        refreshRewatch();
+        return { watched: result.count > 0, count: result.count };
       },
     });
     cards.set(episode.episode_number, card);

@@ -38,7 +38,7 @@ const SYNC_AFTER_CHANGE_MS = 2000;
 const SYNC_RECENT_MS = 10 * 1000; // a page load or return skips syncing if one finished this recently
 const SYNCED_PREF_KEYS = ['theme', 'accent', 'region', 'language'];
 const SYNC_EVENT = 'watchlog-synced';
-const SYNC_KIND_ORDER = ['list', 'list_item', 'watched_movie', 'watched_episode', 'favorite', 'prefs'];
+const SYNC_KIND_ORDER = ['list', 'list_item', 'watched_movie', 'watched_episode', 'rewatch', 'favorite', 'prefs'];
 
 // ---------- Records ----------
 
@@ -52,6 +52,19 @@ function syncRecordForEpisode(row) {
     key: row.key,
     data: { showId: row.showId, seasonNumber: row.seasonNumber, episodeNumber: row.episodeNumber, watchedAt: row.watchedAt },
   };
+}
+
+// A rewatch (localApi.js): one record per extra watch, keyed by its own id, so rewatches added
+// on two devices both survive. A movie's carries its display fields (friends' activity shows
+// them); an episode's its show as `showId` too, like watched_episode records.
+function syncRecordForRewatch(row) {
+  const data = {
+    target: row.target, mediaType: row.mediaType, tmdbId: row.tmdbId, watchedAt: row.watchedAt,
+    ...(row.mediaType === 'tv'
+      ? { showId: row.tmdbId, seasonNumber: row.seasonNumber, episodeNumber: row.episodeNumber }
+      : pickSummaryFields(row)),
+  };
+  return { kind: 'rewatch', key: row.id, data };
 }
 
 function syncRecordForFavorite(row) {
@@ -169,8 +182,8 @@ async function recordPrefsChange(updates) {
 // (when it was watched, added, favourited), so anything changed on the account since then wins.
 // A change already waiting is kept if it's newer.
 async function queueFullUpload(db, profile) {
-  const [lists, items, movies, episodes, favorites, outbox] = await Promise.all(
-    ['lists', 'list_items', 'watched_movies', 'watched_episodes', 'favorites', 'sync_outbox'].map(store => dbGetAll(db, store))
+  const [lists, items, movies, episodes, favorites, rewatches, outbox] = await Promise.all(
+    ['lists', 'list_items', 'watched_movies', 'watched_episodes', 'favorites', 'rewatches', 'sync_outbox'].map(store => dbGetAll(db, store))
   );
   const listById = new Map(lists.map(l => [l.id, l]));
   const epoch = new Date(0).toISOString();
@@ -180,6 +193,7 @@ async function queueFullUpload(db, profile) {
   items.forEach(item => { const list = listById.get(item.listId); if (list) add(syncRecordForListItem(item, list), item.addedAt); });
   movies.forEach(row => add(syncRecordForMovie(row), row.watchedAt));
   episodes.forEach(row => add(syncRecordForEpisode(row), row.watchedAt));
+  rewatches.forEach(row => add(syncRecordForRewatch(row), row.watchedAt));
   favorites.forEach(row => add(syncRecordForFavorite(row), row.favoritedAt));
   // The oldest possible time: an account that already has preferences keeps them.
   add(syncRecordForPrefs(getProfilePrefs(profile)), epoch);
@@ -280,6 +294,18 @@ async function applySyncChange(db, change, profile) {
       return dbPut(db, 'watched_episodes', {
         key, showId: Number(data.showId), seasonNumber: Number(data.seasonNumber), episodeNumber: Number(data.episodeNumber), watchedAt: data.watchedAt || at,
       });
+    case 'rewatch': {
+      if (deleted) return dbDelete(db, 'rewatches', key);
+      const tv = data.mediaType === 'tv';
+      const tmdbId = Number(tv ? data.showId || data.tmdbId : data.tmdbId);
+      const row = {
+        ...data, id: key, mediaType: tv ? 'tv' : 'movie', tmdbId, watchedAt: data.watchedAt || at,
+        ...(tv ? { seasonNumber: Number(data.seasonNumber), episodeNumber: Number(data.episodeNumber) } : {}),
+      };
+      delete row.showId;
+      row.target = tv ? `tv:${tmdbId}:${row.seasonNumber}:${row.episodeNumber}` : `movie:${tmdbId}`;
+      return dbPut(db, 'rewatches', row);
+    }
     case 'favorite':
       if (deleted) return dbDelete(db, 'favorites', key);
       return dbPut(db, 'favorites', { ...data, key, tmdbId: Number(data.tmdbId), favoritedAt: data.favoritedAt || at });
