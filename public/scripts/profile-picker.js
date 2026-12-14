@@ -201,10 +201,12 @@ function renderHome() {
   }
 
   const actions = el('div', 'auth__actions');
-  actions.appendChild(button('Sign in', 'primary', () => show('signin')));
+  // Decided with the user: making an account is the big button; signing in is the smaller line
+  // at the bottom.
+  actions.appendChild(button('Create an account', 'primary', () => show('create')));
   actions.appendChild(secondaryPair());
   authEl.appendChild(actions);
-  authEl.appendChild(promptLine('New to Watchlog?', 'Create an account', () => show('create')));
+  authEl.appendChild(promptLine('Already have an account?', 'Sign in', () => show('signin')));
 }
 
 // ---------- New offline profile / Edit / last step of a restore ----------
@@ -325,7 +327,6 @@ function renderImport({ error: message = '' } = {}) {
   const error = errorLine();
   error.show(message);
   authEl.appendChild(error);
-  authEl.appendChild(promptLine('Starting fresh?', 'Back to profiles', () => show('home')));
 }
 
 importInput.addEventListener('change', async () => {
