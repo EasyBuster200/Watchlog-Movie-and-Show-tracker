@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { QR_LOGIN_SECONDS, QR_TEXT_PREFIX, QR_LIMITS } from '../src/routes/qrLogin.js';
+import { QR_LOGIN_SECONDS, QR_LIMITS } from '../src/routes/qrLogin.js';
+import { ANDROID_PACKAGE, ANDROID_CERT_SHA256 } from '../src/appLinks.js';
 import { createEnv, createCtx, ORIGIN, signupEmail } from './helpers.js';
 
 let ipCount = 10;
@@ -30,7 +31,7 @@ test('a new device shows a QR, the phone scans and approves it, and the device i
   const env = createEnv();
   const ana = await phone(env);
   const login = await newLogin(env);
-  assert.equal(login.qrText, `${QR_TEXT_PREFIX}:${login.id}:${login.code}`);
+  assert.equal(login.qrText, `${ORIGIN}/approve#l=${login.id}&c=${login.code}`, 'the QR is a link to this site\'s approve page, the codes in the fragment');
   assert.ok(Date.parse(login.expiresAt) - Date.now() <= QR_LOGIN_SECONDS * 1000);
   const poll = () => api(env, 'POST', `/v1/qr-logins/${login.id}/poll`, { body: { secret: login.secret } });
 
@@ -96,4 +97,15 @@ test('migration 0016 replaced pairing codes with QR sign-ins', async () => {
     // 405 for /sessions/pair: /sessions/:id still exists (signing a device out), for DELETE only.
     assert.ok([404, 405].includes((await api(env, 'POST', path, { token: ana.token, body: {} })).status), path);
   }
+});
+
+test('the site vouches for the Android app, so sign-in links open it (App Links)', async () => {
+  const response = await worker.fetch(new Request(`${ORIGIN}/.well-known/assetlinks.json`), createEnv(), createCtx());
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Content-Type'), /^application\/json/);
+  const [link] = await response.json();
+  assert.deepEqual(link.relation, ['delegate_permission/common.handle_all_urls']);
+  assert.deepEqual(link.target, { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: [ANDROID_CERT_SHA256] });
+  assert.equal(ANDROID_PACKAGE, 'com.tvtimeclone.app', 'the application id never changes');
+  assert.match(ANDROID_CERT_SHA256, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 });

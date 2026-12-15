@@ -122,7 +122,7 @@ Decided with the user after comparing passkeys, passwords, email codes, "Sign in
 - No domain lock-in and no WebView problems: the key is typed (or scanned as a QR code) inside the app on every platform, including the Android app and older phones.
 
 **Adding a device**
-- (Changed in December 2026: the new device shows a QR on its Sign in screen and a signed-in phone scans it, Settings → Scan a sign-in QR code; "Add a device" and pairing codes are gone.) Usually without the key: on a signed-in device, **Settings → Add a device** shows a one-time code and QR code (valid a few minutes). The new device enters or scans it and is signed in.
+- (Changed in December 2026: the new device shows a QR on its Sign in screen and a signed-in phone scans it, Settings → Scan a sign-in QR code or, since the QR became a link, the phone's camera, which on Android opens the app through App Links; "Add a device" and pairing codes are gone.) Usually without the key: on a signed-in device, **Settings → Add a device** shows a one-time code and QR code (valid a few minutes). The new device enters or scans it and is signed in.
 - Or by entering the account key.
 
 **The recovery email**

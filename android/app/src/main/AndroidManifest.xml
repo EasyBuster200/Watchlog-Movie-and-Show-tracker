@@ -22,6 +22,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- The sign-in QR's link (server/src/routes/qrLogin.js): Android App Links, verified
+                 against https://watchlogtracker.com/.well-known/assetlinks.json (server/src/appLinks.js),
+                 so a camera app opens it here instead of the browser. MainActivity opens approve.html. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="watchlogtracker.com" android:path="/approve" />
+                <data android:scheme="https" android:host="watchlogtracker.com" android:path="/approve.html" />
+            </intent-filter>
+
         </activity>
 
         <provider

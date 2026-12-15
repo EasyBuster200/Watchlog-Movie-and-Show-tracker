@@ -1,6 +1,7 @@
 // The `watchlog` Worker (wrangler.jsonc). Cloudflare serves the app's own files from public/
 // first; this script only runs for requests that match no file:
 // - /v1/...  the server API (api.js)
+// - /.well-known/assetlinks.json: lets the Android app open the site's sign-in links (appLinks.js)
 // - anything else: handed back to the static files, which answer 404
 // On a schedule (wrangler.jsonc's triggers; Cron Triggers never run in previews):
 // - every hour: notifications (notifications.js);
@@ -12,11 +13,13 @@ import { runBackup, BACKUP_CRON } from './backup.js';
 import { runCleanup } from './cleanup.js';
 import { runNotifications } from './notifications.js';
 import { recordError } from './errors.js';
+import { assetLinksResponse, ASSET_LINKS_PATH } from './appLinks.js';
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (isApiPath(url.pathname)) return handleApi(request, env, ctx);
+    if (url.pathname === ASSET_LINKS_PATH) return assetLinksResponse();
     // A friend's share link, /u/<username> (routes/friends.js), opens the Friends page on them.
     const shareLink = /^\/u\/([A-Za-z0-9_.]{3,20})\/?$/.exec(url.pathname);
     if (shareLink) return Response.redirect(`${url.origin}/friends?add=${encodeURIComponent(shareLink[1].toLowerCase())}`, 302);

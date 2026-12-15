@@ -392,10 +392,19 @@ function pollQrLogin(login) {
 }
 
 // The phone: what a scanned QR says ({ id, code }), or null when it isn't a Watchlog sign-in.
-const QR_SIGNIN_PREFIX = 'watchlog-signin';
+// The QR is a link, <site>/approve#l=<id>&c=<code> (server/src/routes/qrLogin.js): a phone's
+// camera app opens it in the app (Android App Links) or the browser (approve.html), and
+// Settings' scanner reads it here. Any site's link is read: the codes only work on this
+// profile's own server anyway.
 function parseQrSignIn(text) {
-  const match = new RegExp(`^${QR_SIGNIN_PREFIX}:([0-9a-f-]{36}):([A-Za-z0-9_-]{8,64})$`).exec(String(text || '').trim());
-  return match ? { id: match[1], code: match[2] } : null;
+  let url;
+  try { url = new URL(String(text || '').trim()); } catch (error) { return null; }
+  if (!/^https?:$/.test(url.protocol) || !/^\/approve(\.html)?$/.test(url.pathname)) return null;
+  const params = new URLSearchParams(url.hash.slice(1));
+  const id = params.get('l');
+  const code = params.get('c');
+  if (!/^[0-9a-f-]{36}$/.test(id || '') || !/^[A-Za-z0-9_-]{8,64}$/.test(code || '')) return null;
+  return { id, code };
 }
 
 // The phone, after scanning: which device asked ({ deviceName, createdAt }), then approving it.

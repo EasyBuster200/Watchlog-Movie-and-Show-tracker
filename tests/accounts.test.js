@@ -432,7 +432,7 @@ function plainList(value) {
 }
 
 test('QR sign-in: the new device asks for a code and checks on it; the phone reads, scans and approves', async () => {
-  const login = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', secret: 'sec', code: 'abcdefghij', expiresAt: '2026-12-15T10:02:00.000Z', qrText: 'watchlog-signin:0f8fad5b-d9cb-469f-a165-70867728950e:abcdefghij' };
+  const login = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', secret: 'sec', code: 'abcdefghij', expiresAt: '2026-12-15T10:02:00.000Z', qrText: 'https://watchlogtracker.com/approve#l=0f8fad5b-d9cb-469f-a165-70867728950e&c=abcdefghij' };
   let approved = false;
   const app = createApp({
     server: fakeServer({
@@ -449,7 +449,12 @@ test('QR sign-in: the new device asks for a code and checks on it; the phone rea
   assert.deepEqual(app.serverRequests.at(-1).body, { secret: 'sec' }, 'only the new device sends the secret');
 
   assert.deepEqual(await app.call('parseQrSignIn', login.qrText), { id: login.id, code: login.code });
-  for (const other of ['https://example.com', 'watchlog-signin:nope', '', null]) assert.equal(await app.call('parseQrSignIn', other), null);
+  const expected = { id: login.id, code: login.code };
+  assert.deepEqual(await app.call('parseQrSignIn', `https://localhost/approve.html#l=${login.id}&c=${login.code}`), expected, 'as the Android app opens it');
+  assert.deepEqual(await app.call('parseQrSignIn', ` http://localhost:8792/approve#c=${login.code}&l=${login.id} `), expected);
+  for (const other of ['https://example.com', 'https://watchlogtracker.com/approve', `https://watchlogtracker.com/other#l=${login.id}&c=${login.code}`,
+    `https://watchlogtracker.com/approve#l=nope&c=${login.code}`, `https://watchlogtracker.com/approve#l=${login.id}&c=a b`, `javascript:alert(1)//approve#l=${login.id}&c=${login.code}`,
+    `watchlog-signin:${login.id}:${login.code}`, '', null]) assert.equal(await app.call('parseQrSignIn', other), null);
 
   const id = app.run('getActiveProfileId()');
   app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);

@@ -10,8 +10,10 @@
 //   POST /v1/qr-logins/:id/scan        { code }  signed in     -> { deviceName, createdAt }
 //   POST /v1/qr-logins/:id/approve     { code }  signed in     -> { ok }
 //
-// The QR holds the id and `code` (QR_TEXT_PREFIX:<id>:<code>); `secret` never leaves the new
-// device, so a photo of the QR can't be used to collect the session. A request lasts
+// The QR is a link to this site's approve page with the id and `code` in its #fragment
+// (qrLink: <origin>/approve#l=<id>&c=<code>, so they never reach a server log), which a phone's
+// camera app opens in the Watchlog app (Android App Links, appLinks.js) or the browser
+// (public/approve.html); Settings' scanner reads it too. `secret` never leaves the new device, so a photo of the QR can't be used to collect the session. A request lasts
 // QR_LOGIN_SECONDS and is used once. Only an active account can approve.
 
 import { route, json, readJson, ApiError } from '../router.js';
@@ -19,7 +21,8 @@ import { sha256, generateSessionToken, createSession, requireAuth, rateLimit, cl
 import { accountJson, ACCOUNT_COLUMNS } from './accounts.js';
 
 export const QR_LOGIN_SECONDS = 120;
-export const QR_TEXT_PREFIX = 'watchlog-signin';
+export const QR_APPROVE_PATH = '/approve';
+export const qrLink = (origin, id, code) => `${origin}${QR_APPROVE_PATH}#l=${id}&c=${code}`;
 const HOUR = 3600;
 const DEVICE_MAX = 60;
 
@@ -50,7 +53,7 @@ route('POST', '/qr-logins', async ({ request, env }) => {
   await env.DB.prepare(
     'INSERT INTO qr_logins (id, secret_hash, code_hash, device_name, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).bind(id, await hashSecret(secret), await hashCode(code), cleanName(body.deviceName, { max: DEVICE_MAX, fallback: 'Unknown device' }), nowIso(now), expiresAt).run();
-  return json({ id, secret, code, expiresAt, qrText: `${QR_TEXT_PREFIX}:${id}:${code}` }, 201);
+  return json({ id, secret, code, expiresAt, qrText: qrLink(new URL(request.url).origin, id, code) }, 201);
 });
 
 // The new device, every couple of seconds. Collecting an approved sign-in deletes the request

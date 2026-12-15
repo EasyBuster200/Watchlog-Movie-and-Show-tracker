@@ -541,6 +541,14 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .email-undo { max-width: 560px; margin: 0 auto; padding-top: 48px; display: flex; flex-direction: column; gap: 16px; }
 .email-undo h1 { font-size: 26px; line-height: 32px; font-weight: 600; }
 .email-undo__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* approve.html: the sign-in QR's link */
+.approve-accounts { display: flex; flex-direction: column; gap: 8px; }
+.approve-accounts[hidden] { display: none; }
+.approve-account { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 14px 16px; border-radius: var(--radius-md, 12px); border: 1px solid var(--border-subtle, rgba(255,255,255,.08)); background: var(--bg-card); color: var(--text-primary); font: inherit; cursor: pointer; }
+.approve-account:hover { border-color: var(--accent-mark); }
+.approve-account__name { font-size: 15px; font-weight: 600; }
+.approve-account__meta { font-size: 13px; color: var(--text-secondary); }
+.approve-page .auth-error { text-align: left; }
 
 .menu { position: relative; }
 .menu__list {
