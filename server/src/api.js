@@ -21,12 +21,21 @@ import './routes/push.js';
 import './routes/admin.js';
 import './routes/friends.js';
 import './routes/feedback.js';
+import './routes/stremioSpike.js';
 import { recordErrorLater } from './errors.js';
 
 export { API_PREFIX };
 
 export function isApiPath(pathname) {
   return pathname === API_PREFIX || pathname.startsWith(`${API_PREFIX}/`);
+}
+
+// Addresses any site may call: Stremio calls an addon from its own apps and from
+// web.stremio.com, and the addon protocol asks addons to answer every origin.
+const OPEN_PREFIXES = [`${API_PREFIX}/stremio-spike/`];
+
+function isOpenPath(pathname) {
+  return OPEN_PREFIXES.some(prefix => pathname.startsWith(prefix));
 }
 
 function allowedOrigins(env) {
@@ -39,6 +48,7 @@ function corsOrigin(request, env) {
   const origin = request.headers.get('Origin');
   if (!origin) return null;
   if (origin === new URL(request.url).origin) return origin;
+  if (isOpenPath(new URL(request.url).pathname)) return '*';
   return allowedOrigins(env).includes(origin) ? origin : null;
 }
 
@@ -46,7 +56,7 @@ function withCors(response, origin) {
   if (!origin) return response;
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.append('Vary', 'Origin');
+  if (origin !== '*') headers.append('Vary', 'Origin');
   headers.set('Access-Control-Expose-Headers', 'Retry-After');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

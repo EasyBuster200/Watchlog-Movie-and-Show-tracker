@@ -56,7 +56,9 @@
     "vars": {
       "ENVIRONMENT": "preview",
       "ALLOWED_ORIGINS": "https://localhost",
-      "TMDB_PROXY": "on"
+      "TMDB_PROXY": "on",
+      // THROWAWAY: turns on the Stremio addon spike (server/src/routes/stremioSpike.js).
+      "STREMIO_SPIKE": "on"
     },
     "observability": { "enabled": true },
     "d1_databases": [
