@@ -798,15 +798,39 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .auth__or { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; color: var(--text-muted); }
 .auth__or::before, .auth__or::after { content: ""; flex: 1; height: 1px; background: var(--border-subtle); }
 
-/* A device pairing code (Settings) or an invite code (admin page): monospace, selected and
-   copied as one string. */
-.code-display {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; padding: 16px;
+/* Sign in with your phone (login.js's qrSignInBlock): the QR beside how to scan it. The code is
+   drawn black on white whatever the theme, so phone cameras read it. */
+.auth-qr {
+  display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4);
   background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; line-height: 28px;
-  font-weight: 600; letter-spacing: 0.08em; color: var(--text-primary); user-select: all;
 }
-.code-display { font-size: 28px; line-height: 36px; letter-spacing: 0.14em; }
+.auth-qr__code { flex-shrink: 0; width: 168px; min-height: 168px; display: flex; align-items: center; justify-content: center; }
+.auth-qr__code svg { display: block; border-radius: var(--radius-sm, 8px); }
+.auth-qr__code:empty, .auth-qr__code[aria-busy="true"] { background: var(--bg-elevated, var(--bg-surface)); border-radius: var(--radius-sm, 8px); }
+.auth-qr__text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.auth-qr__title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.auth-qr__how { text-align: left; }
+.auth-qr__status { margin: 0; font-size: 13px; line-height: 18px; color: var(--accent-text); }
+.auth-qr__status:empty { display: none; }
+@media (max-width: 420px) { .auth-qr { flex-direction: column; text-align: center; } .auth-qr__how { text-align: center; } }
+
+/* The camera scanner (qrScanner.js): full screen, the picture with a square to aim at. */
+.qr-scanner {
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; gap: var(--space-4);
+  padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);
+  background: #000; color: #fff;
+}
+.qr-scanner__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.qr-scanner__title { margin: 0; font-size: 18px; font-weight: 600; }
+.qr-scanner__close { display: inline-flex; padding: 8px; border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.14); color: #fff; cursor: pointer; }
+.qr-scanner__view { position: relative; flex: 1; min-height: 0; border-radius: var(--radius-md); overflow: hidden; background: #111; }
+.qr-scanner__view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qr-scanner__frame {
+  position: absolute; top: 50%; left: 50%; width: min(64vw, 280px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35);
+}
+.qr-scanner__hint { margin: 0; font-size: 14px; line-height: 20px; text-align: center; color: rgba(255, 255, 255, 0.85); }
+.qr-scanner__hint--error { color: #fff; font-size: 15px; }
 
 /* Settings → Devices: one row per signed-in device. */
 .device-list { display: flex; flex-direction: column; margin: 4px 0 12px; }
@@ -836,8 +860,6 @@ a.friend-row:hover { background: var(--bg-raised); }
 .friend-link__url { overflow-wrap: anywhere; }
 .friend-qr { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .friend-qr svg { display: block; border-radius: var(--radius-md); }
-.pair-qr { display: flex; justify-content: center; }
-.pair-qr svg { display: block; border-radius: var(--radius-md); }
 .friend-results:empty { display: none; }
 .friend-results { border-top: 1px solid var(--border-subtle); }
 .friend-privacy-link { align-self: flex-start; font-size: 14px; color: var(--accent-text); }

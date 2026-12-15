@@ -608,31 +608,27 @@ async function proveItsYou() {
   return code ? { currentEmailCode: code } : null;
 }
 
-async function addDevice() {
-  const pairing = await accountAction(() => createPairingCode(user), "Couldn't make a code");
-  if (!pairing) return;
-  const { overlay, modal } = openDialog();
-  modal.appendChild(el('h2', null, 'Add a device'));
-  // A QR code first (decided with the user): the other device's camera opens a link that signs
-  // it in. The written code stays as the backup.
-  const qr = buildQrSvg(pairingLink(pairing.code), { size: 200, label: 'QR code to sign in on another device' });
-  if (qr) {
-    modal.appendChild(el('p', null, "Scan this with the other device's camera to sign it in."));
-    const box = el('div', 'pair-qr');
-    box.appendChild(qr);
-    modal.appendChild(box);
-    modal.appendChild(el('p', null, "Didn't work? Open Watchlog on it, choose Sign in → \"Use a code from it\", and enter:"));
-  } else {
-    modal.appendChild(el('p', null, 'On the other device, open Watchlog, choose Sign in → "Use a code from it", and enter:'));
-  }
-  modal.appendChild(el('div', 'code-display', pairing.code));
-  const minutes = Math.max(1, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 60000));
-  modal.appendChild(el('p', 'settings-row__sub', `Works once, for the next ${minutes} minutes.`));
-  const actions = el('div', 'confirm-actions');
-  const done = dialogButton('Done', 'primary');
-  done.addEventListener('click', () => overlay.remove());
-  actions.appendChild(done);
-  modal.appendChild(actions);
+// Signing another device in with this phone (decided with the user, like Discord): scan the QR on
+// its sign-in screen (qrScanner.js), see which device it is, and confirm. No camera: sign in
+// there with email (decided with the user: no typed fallback).
+async function scanSignInQr() {
+  const text = await openQrScanner({
+    title: 'Scan a sign-in QR code',
+    hint: 'Point the camera at the QR code on the other device\'s sign-in screen.',
+    accept: value => Boolean(parseQrSignIn(value)),
+  });
+  const qr = text && parseQrSignIn(text);
+  if (!qr) return;
+  const request = await accountAction(() => scanQrSignIn(user, qr), "Couldn't read that code");
+  if (!request) return;
+  const ok = await confirmDialog({
+    title: `Sign in on ${request.deviceName}?`,
+    message: `It will be signed in to ${user.account.displayName} with everything in it. Only do this for a screen you're using yourself, not one someone sent you or asked you to scan.`,
+    confirmLabel: 'Sign in',
+  });
+  if (!ok) return;
+  if (await accountAction(() => approveQrSignIn(user, qr), "Couldn't sign it in") === undefined) return;
+  await confirmDialog({ title: 'Signed in', message: `${request.deviceName} is signed in. It shows up under Signed-in devices, where you can sign it out.`, confirmLabel: 'OK', cancelLabel: null });
 }
 
 function formatDeviceTime(iso) {
@@ -893,7 +889,7 @@ function accountSection() {
     syncRow,
     settingsRow({ label: 'Email', sub: account.email ? `${account.email} · you sign in with codes sent here` : 'None yet', action: 'Change', onClick: changeEmail }),
     tokenRow,
-    settingsRow({ label: 'Add a device', sub: 'A QR code or one-time code to sign in on another device', onClick: addDevice }),
+    settingsRow({ label: 'Scan a sign-in QR code', sub: 'Sign in on another device: scan the QR on its sign-in screen', onClick: scanSignInQr }),
     settingsRow({ label: 'Signed-in devices', onClick: showDevices }),
     switchRow,
     settingsRow({ label: 'Sign out of this device', sub: 'Removes it from here. Everything stays in your account', action: 'Sign out', onClick: signOutThisDevice }),

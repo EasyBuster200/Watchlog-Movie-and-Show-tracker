@@ -186,8 +186,10 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
   passes by itself; sometimes it asks you to tap a box.
 - Without an invite, you see **Waiting for approval** until the owner lets you in. You get an
   email with the answer either way; tap **Check again** any time.
-- To add another device: on a signed-in one, go to **Settings → Add a device** and enter the code
-  it shows on the new one (or scan its QR code), or just sign in there with your email.
+- To sign in on another device without your email: open **Sign in** on it, and on your phone
+  (already signed in) go to **Settings → Scan a sign-in QR code** and point it at the QR code on
+  the other screen. Your phone asks you to confirm which device it is. Only scan codes on a
+  screen you're using yourself.
 - An existing offline profile can become an online account in **Settings → Make this an online
   account**; everything in it is kept.
 

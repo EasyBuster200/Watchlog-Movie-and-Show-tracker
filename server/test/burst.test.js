@@ -29,14 +29,14 @@ async function startOfFreshWindowIfNeeded() {
   if (left < WINDOW_MARGIN_MS) await new Promise(resolve => setTimeout(resolve, left + 50));
 }
 
-test('signing in, pairing and sign-in codes share one per-minute count per address', async () => {
+test('signing in, QR sign-in and sign-in codes share one per-minute count per address', async () => {
   await startOfFreshWindowIfNeeded();
   const env = createEnv();
   const [limit] = BURST_LIMITS.perClient;
   // Spread over routes so no single route's own limit is reached first.
   const calls = [];
   for (let i = 0; i < 9; i++) calls.push(['POST', '/v1/sessions', { email: 'nobody@example.com', code: '000000', deviceName: 'x' }]);
-  for (let i = 0; i < 9; i++) calls.push(['POST', '/v1/sessions/pair', { code: 'ABCD-1234', deviceName: 'x' }]);
+  for (let i = 0; i < 9; i++) calls.push(['POST', '/v1/qr-logins', { deviceName: 'x' }]);
   while (calls.length < limit) calls.push(['POST', '/v1/sign-in/code', { email: 'nobody@example.com' }]);
   for (const [method, path, body] of calls) {
     assert.notEqual((await api(env, method, path, { body })).status, 429, `${path} before the limit`);

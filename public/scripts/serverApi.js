@@ -122,7 +122,7 @@ function profileForAccount(accountId) {
   return getProfiles().find(p => p.account && p.account.id === accountId) || null;
 }
 
-// Puts a sign-in response (create, email code, or pairing code) on a profile.
+// Puts a sign-in response (create, email code, or QR sign-in) on a profile.
 function linkProfileToAccount(profileId, signIn) {
   const existing = (getProfiles().find(p => p.id === profileId) || {}).account || {};
   const sameAccount = existing.id === signIn.account.id;
@@ -375,8 +375,36 @@ function signInWithEmailCode(email, code) {
   return serverRequest('POST', '/v1/sessions', { body: { email, code, deviceName: guessDeviceName() } });
 }
 
-function signInWithPairingCode(code) {
-  return serverRequest('POST', '/v1/sessions/pair', { body: { code, deviceName: guessDeviceName() } });
+// ---------- Signing in with a QR code (server/src/routes/qrLogin.js) ----------
+// Decided with the user, like Discord: the new device's sign-in screen shows a QR, and a phone
+// that's signed in scans it (Settings → Scan a sign-in QR code, qrScanner.js) and approves it.
+
+// The new device: a sign-in request ({ id, secret, code, expiresAt, qrText }) to show as a QR.
+function startQrLogin() {
+  return serverRequest('POST', '/v1/qr-logins', { body: { deviceName: guessDeviceName() } });
+}
+
+// The new device, every couple of seconds: { status: 'waiting', scanned } until the phone
+// approves, then the sign-in ({ status: 'approved', account, session, token }). A ServerError
+// qr_expired when the request is gone.
+function pollQrLogin(login) {
+  return serverRequest('POST', `/v1/qr-logins/${encodeURIComponent(login.id)}/poll`, { body: { secret: login.secret } });
+}
+
+// The phone: what a scanned QR says ({ id, code }), or null when it isn't a Watchlog sign-in.
+const QR_SIGNIN_PREFIX = 'watchlog-signin';
+function parseQrSignIn(text) {
+  const match = new RegExp(`^${QR_SIGNIN_PREFIX}:([0-9a-f-]{36}):([A-Za-z0-9_-]{8,64})$`).exec(String(text || '').trim());
+  return match ? { id: match[1], code: match[2] } : null;
+}
+
+// The phone, after scanning: which device asked ({ deviceName, createdAt }), then approving it.
+function scanQrSignIn(profile, qr) {
+  return accountRequest(profile, 'POST', `/v1/qr-logins/${encodeURIComponent(qr.id)}/scan`, { code: qr.code });
+}
+
+function approveQrSignIn(profile, qr) {
+  return accountRequest(profile, 'POST', `/v1/qr-logins/${encodeURIComponent(qr.id)}/approve`, { code: qr.code });
 }
 
 // Ends a session that was never attached to a profile (a sign-in abandoned halfway).
@@ -445,14 +473,6 @@ const SHARE_SWITCHES = [
 ];
 
 // The share link for a username (the server sends /u/<name> to friends.html?add=<name>).
-// Settings' Add a device: a link that opens the sign-in screen with the code filled in and signs
-// in at once (login.js, ?screen=pair&code=), for its QR code. Phone cameras open it in
-// the browser, so on Android it signs in the web app, not the installed app.
-function pairingLink(code) {
-  const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
-  return `${base}/login.html?screen=pair&code=${encodeURIComponent(code)}`;
-}
-
 function friendShareLink(username) {
   const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
   return `${base}/u/${encodeURIComponent(username)}`;
@@ -530,10 +550,6 @@ function getTitleFriends(profile, mediaType, tmdbId) {
 // the title's display fields when the record carries them.
 function getFriendActivity(profile) {
   return accountRequest(profile, 'GET', '/v1/friends/activity');
-}
-
-function createPairingCode(profile) {
-  return accountRequest(profile, 'POST', '/v1/pairing-codes');
 }
 
 async function listAccountDevices(profile) {

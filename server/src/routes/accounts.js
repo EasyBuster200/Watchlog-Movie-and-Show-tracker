@@ -1,6 +1,6 @@
-// Online accounts: create one (or ask to join), sign a device in (a code emailed to the account,
-// or a pairing code from a signed-in device), see and change the account, add a device, list and
-// sign out devices, delete the account. See docs/DEVELOPMENT.md ("Accounts API") for the request
+// Online accounts: create one (or ask to join), sign a device in (a code emailed to the account;
+// signing in with a QR code from a signed-in phone is routes/qrLogin.js), see and change the
+// account, list and sign out devices, delete the account. See docs/DEVELOPMENT.md ("Accounts API") for the request
 // and response shapes.
 //
 // There are no account keys or passwords (decided with the user; migration 0014): signing in is
@@ -27,7 +27,7 @@ import { route, json, noContent, readJson, ApiError } from '../router.js';
 import { verifyTurnstile, turnstileSiteKey } from '../turnstile.js';
 import {
   generateSessionToken, sha256,
-  generatePairingCode, pairingCodeData, hashPairingCode, hashInviteCode, PAIRING_CODE_MINUTES,
+  pairingCodeData, hashInviteCode,
   createSession, requireAuth, rateLimit, clientKey, cleanName, nowIso, burstLimit, BURST_LIMITS,
 } from '../auth.js';
 import { getSettings } from '../settings.js';
@@ -48,8 +48,6 @@ export const LIMITS = {
   createAccountPerClient: [5, HOUR],
   createAccountTotal: [100, 24 * HOUR],
   signInPerClient: [10, 15 * 60],
-  pairPerClient: [10, 15 * 60],
-  pairingCodesPerAccount: [10, HOUR],
   emailCodesPerClient: [10, HOUR],
   emailCodesPerAddress: [6, HOUR],
   signInCodesPerClient: [10, HOUR],
@@ -269,24 +267,6 @@ route('POST', '/sessions', async ({ request, env }) => {
   return signedInResponse(env, account, deviceNameFrom(body));
 });
 
-// Sign a device in with a one-time pairing code from a signed-in device.
-route('POST', '/sessions/pair', async ({ request, env }) => {
-  await burstLimit(env, request);
-  const body = await readJson(request);
-  await limited(env, `pair:client:${await clientKey(request)}`, LIMITS.pairPerClient);
-  const code = pairingCodeData(body.code);
-  if (!code) throw new ApiError(400, 'invalid_code_format', "That doesn't look like a device code. Check it for typos.");
-  const codeHash = await hashPairingCode(code);
-  // Claim the code in one statement, so two devices can't both use it.
-  const claimed = await env.DB.prepare('DELETE FROM pairing_codes WHERE code_hash = ? RETURNING account_id, expires_at').bind(codeHash).first();
-  if (!claimed || Date.parse(claimed.expires_at) <= Date.now()) {
-    throw new ApiError(401, 'wrong_code', 'That code is wrong or has expired. Make a new one on your other device.');
-  }
-  const account = await env.DB.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ? AND status = 'active'`).bind(claimed.account_id).first();
-  if (!account) throw new ApiError(401, 'wrong_code', 'That code is wrong or has expired. Make a new one on your other device.');
-  return signedInResponse(env, account, deviceNameFrom(body));
-});
-
 // Also how a device waiting for approval checks on itself (account.status).
 route('GET', '/account', async ({ request, env }) => {
   const { account, session } = await requireAuth(request, env, { allowPending: true });
@@ -366,7 +346,7 @@ route('PUT', '/account/email', async ({ request, env }) => {
 });
 
 // The old address's "change it back" link (no sign-in: whoever changed it may hold the devices).
-// The email goes back and every device is signed out (pairing codes go too), so the owner signs
+// The email goes back and every device is signed out (waiting QR sign-ins go too), so the owner signs
 // in again with a code to that address.
 route('POST', '/email-undo', async ({ request, env }) => {
   await burstLimit(env, request);
@@ -385,7 +365,7 @@ route('POST', '/email-undo', async ({ request, env }) => {
   await env.DB.batch([
     env.DB.prepare('UPDATE accounts SET email = ?, email_hash = ?, email_verified_at = ?, email_changed_at = NULL WHERE id = ?').bind(row.oldEmail, oldHash, now, row.accountId),
     env.DB.prepare('DELETE FROM sessions WHERE account_id = ?').bind(row.accountId),
-    env.DB.prepare('DELETE FROM pairing_codes WHERE account_id = ?').bind(row.accountId),
+    env.DB.prepare('DELETE FROM qr_logins WHERE account_id = ?').bind(row.accountId),
     env.DB.prepare('DELETE FROM email_codes WHERE account_id = ?').bind(row.accountId),
   ]);
   await sendNotice(env, { to: row.oldEmail, ...emailRestoredEmail() }, { kind: 'account' });
@@ -407,21 +387,6 @@ route('DELETE', '/account', async ({ request, env }) => {
   const { account } = await requireAuth(request, env, { allowPending: true });
   await env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(account.id).run();
   return noContent();
-});
-
-// A one-time code for adding a device. Any earlier unused code for the account stops working.
-route('POST', '/pairing-codes', async ({ request, env }) => {
-  const { account } = await requireAuth(request, env);
-  await limited(env, `pairing-code:account:${account.id}`, LIMITS.pairingCodesPerAccount);
-  const code = generatePairingCode();
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + PAIRING_CODE_MINUTES * 60 * 1000).toISOString();
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM pairing_codes WHERE account_id = ?').bind(account.id),
-    env.DB.prepare('INSERT INTO pairing_codes (code_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-      .bind(await hashPairingCode(pairingCodeData(code)), account.id, nowIso(now), expiresAt),
-  ]);
-  return json({ code, expiresAt }, 201);
 });
 
 // The account's signed-in devices, most recently used first.

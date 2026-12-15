@@ -238,8 +238,13 @@ key and dropped recovery). There are no passwords or keys (`server/src/auth.js`,
   with `Retry-After`; replies carry `nextSendAt`, which the picker's countdown uses.
 - **Session token:** returned when a device signs in, sent as `Authorization: Bearer <token>`,
   stored hashed. Expires after 180 days unused; use renews it (written at most hourly).
-- **Pairing code:** `XXXX-XXXX`, made on a signed-in device, single use, valid 10 minutes.
-  Making a new one cancels the previous one.
+- **QR sign-in** (decided with the user, like Discord; `routes/qrLogin.js`, migration
+  `0016_qr_sign_in.sql`, which also dropped the old pairing codes): the new device's Sign in
+  screen asks for a request (`POST /v1/qr-logins`) and shows it as a QR
+  (`watchlog-signin:<id>:<code>`), a new one every 2 minutes (`QR_LOGIN_SECONDS`). A signed-in
+  phone scans it (Settings → Scan a sign-in QR code), is shown the device's name and approves; the
+  new device, asking every 2 seconds with a secret the QR doesn't contain, then collects its
+  session. Used once; only active accounts approve.
 
 | Request | Signed in | Does |
 |---|---|---|
@@ -248,14 +253,16 @@ key and dropped recovery). There are no passwords or keys (`server/src/auth.js`,
 | `POST /v1/accounts` `{ displayName, deviceName, email, emailCode, inviteCode?, note? }` | no | Creates an account (or a request to join), signed in: `{ account, session, token }`. `account.status` is `active` or `pending`, `account.email` the verified address |
 | `POST /v1/sign-in/code` `{ email, turnstileToken? }` | no | Sign-in step 1: emails a code to the account (an address without one gets a note; same answer) → `{ sent, nextSendAt }` |
 | `POST /v1/sessions` `{ email, code, deviceName }` | no | Sign-in step 2: signs a device in with the code (a pending account too, to wait; `403 account_suspended`) |
-| `POST /v1/sessions/pair` `{ code, deviceName }` | no | Signs a device in with a pairing code |
+| `POST /v1/qr-logins` `{ deviceName }` | no | A QR sign-in request: `{ id, secret, code, expiresAt, qrText }` (40 an hour per address) |
+| `POST /v1/qr-logins/:id/poll` `{ secret }` | no | `{ status: 'waiting', scanned }`, then once approved `201 { status: 'approved', account, session, token }` (once); `410 qr_expired` |
+| `POST /v1/qr-logins/:id/scan` `{ code }` | yes | The phone: `{ deviceName, createdAt }` to confirm (marks it scanned) |
+| `POST /v1/qr-logins/:id/approve` `{ code }` | yes | The phone signs that device in (one phone only) |
 | `GET /v1/account` | yes, pending too | `{ account, session, isAdmin }`; how a waiting device sees it was approved |
 | `POST /v1/account/email-confirm-code` | yes, pending too | A code to the **current** address (`confirm`), to prove it's the owner before changing the email |
 | `POST /v1/account/email-code` `{ email, currentEmailCode }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: proof it's the owner (the `confirm` code; `403 proof_required` without), a code to the new address, then the change. The old address gets a link (`/email-undo#<token>`, `EMAIL_UNDO_DAYS` 7; table `email_changes`, migration 0012; while one is open a later change keeps it) |
-| `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, and every session, pairing code and email code of the account is deleted, so the owner signs in again with a code to that address; `404 undo_expired`, `409 email_taken` |
+| `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, and every session, QR sign-in and email code of the account is deleted, so the owner signs in again with a code to that address; `404 undo_expired`, `409 email_taken` |
 | `PATCH /v1/account` `{ displayName }` | yes | Renames the account |
 | `DELETE /v1/account` | yes, pending too | Deletes the account and all its sessions and codes (withdraws a request) |
-| `POST /v1/pairing-codes` | yes | `{ code, expiresAt }` for adding a device |
 | `GET /v1/sessions` | yes | The account's devices, `current` marking this one |
 | `DELETE /v1/sessions/:id` | yes | Signs one of the account's devices out |
 | `DELETE /v1/session` | yes | Signs this device out |
@@ -366,7 +373,7 @@ Cloudflare account): plain-text emails, 6-digit codes (hashed in `email_codes`, 
   { emailOverride: true }`: the others may use all 100 until the next midnight UTC, setting
   `emailOverrideUntil`; Undo) and three switches (`emailCodes`, `emailRequester`, `emailOwner`,
   'on' | 'off'; `account` emails have none, so the "change it back" link always goes). Codes
-  switched off answer `503 email_paused` (Add a device still works); the others are skipped
+  switched off answer `503 email_paused` (QR sign-in still works); the others are skipped
   quietly (`sendNotice`).
 - **The owner's alert:** each request to join is emailed to the admins' own account emails, with
   the person's name, email and note and a link to the admin page (on top of the push).
@@ -470,7 +477,7 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
   every **bug report** is emailed to the admins' account emails (`bugReportEmail`); ideas aren't.
 - **Part 2: burst limits** (`auth.js`'s `BURST_LIMITS`), per minute on top of each route's own
   hourly/daily limits: 20 requests per address shared by every route anyone can call without
-  signing in (`POST /v1/email-codes`, `/accounts`, `/sign-in/code`, `/sessions`, `/sessions/pair`;
+  signing in (`POST /v1/email-codes`, `/accounts`, `/sign-in/code`, `/sessions`, `/qr-logins`;
   `burstLimit`), 10 new accounts and 20 emails a minute in
   all, and 5 friend requests a minute per account.
 - **Part 2: Turnstile** (`server/src/turnstile.js`): Cloudflare's bot check before the server
@@ -609,8 +616,8 @@ owner's token. Offline profiles still call TMDB directly with their own token.
 #### Accounts in the app
 
 `public/scripts/serverApi.js` makes the app's requests to the API above, and the profile picker
-and Settings use it: create an account, save the key, sign in with the key or a code from another
-device, add a device, see and sign out devices, sign out, delete the account. An online profile
+and Settings use it: create an account, sign in with an email code or a QR code scanned by a
+signed-in phone, scan another device's QR, see and sign out devices, sign out, delete the account. An online profile
 is an ordinary profile with an `account` on it; its library is in its own IndexedDB like any profile's,
 and `sync.js` keeps it the same on every signed-in device (below). Online profiles get movie and show information through the TMDB proxy
 above, so creating an account, or signing in on a new device, asks for no token. Signing out (or
