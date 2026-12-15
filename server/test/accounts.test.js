@@ -134,39 +134,6 @@ test('deleting the account removes it and signs every device out', async () => {
   assert.equal(rows(env, 'SELECT id FROM sessions').length, 0);
 });
 
-// ---------- adding a device with a one-time code ----------
-
-test('a pairing code signs one new device in, once', async () => {
-  const env = createEnv();
-  const { token, account } = await createAccount(env);
-  const made = await api(env, 'POST', '/v1/pairing-codes', { token });
-  assert.equal(made.status, 201);
-  assert.match(made.body.code, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-  assert.ok(Date.parse(made.body.expiresAt) > Date.now());
-
-  const paired = await api(env, 'POST', '/v1/sessions/pair', { body: { code: made.body.code.toLowerCase(), deviceName: 'Tablet' }, ip: '198.51.100.7' });
-  assert.equal(paired.status, 201);
-  assert.equal(paired.body.account.id, account.id);
-  assert.equal(paired.body.accountKey, undefined, 'pairing never hands out the account key');
-
-  const again = await api(env, 'POST', '/v1/sessions/pair', { body: { code: made.body.code } });
-  assert.equal(again.status, 401);
-  assert.equal(again.body.error, 'wrong_code');
-});
-
-test('pairing codes expire, and a new code replaces the previous one', async () => {
-  const env = createEnv();
-  const { token } = await createAccount(env);
-  const first = (await api(env, 'POST', '/v1/pairing-codes', { token })).body.code;
-  const second = (await api(env, 'POST', '/v1/pairing-codes', { token })).body.code;
-  assert.equal((await api(env, 'POST', '/v1/sessions/pair', { body: { code: first } })).status, 401, 'replaced');
-
-  env.DB.sqlite.prepare('UPDATE pairing_codes SET expires_at = ?').run(new Date(Date.now() - 1000).toISOString());
-  assert.equal((await api(env, 'POST', '/v1/sessions/pair', { body: { code: second } })).status, 401, 'expired');
-  assert.equal((await api(env, 'POST', '/v1/sessions/pair', { body: { code: 'nope' } })).body.error, 'invalid_code_format');
-  assert.equal((await api(env, 'POST', '/v1/pairing-codes')).status, 401, 'only a signed-in device can make a code');
-});
-
 // ---------- devices ----------
 
 test('the device list marks this device; any device can be signed out, but only within the account', async () => {
@@ -203,30 +170,26 @@ test('account creation is rate-limited per address', async () => {
   assert.ok(!stored.includes('192.0.2.50'), 'addresses are stored hashed');
 });
 
-test('signing in with email codes and pairing codes is rate-limited per address', async () => {
+test('signing in with email codes is rate-limited per address', async () => {
   const env = createEnv();
   const [limit] = LIMITS.signInPerClient;
   for (let i = 0; i < limit; i++) {
     assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: 'a@example.com', code: '000000' }, ip: '192.0.2.60' })).status, 400);
   }
   assert.equal((await api(env, 'POST', '/v1/sessions', { body: { email: 'a@example.com', code: '000000' }, ip: '192.0.2.60' })).status, 429);
-
-  const [pairLimit] = LIMITS.pairPerClient;
-  for (let i = 0; i < pairLimit; i++) await api(env, 'POST', '/v1/sessions/pair', { body: { code: 'AAAA-AAAA' }, ip: '192.0.2.61' });
-  assert.equal((await api(env, 'POST', '/v1/sessions/pair', { body: { code: 'AAAA-AAAA' }, ip: '192.0.2.61' })).status, 429);
 });
 
 // ---------- weekly cleanup ----------
 
 test('the weekly cleanup removes expired sessions and codes and old rate-limit counters', async () => {
   const env = createEnv();
-  const { token } = await createAccount(env);
-  await api(env, 'POST', '/v1/pairing-codes', { token });
+  await createAccount(env);
+  await api(env, 'POST', '/v1/qr-logins', { body: { deviceName: 'Laptop' } });
   const counters = rows(env, 'SELECT * FROM rate_limits').length;
   assert.ok(counters > 0);
   const later = new Date(Date.now() + 200 * 24 * 3600 * 1000);
   const result = await runCleanup(env, later);
-  assert.deepEqual(result, { sessions: 1, pairingCodes: 1, rateLimits: counters, pushLog: 0, titles: 0, emailCodes: 0 });
+  assert.deepEqual(result, { sessions: 1, qrLogins: 1, rateLimits: counters, pushLog: 0, titles: 0, emailCodes: 0 });
   assert.equal(rows(env, 'SELECT * FROM rate_limits').length, 0);
   assert.equal(rows(env, 'SELECT * FROM accounts').length, 1, 'accounts are kept');
 });

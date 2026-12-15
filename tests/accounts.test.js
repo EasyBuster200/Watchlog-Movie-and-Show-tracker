@@ -53,7 +53,7 @@ test('checking the account picks up approval and the admin flag; a 403 "pending"
   const app = createApp({
     server: fakeServer({
       'GET /v1/account': () => ({ body: { account: { id: 'acc-1', displayName: 'Ana', status }, isAdmin: status === 'active' } }),
-      'POST /v1/pairing-codes': { status: 403, body: { error: 'account_pending', message: 'Waiting.' } },
+      'POST /v1/qr-logins/0f8fad5b-d9cb-469f-a165-70867728950e/scan': { status: 403, body: { error: 'account_pending', message: 'Waiting.' } },
     }),
   });
   const id = app.run('getActiveProfileId()');
@@ -65,7 +65,7 @@ test('checking the account picks up approval and the admin flag; a 403 "pending"
   assert.equal(activeAccount(app).status, 'active');
   assert.equal(activeAccount(app).isAdmin, true);
 
-  await assert.rejects(app.run('createPairingCode(getActiveProfile())'), /Waiting/);
+  await assert.rejects(app.run(`scanQrSignIn(getActiveProfile(), { id: '0f8fad5b-d9cb-469f-a165-70867728950e', code: 'abcdefghij' })`), /Waiting/);
   assert.equal(activeAccount(app).status, 'pending');
 });
 
@@ -150,7 +150,7 @@ test('signed-in requests send the session token; a signed-out reply clears it bu
   assert.equal(account.sessionToken, null);
   assert.equal(account.id, 'acc-1');
   assert.equal(app.run('isSignedIn(getActiveProfile())'), false);
-  await assert.rejects(app.run('createPairingCode(getActiveProfile())'), error => error.code === 'signed_out', 'nothing is sent once signed out');
+  await assert.rejects(app.run(`approveQrSignIn(getActiveProfile(), { id: '0f8fad5b-d9cb-469f-a165-70867728950e', code: 'abcdefghij' })`), error => error.code === 'signed_out', 'nothing is sent once signed out');
   assert.equal(app.serverRequests.length, 2);
 });
 
@@ -430,3 +430,32 @@ test('profiles the server signed out are removed from the device; a declined req
 function plainList(value) {
   return JSON.parse(JSON.stringify(value));
 }
+
+test('QR sign-in: the new device asks for a code and checks on it; the phone reads, scans and approves', async () => {
+  const login = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', secret: 'sec', code: 'abcdefghij', expiresAt: '2026-12-15T10:02:00.000Z', qrText: 'watchlog-signin:0f8fad5b-d9cb-469f-a165-70867728950e:abcdefghij' };
+  let approved = false;
+  const app = createApp({
+    server: fakeServer({
+      'POST /v1/qr-logins': { status: 201, body: login },
+      [`POST /v1/qr-logins/${login.id}/poll`]: () => (approved ? signInReply({ status: 'approved' }) : { body: { status: 'waiting', scanned: true } }),
+      [`POST /v1/qr-logins/${login.id}/scan`]: { body: { deviceName: 'Chrome on Windows', createdAt: '2026-12-15T10:00:00.000Z' } },
+      [`POST /v1/qr-logins/${login.id}/approve`]: () => { approved = true; return { body: { ok: true } }; },
+    }),
+  });
+  const made = await app.call('startQrLogin');
+  assert.equal(made.qrText, login.qrText);
+  assert.deepEqual(app.serverRequests.at(-1).body, { deviceName: 'Unknown device' });
+  assert.deepEqual(await app.call('pollQrLogin', made), { status: 'waiting', scanned: true });
+  assert.deepEqual(app.serverRequests.at(-1).body, { secret: 'sec' }, 'only the new device sends the secret');
+
+  assert.deepEqual(await app.call('parseQrSignIn', login.qrText), { id: login.id, code: login.code });
+  for (const other of ['https://example.com', 'watchlog-signin:nope', '', null]) assert.equal(await app.call('parseQrSignIn', other), null);
+
+  const id = app.run('getActiveProfileId()');
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
+  app.context.__qr = { id: login.id, code: login.code };
+  assert.equal((await app.run('scanQrSignIn(getActiveProfile(), __qr)')).deviceName, 'Chrome on Windows');
+  await app.run('approveQrSignIn(getActiveProfile(), __qr)');
+  assert.equal(app.serverRequests.at(-1).headers.Authorization, 'Bearer token-1');
+  assert.equal((await app.call('pollQrLogin', made)).status, 'approved');
+});

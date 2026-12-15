@@ -192,7 +192,7 @@ route('POST', '/admin/users/:id/suspend', async ({ request, env, params }) => {
   await env.DB.batch([
     env.DB.prepare("UPDATE accounts SET status = 'suspended' WHERE id = ?").bind(target.id),
     env.DB.prepare('DELETE FROM sessions WHERE account_id = ?').bind(target.id),
-    env.DB.prepare('DELETE FROM pairing_codes WHERE account_id = ?').bind(target.id),
+    env.DB.prepare('DELETE FROM qr_logins WHERE account_id = ?').bind(target.id),
   ]);
   await audit(env, admin.id, 'suspend', target.id, { name: target.displayName });
   return json({ ok: true });

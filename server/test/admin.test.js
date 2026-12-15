@@ -57,7 +57,7 @@ test('asking to join: a pending account can only check on itself until the owner
   assert.equal(blocked.status, 403);
   assert.equal(blocked.body.error, 'account_pending');
   assert.equal((await api(env, 'GET', '/v1/tmdb/movie/550', { token: rui })).body.error, 'account_pending');
-  assert.equal((await api(env, 'POST', '/v1/pairing-codes', { token: rui })).status, 403);
+  assert.equal((await api(env, 'POST', '/v1/qr-logins/x/scan', { token: rui, body: { code: 'x' } })).status, 403, 'a pending account cannot approve a QR sign-in');
 
   const users = (await api(env, 'GET', '/v1/admin/users', { token: admin })).body.users;
   assert.equal(users[0].displayName, 'Rui', 'requests come first');

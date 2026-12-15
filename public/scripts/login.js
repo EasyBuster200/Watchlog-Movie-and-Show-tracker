@@ -11,7 +11,7 @@
 //   Online accounts (roadmap Phase 3; calls in serverApi.js):
 //   signin    Sign in: the account's email (decided with the user: no account keys or
 //             passwords), then signin-code, the code emailed to it
-//   pair      Sign in with a one-time code from a signed-in device
+//             The Sign in screen also shows a QR for a signed-in phone to scan (qrSignInBlock)
 //   create    Create an account: a name and an email, plus what the owner's sign-up mode asks
 //             for (an invite code, or a note saying who you are), then create-code, the code
 //             emailed to it. Also turns an offline profile into an online one
@@ -464,7 +464,10 @@ function renderSignIn({ restore = null, email = '' } = {}) {
     }
   });
   authEl.appendChild(form);
-  authEl.appendChild(promptLine('Signed in on another device?', 'Use a code from it', () => show('pair', { restore })));
+  const qrOr = el('div', 'auth__or');
+  qrOr.appendChild(el('span', null, 'or'));
+  authEl.appendChild(qrOr);
+  authEl.appendChild(qrSignInBlock({ restore }));
   if (!restore) {
     const or = el('div', 'auth__or');
     or.appendChild(el('span', null, 'or'));
@@ -474,45 +477,87 @@ function renderSignIn({ restore = null, email = '' } = {}) {
   }
 }
 
-// `code`: from Settings' Add a device QR code (?screen=pair&code=), filled in and sent at once.
-function renderPair({ restore = null, code: scannedCode = null } = {}) {
-  authEl.appendChild(backButton(() => show('signin', { restore })));
-  authEl.appendChild(authHead({
-    title: 'Use a code',
-    text: 'On a device that is already signed in, open Settings → Add a device. Enter the code it shows.',
-  }));
-  const form = el('form', 'auth__form');
-  form.noValidate = true;
-  const codeField = buildTextField({ label: 'Device code', icon: 'lock', placeholder: 'XXXX-XXXX', autocomplete: 'one-time-code', maxLength: 12 });
-  codeField.input.spellcheck = false;
-  codeField.input.autocapitalize = 'characters';
-  form.appendChild(codeField);
-  const error = errorLine();
-  form.appendChild(error);
-  const submit = button('Sign in', 'primary', null, { type: 'submit' });
-  form.appendChild(submit);
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const code = codeField.input.value.trim();
-    if (!code) { codeField.setError('Enter the code from your other device.'); return; }
-    codeField.setError(null);
-    error.show('');
-    submit.disabled = true;
-    try {
-      await afterSignIn(await signInWithPairingCode(code), { restore });
-    } catch (err) {
-      if (err.code === 'invalid_code_format' || err.code === 'wrong_code') codeField.setError(err.message);
-      else error.show(err.message || 'Something went wrong. Try again.');
-    } finally {
-      submit.disabled = false;
-    }
-  });
-  authEl.appendChild(form);
-  authEl.appendChild(el('p', 'auth__fine', 'Codes work once and expire after 10 minutes.'));
-  if (scannedCode) {
-    codeField.input.value = scannedCode;
-    form.requestSubmit ? form.requestSubmit(submit) : submit.click();
+// ---------- Signing in with your phone (decided with the user, like Discord) ----------
+// A QR code for a phone that's signed in to scan (Settings → Scan a sign-in QR code). A request
+// lasts 2 minutes and is replaced while the screen is open, up to QR_MAX_CODES times (then a
+// button asks for a new one); the screen asks the server every QR_POLL_MS whether the phone has
+// approved it, and signs in when it has.
+const QR_POLL_MS = 2000;
+const QR_MAX_CODES = 15;
+
+function qrSignInBlock({ restore = null } = {}) {
+  const box = el('section', 'auth-qr');
+  const art = el('div', 'auth-qr__code');
+  art.setAttribute('aria-busy', 'true');
+  const text = el('div', 'auth-qr__text');
+  text.appendChild(el('h2', 'auth-qr__title', 'Sign in with your phone'));
+  text.appendChild(el('p', 'auth__fine auth-qr__how', 'Open Watchlog on a phone that\'s signed in, go to Settings → Scan a sign-in QR code, and point it at this code.'));
+  const status = el('p', 'auth-qr__status');
+  status.setAttribute('role', 'status');
+  text.appendChild(status);
+  box.append(art, text);
+
+  let login = null;
+  let codes = 0;
+  let timer = null;
+  let busy = false;
+  const stop = () => { clearInterval(timer); timer = null; };
+
+  function paused() {
+    stop();
+    login = null;
+    art.replaceChildren();
+    const again = button('Show a new code', 'secondary', () => { codes = 0; start(); });
+    art.appendChild(again);
+    status.textContent = '';
   }
+
+  async function fresh() {
+    if (codes >= QR_MAX_CODES) { paused(); return; }
+    try {
+      login = await startQrLogin();
+    } catch (err) {
+      login = null;
+      art.replaceChildren();
+      status.textContent = err.message || "Couldn't make a code. Sign in with your email instead.";
+      stop();
+      return;
+    }
+    codes++;
+    const svg = buildQrSvg(login.qrText, { size: 168, label: 'QR code to sign in with your phone' });
+    art.replaceChildren(svg || el('p', 'auth__fine', "The code can't be drawn here. Sign in with your email instead."));
+    art.removeAttribute('aria-busy');
+    status.textContent = '';
+  }
+
+  async function tick() {
+    if (!box.isConnected) { stop(); return; }
+    if (!login || busy) return;
+    busy = true;
+    try {
+      if (Date.parse(login.expiresAt) - Date.now() < 3000) { await fresh(); return; }
+      const reply = await pollQrLogin(login);
+      if (reply.status === 'approved') {
+        stop();
+        status.textContent = 'Signing in…';
+        await afterSignIn(reply, { restore });
+        return;
+      }
+      status.textContent = reply.scanned ? 'Scanned. Confirm on your phone to sign in.' : '';
+    } catch (err) {
+      if (err.code === 'qr_expired') await fresh();
+      // Offline for a moment: keep trying.
+    } finally {
+      busy = false;
+    }
+  }
+
+  function start() {
+    stop();
+    fresh().then(() => { if (login && !timer) timer = setInterval(tick, QR_POLL_MS); });
+  }
+  start();
+  return box;
 }
 
 // What the owner's sign-up mode asks for (serverApi.js's getSignupMode):
@@ -909,7 +954,6 @@ const SCREENS = {
   restore: renderRestore,
   signin: renderSignIn,
   'signin-code': renderSignInCode,
-  pair: renderPair,
   create: renderCreate,
   'create-code': renderCreateCode,
   waiting: renderWaiting,
@@ -919,7 +963,7 @@ const SCREENS = {
 // Other pages can open a screen directly: ?screen=offline&profile=<id>&notice=token (a signed-out copy
 // that needs its own token), ?screen=signin (a signed-out profile), ?screen=create&upgrade=<id>
 // (Settings' "Make this an online account"), ?screen=waiting&profile=<id> (waiting for approval)
-// ?screen=pair&code=<code> (Settings' Add a device QR code: signs in with it straight away) or
+// ?screen=pair (old Add a device links: Sign in now, where the QR is), or
 // ?screen=tmdb-token&profile=<id>&next=<page> (an account that has to add its own TMDB token).
 // Online profiles the server signed out are removed first (serverApi.js).
 (function start() {
@@ -945,10 +989,9 @@ const SCREENS = {
   } else if (screen === 'signin') {
     show(screen);
   } else if (screen === 'pair') {
-    const code = params.get('code');
-    // The code works once: keep it out of the history.
+    // Old "Add a device" links (pairing codes went with QR sign-in).
     history.replaceState(null, '', window.location.pathname);
-    show('pair', { code });
+    show('signin');
   } else {
     show('home');
   }

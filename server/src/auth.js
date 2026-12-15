@@ -1,14 +1,14 @@
-// Session tokens, pairing codes, signing requests in, and rate limits. (Signing in itself is a
+// Session tokens, invite codes, signing requests in, and rate limits. (Signing in itself is a
 // code emailed to the account: routes/accounts.js and email.js. Account keys were removed,
 // decided with the user; migration 0014.)
 //
 // SESSION TOKEN: 32 random bytes (base64url), sent as `Authorization: Bearer <token>`. Stored
 // hashed. A session expires SESSION_IDLE_DAYS after it was last used; using it pushes that out.
 //
-// PAIRING CODE: 8 Crockford base32 characters ("XXXX-XXXX", 40 bits; no I, L, O or U, and
-// reading accepts O→0, I/L→1, lower case, spaces and dashes), single use, valid
-// PAIRING_CODE_MINUTES. Short enough to type; rate limits make guessing hopeless. Invite codes
-// (the admin page) have the same shape, hashed under their own name.
+// INVITE CODE (the admin page): 8 Crockford base32 characters ("XXXX-XXXX", 40 bits; no I, L, O
+// or U, and reading accepts O→0, I/L→1, lower case, spaces and dashes), single use. Short enough
+// to type; rate limits make guessing hopeless. The helpers are still named after the pairing
+// codes that devices used to be added with (replaced by QR sign-in, migration 0016).
 //
 // ACCOUNT STATUS: 'active'; 'pending' (asked to join, waiting for the owner's approval: it can
 // only check its own account, routes opt in with allowPending); 'suspended' (signed out
@@ -19,7 +19,6 @@ import { ApiError } from './router.js';
 export const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const PAIRING_CODE_LENGTH = 8;
 export const SESSION_IDLE_DAYS = 180;
-export const PAIRING_CODE_MINUTES = 10;
 // Writing last_used_at on every request would spend D1's daily write allowance for nothing.
 const SESSION_TOUCH_EVERY_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -64,7 +63,6 @@ export async function sha256(text) {
 
 // Hashes are namespaced so a value of one kind can never match a stored hash of another.
 export const hashSessionToken = token => sha256(`session:${token}`);
-export const hashPairingCode = code => sha256(`pairing:${code}`);
 export const hashInviteCode = code => sha256(`invite:${code}`);
 
 export function nowIso(now = new Date()) {
@@ -154,7 +152,7 @@ export async function clientKey(request) {
 }
 
 // Per-minute burst limits (admin page part 2), on top of each route's hourly/daily limits:
-// every route anyone can call without signing in (sign-up, email codes, signing in, pairing)
+// every route anyone can call without signing in (sign-up, email codes, signing in, QR sign-in)
 // shares one count per address, so a script hammering several of them at once is
 // slowed down within a minute instead of an hour.
 export const BURST_LIMITS = {
