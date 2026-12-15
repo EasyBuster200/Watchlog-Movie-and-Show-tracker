@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#14151c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Watchlog">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+  <title>Sign in on another device</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/style.css">
+  <script type="text/javascript" src="scripts/theme.js"></script>
+  <script type="text/javascript" src="scripts/pwa.js" defer></script>
+  <script type="text/javascript" src="scripts/vendor/capacitor.js"></script>
+  <script type="text/javascript" src="scripts/profiles.js" defer></script>
+  <script type="text/javascript" src="scripts/serverApi.js" defer></script>
+  <script type="text/javascript" src="scripts/approve.js" defer></script>
+</head>
+<body>
+  <!-- The sign-in QR's link, <site>/approve#l=<id>&c=<code> (server/src/routes/qrLogin.js),
+       opened by a phone's camera app: in the Android app (App Links, MainActivity) or the
+       browser. The codes are in the #fragment, so they never reach a server log. -->
+  <main class="page-body info-page email-undo approve-page">
+    <h1 id="approve-title">Sign in on another device</h1>
+    <p class="info-lead" id="approve-text">Checking the code…</p>
+    <div class="approve-accounts" id="approve-accounts" hidden></div>
+    <p class="auth-error" id="approve-error" hidden></p>
+    <div class="email-undo__actions">
+      <button type="button" class="tt-btn tt-btn--primary" id="approve-btn" hidden>Sign in</button>
+      <button type="button" class="tt-btn tt-btn--secondary" id="approve-cancel" hidden>Cancel</button>
+      <a class="tt-btn tt-btn--secondary" id="approve-home" href="index.html" hidden>Open Watchlog</a>
+    </div>
+  </main>
+</body>
+</html>

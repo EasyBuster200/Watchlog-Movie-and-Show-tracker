@@ -1,5 +1,7 @@
 package com.tvtimeclone.app;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.CookieManager;
 
@@ -16,6 +18,27 @@ public class MainActivity extends BridgeActivity {
         // watchlogtracker.com (public/turnstile.html), which is third-party to the app's
         // https://localhost pages; Cloudflare asks for third-party cookies in Android WebViews.
         CookieManager.getInstance().setAcceptThirdPartyCookies(getBridge().getWebView(), true);
+    }
+
+    // The sign-in QR's link, https://watchlogtracker.com/approve#l=<id>&c=<code>, opened from a
+    // camera app (Android App Links, AndroidManifest.xml). Capacitor doesn't follow links itself, so
+    // open the app's own approve.html with the same #fragment. BridgeActivity calls this for the
+    // launch intent too, after the start page began loading, so this load replaces it.
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Uri link = intent == null ? null : intent.getData();
+        if (getBridge() == null || link == null || !"https".equals(link.getScheme())
+                || !"watchlogtracker.com".equals(link.getHost())) {
+            return;
+        }
+        String path = link.getPath();
+        if (!"/approve".equals(path) && !"/approve.html".equals(path)) return;
+        String fragment = link.getEncodedFragment();
+        String target = "https://localhost/approve.html" + (fragment == null ? "" : "#" + fragment);
+        // Used once: a recreated activity mustn't open it again.
+        setIntent(new Intent(intent).setData(null));
+        getBridge().getWebView().post(() -> getBridge().getWebView().loadUrl(target));
     }
 
     // Capacitor's Bridge doesn't wire the hardware/gesture back button to WebView history by

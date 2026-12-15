@@ -491,7 +491,7 @@ function qrSignInBlock({ restore = null } = {}) {
   art.setAttribute('aria-busy', 'true');
   const text = el('div', 'auth-qr__text');
   text.appendChild(el('h2', 'auth-qr__title', 'Sign in with your phone'));
-  text.appendChild(el('p', 'auth__fine auth-qr__how', 'Open Watchlog on a phone that\'s signed in, go to Settings → Scan a sign-in QR code, and point it at this code.'));
+  text.appendChild(el('p', 'auth__fine auth-qr__how', 'Scan it with the camera of a phone that\'s signed in to Watchlog, or in Watchlog: Settings → Scan a sign-in QR code.'));
   const status = el('p', 'auth-qr__status');
   status.setAttribute('role', 'status');
   text.appendChild(status);

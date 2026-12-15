@@ -186,10 +186,10 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
   passes by itself; sometimes it asks you to tap a box.
 - Without an invite, you see **Waiting for approval** until the owner lets you in. You get an
   email with the answer either way; tap **Check again** any time.
-- To sign in on another device without your email: open **Sign in** on it, and on your phone
-  (already signed in) go to **Settings → Scan a sign-in QR code** and point it at the QR code on
-  the other screen. Your phone asks you to confirm which device it is. Only scan codes on a
-  screen you're using yourself.
+- To sign in on another device without your email: open **Sign in** on it and scan its QR code
+  with your phone (already signed in), using the phone's camera or **Settings → Scan a sign-in
+  QR code** in Watchlog. Your phone asks you to confirm which device it is. Only scan codes on a
+  screen you're using yourself. On Android the camera opens the Watchlog app from version 2.114.
 - An existing offline profile can become an online account in **Settings → Make this an online
   account**; everything in it is kept.
 

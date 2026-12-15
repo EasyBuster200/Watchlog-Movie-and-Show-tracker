@@ -241,10 +241,24 @@ key and dropped recovery). There are no passwords or keys (`server/src/auth.js`,
 - **QR sign-in** (decided with the user, like Discord; `routes/qrLogin.js`, migration
   `0016_qr_sign_in.sql`, which also dropped the old pairing codes): the new device's Sign in
   screen asks for a request (`POST /v1/qr-logins`) and shows it as a QR
-  (`watchlog-signin:<id>:<code>`), a new one every 2 minutes (`QR_LOGIN_SECONDS`). A signed-in
-  phone scans it (Settings → Scan a sign-in QR code), is shown the device's name and approves; the
-  new device, asking every 2 seconds with a secret the QR doesn't contain, then collects its
-  session. Used once; only active accounts approve.
+  (`watchlog-signin:<id>:<code>` until v2.113; now a link, `<origin>/approve#l=<id>&c=<code>`), a
+  new one every 2 minutes (`QR_LOGIN_SECONDS`). A signed-in phone scans it (Settings → Scan a
+  sign-in QR code, or its camera app, which opens the link), is shown the device's name and
+  approves; the new device, asking every 2 seconds with a secret the QR doesn't contain, then
+  collects its session. Used once; only active accounts approve.
+- **The link** (decided with the user): the codes are in the `#fragment`, so no server log sees
+  them. `public/approve.html` handles it: with no signed-in online account it only explains (scan
+  from a signed-in phone, or use email); with several it asks which account; then scan, confirm,
+  approve. On Android, **App Links** open it in the app: `AndroidManifest.xml` has an
+  `autoVerify` intent filter for `https://watchlogtracker.com/approve(.html)`, and
+  `MainActivity.onNewIntent` (also called for the launch intent) loads
+  `https://localhost/approve.html#<fragment>`, because Capacitor doesn't follow links itself.
+  Android trusts the filter only when `https://watchlogtracker.com/.well-known/assetlinks.json`
+  lists the app's package and signing certificate: `server/src/appLinks.js`, served by `index.js`
+  (not a static file). It names the **release key's** SHA-256 only, so a debug build, or a phone
+  whose check failed, opens the browser instead. Check on a phone with
+  `adb shell pm get-app-links com.tvtimeclone.app` (`verified`); a changed signing key means
+  updating `ANDROID_CERT_SHA256`.
 
 | Request | Signed in | Does |
 |---|---|---|
