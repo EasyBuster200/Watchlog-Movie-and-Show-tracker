@@ -330,12 +330,16 @@ test('the about-me text syncs both ways, apart from the preferences, and clearin
   assert.deepEqual(plain(server.records.get('about|about').data), { text: 'Slow horror.\n\nNo spoilers' });
   assert.ok(!JSON.stringify(server.records.get('prefs|prefs').data).includes('horror'), 'not a preference');
 
+  // Each edit must be stamped later than the one before (newest wins; a tie keeps what's
+  // stored), and the test runs within a few milliseconds: wait, like the list tests above.
+  await new Promise(resolve => setTimeout(resolve, 5));
   phone.call('setProfileAbout', phone.profileId, 'x'.repeat(200));
   await phone.call('recordAboutChange');
   await sync(phone);
   await sync(laptop);
   assert.equal(about(laptop), 'x'.repeat(150));
 
+  await new Promise(resolve => setTimeout(resolve, 5));
   laptop.call('setProfileAbout', laptop.profileId, '   ');
   await laptop.call('recordAboutChange');
   await sync(laptop);
