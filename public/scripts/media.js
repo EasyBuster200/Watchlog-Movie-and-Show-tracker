@@ -1330,6 +1330,47 @@ function fetchJson(url) {
   });
 }
 
+// Stats and Profile draw the numbers they showed last time at once, then the fresh ones when
+// they're ready (decided with the user), so after the first visit they never open on skeletons.
+// Kept per profile and route in localStorage (STATS_SNAPSHOT_KEY). render() must redraw from
+// scratch; it runs a second time only when the fresh numbers differ. A failed fetch keeps the
+// saved numbers on screen (and is only thrown when there were none).
+const STATS_SNAPSHOT_KEY = 'watchlog_stats_snapshot';
+
+function readStatsSnapshots() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STATS_SNAPSHOT_KEY));
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+async function fetchStatsWithSnapshot(url, render) {
+  const profile = typeof getActiveProfile === 'function' ? getActiveProfile() : null;
+  const key = profile ? `${profile.id}|${url}` : null;
+  const saved = key ? readStatsSnapshots()[key] : undefined;
+  if (saved !== undefined) render(saved);
+  let fresh;
+  try {
+    fresh = await fetchJson(url);
+  } catch (error) {
+    if (saved !== undefined) {
+      console.warn(`Showing the last saved ${url}:`, error);
+      return;
+    }
+    throw error;
+  }
+  if (key) {
+    // Only profiles still on this device keep their numbers.
+    const ids = new Set(getProfiles().map(p => p.id));
+    const all = Object.fromEntries(Object.entries(readStatsSnapshots()).filter(([k]) => ids.has(k.split('|')[0])));
+    all[key] = fresh;
+    try { localStorage.setItem(STATS_SNAPSHOT_KEY, JSON.stringify(all)); } catch (error) { /* full: just not saved */ }
+  }
+  if (saved === undefined || JSON.stringify(saved) !== JSON.stringify(fresh)) render(fresh);
+}
+
 // ---------- Search result rows ----------
 
 // Normalizes a raw TMDB person search/credit result. Deliberately not the standard item

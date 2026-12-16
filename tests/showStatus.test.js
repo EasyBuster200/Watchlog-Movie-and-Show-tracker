@@ -186,6 +186,45 @@ test('stats actors: top-billed cast counted once per title, credits cached', asy
   assert.deepEqual(app.tmdbCalls, [], 'credits come from the cache the second time');
 });
 
+test('stats use saved title facts however old, refresh them in the background, and keep only the top-billed cast', async () => {
+  const people = Array.from({ length: 30 }, (_, i) => ({ id: 500 + i, name: `P${i}`, order: i, profile_path: null, character: 'x', known_for_department: 'Acting' }));
+  const app = createApp({
+    tmdb: {
+      '/movie/1': { id: 1, title: 'M1', runtime: 100, genres: [{ name: 'Drama' }] },
+      '/tv/10': { id: 10, name: 'S', episode_run_time: [40], genres: [{ name: 'Drama' }], next_episode_to_air: null },
+      '/tv/10/aggregate_credits': { id: 10, cast: people, crew: [{ id: 9, name: 'Crew' }] },
+    },
+  });
+  await app.put('watched_movies', { tmdbId: 1, watchedAt: daysFromNow(-1) });
+  await watch(app, 10, [[1, 1]], daysFromNow(-1));
+  // Saved a month ago; the show's saved "next episode" has aired since, which other pages treat as expired too.
+  const monthAgo = Date.now() - 30 * DAY_MS;
+  await app.put('tmdb_cache', { key: 'movie:1', data: { id: 1, runtime: 90, genres: [{ name: 'Comedy' }] }, fetchedAt: monthAgo });
+  await app.put('tmdb_cache', { key: 'tv:10', data: { id: 10, episode_run_time: [30], genres: [{ name: 'Comedy' }], next_episode_to_air: { air_date: dateOnly(daysFromNow(-2)) } }, fetchedAt: Date.now() });
+  app.run('statsRefreshDelayMs = 150');
+  app.resetTmdbCalls();
+
+  assert.equal((await app.api('GET', '/api/stats')).body.totalWatchMinutes, 90 + 30, 'the saved runtimes, without waiting for TMDB');
+  assert.deepEqual((await app.api('GET', '/api/stats/details')).body.genres, [{ name: 'Comedy', count: 2 }]);
+  assert.deepEqual(app.tmdbCalls, [], 'nothing was asked before answering');
+
+  await new Promise(resolve => setTimeout(resolve, 250));
+  assert.deepEqual(app.tmdbCalls.sort(), ['/movie/1', '/tv/10'], 'each old title is refreshed once, in the background');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal((await app.api('GET', '/api/stats')).body.totalWatchMinutes, 100 + 40, 'the next visit has the fresh facts');
+
+  // A title never looked up before still waits for TMDB; its cast list is saved cut down.
+  app.resetTmdbCalls();
+  const actors = (await app.api('GET', '/api/stats/actors')).body;
+  assert.deepEqual(app.tmdbCalls.sort(), ['/movie/1/credits', '/tv/10/aggregate_credits']);
+  assert.equal(actors.length, 10, 'top actors still come from the top-billed cast');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const saved = (await app.getAll('tmdb_cache')).find(e => e.key === 'tv:10/aggregate_credits');
+  assert.equal(saved.data.cast.length, 10, 'only the top-billed cast is kept');
+  assert.deepEqual(Object.keys(saved.data.cast[0]).sort(), ['id', 'name', 'order', 'profile_path']);
+  assert.equal(saved.data.crew, undefined);
+});
+
 test('schedule ?from= starts the list earlier, for the laptop week strip', async () => {
   const app = createApp({
     tmdb: {

@@ -1,7 +1,8 @@
 // Stats (opened from Stats on Profile): the summary tiles, watch time per month, top genres and
 // top actors. Each section loads on its own (GET /api/stats, /api/stats/details,
 // /api/stats/actors), so a slow one - top actors needs a credits lookup per title the first
-// time - doesn't hold up the rest. Per-show progress lives on the watched shows page.
+// time - doesn't hold up the rest. Each draws the last numbers first (media.js's
+// fetchStatsWithSnapshot), then the fresh ones. Per-show progress lives on the watched shows page.
 
 const TOP_GENRE_COUNT = 6;
 
@@ -13,6 +14,8 @@ function showSectionMessage(container, message) {
 function renderMonthChart(monthly) {
   const chart = document.getElementById('month-chart');
   chart.innerHTML = '';
+  chart.style.display = '';
+  chart.style.height = '';
   if (monthly.every(m => m.minutes === 0)) {
     chart.style.display = 'block';
     chart.style.height = 'auto';
@@ -61,14 +64,14 @@ function renderBarList(container, rows) {
 async function loadDetails() {
   const genreEl = document.getElementById('genre-list');
   try {
-    const details = await fetchJson('/api/stats/details');
-    renderMonthChart(details.monthly);
-
-    if (details.genres.length) {
-      renderBarList(genreEl, details.genres.slice(0, TOP_GENRE_COUNT).map(g => ({ label: g.name, value: g.count })));
-    } else {
-      showSectionMessage(genreEl, 'Watch something to see your top genres.');
-    }
+    await fetchStatsWithSnapshot('/api/stats/details', details => {
+      renderMonthChart(details.monthly);
+      if (details.genres.length) {
+        renderBarList(genreEl, details.genres.slice(0, TOP_GENRE_COUNT).map(g => ({ label: g.name, value: g.count })));
+      } else {
+        showSectionMessage(genreEl, 'Watch something to see your top genres.');
+      }
+    });
   } catch (error) {
     console.error('Failed to load stats details:', error);
     [genreEl, document.getElementById('month-chart')].forEach(c => showSectionMessage(c, "Couldn't load these stats."));
@@ -78,69 +81,75 @@ async function loadDetails() {
 async function loadActors() {
   const container = document.getElementById('actor-list');
   try {
-    const actors = await fetchJson('/api/stats/actors');
-    container.innerHTML = '';
-    if (!actors.length) {
-      showSectionMessage(container, 'Watch something to see your top actors.');
-      return;
-    }
-    if (isLaptopLayout()) {
-      // Laptops: a ranked list (1, the photo, the name, "9 titles"), each opening the person.
-      container.className = 'web-actors';
-      actors.slice(0, 6).forEach((actor, i) => {
-        const row = el('a', 'web-actor');
-        row.href = personUrl({ tmdbId: actor.id });
-        row.appendChild(el('span', 'web-actor__rank', String(i + 1)));
-        const face = el('span', 'web-actor__face');
-        if (actor.profilePath) {
-          const img = document.createElement('img');
-          img.src = thumbUrl(actor.profilePath);
-          img.alt = '';
-          img.loading = 'lazy';
-          face.appendChild(img);
-        } else {
-          face.textContent = titleInitials(actor.name);
-        }
-        face.setAttribute('aria-hidden', 'true');
-        row.appendChild(face);
-        row.appendChild(el('span', 'web-actor__name', actor.name));
-        row.appendChild(el('span', 'web-actor__count', `${actor.count} title${actor.count === 1 ? '' : 's'}`));
-        container.appendChild(row);
-      });
-      return;
-    }
-    actors.forEach(actor => container.appendChild(buildCastCard({
-      tmdbId: actor.id,
-      name: actor.name,
-      role: `${actor.count} title${actor.count === 1 ? '' : 's'}`,
-      profilePath: actor.profilePath,
-    })));
+    await fetchStatsWithSnapshot('/api/stats/actors', actors => renderActors(container, actors));
   } catch (error) {
     console.error('Failed to load top actors:', error);
     showSectionMessage(container, "Couldn't load your top actors.");
   }
 }
 
+function renderActors(container, actors) {
+  container.innerHTML = '';
+  if (!actors.length) {
+    showSectionMessage(container, 'Watch something to see your top actors.');
+    return;
+  }
+  if (isLaptopLayout()) {
+    // Laptops: a ranked list (1, the photo, the name, "9 titles"), each opening the person.
+    container.className = 'web-actors';
+    actors.slice(0, 6).forEach((actor, i) => {
+      const row = el('a', 'web-actor');
+      row.href = personUrl({ tmdbId: actor.id });
+      row.appendChild(el('span', 'web-actor__rank', String(i + 1)));
+      const face = el('span', 'web-actor__face');
+      if (actor.profilePath) {
+        const img = document.createElement('img');
+        img.src = thumbUrl(actor.profilePath);
+        img.alt = '';
+        img.loading = 'lazy';
+        face.appendChild(img);
+      } else {
+        face.textContent = titleInitials(actor.name);
+      }
+      face.setAttribute('aria-hidden', 'true');
+      row.appendChild(face);
+      row.appendChild(el('span', 'web-actor__name', actor.name));
+      row.appendChild(el('span', 'web-actor__count', `${actor.count} title${actor.count === 1 ? '' : 's'}`));
+      container.appendChild(row);
+    });
+    return;
+  }
+  actors.forEach(actor => container.appendChild(buildCastCard({
+    tmdbId: actor.id,
+    name: actor.name,
+    role: `${actor.count} title${actor.count === 1 ? '' : 's'}`,
+    profilePath: actor.profilePath,
+  })));
+}
+
 async function loadSummary() {
   try {
-    const stats = await fetchJson('/api/stats');
-    const grid = document.getElementById('stats-grid');
-    if (isLaptopLayout()) {
-      // Laptops: one strip of five, in the design's order.
-      grid.innerHTML = '';
-      [
-        [stats.moviesWatched.toLocaleString(), 'Movies watched'],
-        [stats.showsTracked.toLocaleString(), 'Shows tracked'],
-        [stats.episodesWatched.toLocaleString(), 'Episodes watched'],
-        [formatWatchTime(stats.totalWatchMinutes).replace('D', 'd'), 'Watch time'],
-        [stats.favorites.toLocaleString(), 'Favourites'],
-      ].forEach(([value, label]) => grid.appendChild(buildStatTile(value, label)));
-      return;
-    }
-    renderStatTiles(grid, stats, { layout: 'stats' });
+    await fetchStatsWithSnapshot('/api/stats', renderSummary);
   } catch (error) {
     console.error('Failed to load stats:', error);
   }
+}
+
+function renderSummary(stats) {
+  const grid = document.getElementById('stats-grid');
+  if (isLaptopLayout()) {
+    // Laptops: one strip of five, in the design's order.
+    grid.innerHTML = '';
+    [
+      [stats.moviesWatched.toLocaleString(), 'Movies watched'],
+      [stats.showsTracked.toLocaleString(), 'Shows tracked'],
+      [stats.episodesWatched.toLocaleString(), 'Episodes watched'],
+      [formatWatchTime(stats.totalWatchMinutes).replace('D', 'd'), 'Watch time'],
+      [stats.favorites.toLocaleString(), 'Favourites'],
+    ].forEach(([value, label]) => grid.appendChild(buildStatTile(value, label)));
+    return;
+  }
+  renderStatTiles(grid, stats, { layout: 'stats' });
 }
 
 document.addEventListener('DOMContentLoaded', async () => {

@@ -61,10 +61,12 @@ function editAbout() {
   input.focus();
 }
 
+// The last numbers first, then the fresh ones (media.js's fetchStatsWithSnapshot).
 async function loadStats() {
-  const stats = await fetchJson('/api/stats');
-  renderStatTiles(document.getElementById('stats-grid'), stats, { layout: 'profile' });
-  if (webProfile) fillWebStats(stats);
+  await fetchStatsWithSnapshot('/api/stats', stats => {
+    renderStatTiles(document.getElementById('stats-grid'), stats, { layout: 'profile' });
+    if (webProfile) fillWebStats(stats);
+  });
 }
 
 // ---------- Laptops: the design's WebProfile ----------
@@ -175,44 +177,47 @@ function monthName(month, options) {
 async function loadWebCharts() {
   const { chart, genreList } = webProfile;
   try {
-    const details = await fetchJson('/api/stats/details');
-    const hours = details.monthly.map(m => m.minutes / 60);
-    const max = Math.max(...hours, 1);
-    chart.innerHTML = '';
-    if (hours.every(h => h === 0)) {
-      chart.appendChild(el('p', 'muted-note', 'Nothing watched in the last 12 months yet.'));
-    } else {
-      const peak = details.monthly[hours.indexOf(Math.max(...hours))];
-      chart.setAttribute('aria-label', `Bar chart of hours watched per month, peaking at ${Math.round(max)} hours in ${monthName(peak.month, { month: 'long' })}`);
-      details.monthly.forEach(({ month }, i) => {
-        const col = el('div', i === hours.length - 1 ? 'web-month web-month--current' : 'web-month');
-        col.title = `${monthName(month, { month: 'long', year: 'numeric' })}: ${Math.round(hours[i] * 10) / 10}h`;
-        col.appendChild(el('span', 'web-month__value', String(Math.round(hours[i]))));
-        const fill = el('div', 'web-month__fill');
-        fill.style.height = `${Math.round((hours[i] / max) * 170)}px`;
-        col.appendChild(fill);
-        col.appendChild(el('span', 'web-month__label', monthName(month, { month: 'short' })));
-        chart.appendChild(col);
-      });
-    }
-    genreList.innerHTML = '';
-    const top = details.genres.slice(0, 5);
-    if (!top.length) genreList.appendChild(el('p', 'muted-note', 'Watch something to see your top genres.'));
-    const most = Math.max(...top.map(g => g.count), 1);
-    top.forEach(g => {
-      const row = el('div', 'web-genre');
-      const track = el('div', 'web-genre__track');
-      const fill = el('div', 'web-genre__fill');
-      fill.style.width = `${(g.count / most) * 100}%`;
-      track.appendChild(fill);
-      row.append(el('span', 'web-genre__name', g.name), track, el('span', 'web-genre__count', String(g.count)));
-      genreList.appendChild(row);
-    });
+    await fetchStatsWithSnapshot('/api/stats/details', details => drawWebCharts(chart, genreList, details));
   } catch (error) {
     console.error('Failed to load stats details:', error);
     chart.innerHTML = '';
     chart.appendChild(el('p', 'muted-note', "Couldn't load these stats."));
   }
+}
+
+function drawWebCharts(chart, genreList, details) {
+  const hours = details.monthly.map(m => m.minutes / 60);
+  const max = Math.max(...hours, 1);
+  chart.innerHTML = '';
+  if (hours.every(h => h === 0)) {
+    chart.appendChild(el('p', 'muted-note', 'Nothing watched in the last 12 months yet.'));
+  } else {
+    const peak = details.monthly[hours.indexOf(Math.max(...hours))];
+    chart.setAttribute('aria-label', `Bar chart of hours watched per month, peaking at ${Math.round(max)} hours in ${monthName(peak.month, { month: 'long' })}`);
+    details.monthly.forEach(({ month }, i) => {
+      const col = el('div', i === hours.length - 1 ? 'web-month web-month--current' : 'web-month');
+      col.title = `${monthName(month, { month: 'long', year: 'numeric' })}: ${Math.round(hours[i] * 10) / 10}h`;
+      col.appendChild(el('span', 'web-month__value', String(Math.round(hours[i]))));
+      const fill = el('div', 'web-month__fill');
+      fill.style.height = `${Math.round((hours[i] / max) * 170)}px`;
+      col.appendChild(fill);
+      col.appendChild(el('span', 'web-month__label', monthName(month, { month: 'short' })));
+      chart.appendChild(col);
+    });
+  }
+  genreList.innerHTML = '';
+  const top = details.genres.slice(0, 5);
+  if (!top.length) genreList.appendChild(el('p', 'muted-note', 'Watch something to see your top genres.'));
+  const most = Math.max(...top.map(g => g.count), 1);
+  top.forEach(g => {
+    const row = el('div', 'web-genre');
+    const track = el('div', 'web-genre__track');
+    const fill = el('div', 'web-genre__fill');
+    fill.style.width = `${(g.count / most) * 100}%`;
+    track.appendChild(fill);
+    row.append(el('span', 'web-genre__name', g.name), track, el('span', 'web-genre__count', String(g.count)));
+    genreList.appendChild(row);
+  });
 }
 
 // Each preview shows at most this many. Watched Shows costs a TMDB lookup per show (it needs
