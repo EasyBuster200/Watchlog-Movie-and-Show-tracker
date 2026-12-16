@@ -1,6 +1,6 @@
 // The Android app's "Update available" check (appUpdate.js): version parsing, the release-notes
-// excerpt, checks against GitHub on every app open (else once a day), Later snoozing, and staying
-// off on the web.
+// excerpt, checks against GitHub on every app open (else once a day), Later snoozing, staying off
+// on the web, and downloading and installing the update (the native side is faked).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('./harness');
@@ -147,4 +147,75 @@ test('the web app never checks', async () => {
   const result = JSON.parse(JSON.stringify(await app.run('checkForAppUpdate({ fetchImpl: __gh })')));
   assert.equal(result.status, 'not-native');
   assert.equal(gh.calls.length, 0);
+});
+
+const SHA = 'ab'.repeat(32);
+const APK_URL = 'https://github.com/x/releases/download/v2.98/Watchlog.apk';
+const RELEASE = { tag: 'v2.98', url: 'https://github.com/x', notes: [], apk: { url: APK_URL, sha256: SHA } };
+
+async function install(app, release = RELEASE, options = '{}') {
+  app.context.__release = release;
+  return app.run(`installAppUpdate(__release, ${options})`);
+}
+
+test("the release's APK address and checksum are kept with the answer", async () => {
+  const app = createApp();
+  const asset = { name: 'Watchlog.apk', browser_download_url: APK_URL, digest: `sha256:${SHA}` };
+  const apk = async release => JSON.parse(JSON.stringify(await app.call('releaseApk', release)));
+  assert.deepEqual(await apk({ assets: [{ name: 'notes.txt', browser_download_url: 'x' }, asset] }), { url: APK_URL, sha256: SHA });
+  assert.deepEqual(await apk({ assets: [{ ...asset, digest: null }] }), { url: APK_URL, sha256: '' });
+  assert.equal(await apk({ assets: [] }), null);
+  assert.equal(await apk({}), null);
+});
+
+test('an answer saved by an older app version, without the APK, is asked for again', async () => {
+  const app = createApp({ native: true, appVersion: '2.97' });
+  const gh = github('v2.98');
+  app.context.__gh = gh.fetchImpl;
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  app.context.__now = now;
+  app.run(`localStorage.setItem(UPDATE_STATE_KEY, JSON.stringify({ checkedAt: ${now - 1000}, latest: { tag: 'v2.98', url: 'x', notes: [] } }))`);
+  await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now })');
+  assert.equal(gh.calls.length, 1);
+  // A release without an APK is remembered as such, not asked for on every page.
+  await app.run('checkForAppUpdate({ fetchImpl: __gh, now: __now })');
+  assert.equal(gh.calls.length, 1);
+});
+
+test('updating downloads the APK, reports progress and opens the installer', async () => {
+  const app = createApp({ native: true });
+  const { update } = app.background.state;
+  app.context.__progress = [];
+  assert.equal(await install(app, RELEASE, '{ onProgress: (r, t) => __progress.push([r, t]) }'), 'installing');
+  assert.deepEqual(update.calls, [['download', { url: APK_URL, sha256: SHA, version: '2.98' }], ['install']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.context.__progress)), [[1, 2], [2, 2]]);
+  assert.equal(update.listeners.size, 0);
+});
+
+test('without permission to install apps nothing is downloaded', async () => {
+  const app = createApp({ native: true });
+  app.background.state.update.allowed = false;
+  assert.equal(await install(app), 'needs-permission');
+  assert.deepEqual(app.background.state.update.calls, []);
+});
+
+test('a failed download, no installer, an old Android or no APK falls back to the release page', async () => {
+  for (const change of [{ failWith: 'failed' }, { installFails: true }, { supported: false }]) {
+    const app = createApp({ native: true });
+    Object.assign(app.background.state.update, change);
+    assert.equal(await install(app), 'failed', JSON.stringify(change));
+    assert.equal(app.background.state.update.listeners.size, 0);
+  }
+  assert.equal(await install(createApp({ native: true }), { ...RELEASE, apk: null }), 'failed');
+});
+
+test('a cancelled download never opens the installer', async () => {
+  const stopped = createApp({ native: true });
+  stopped.background.state.update.failWith = 'cancelled';
+  assert.equal(await install(stopped), 'cancelled');
+  // Cancel tapped just as the download finished.
+  const late = createApp({ native: true });
+  late.context.__stop = false;
+  assert.equal(await install(late, RELEASE, '{ onProgress: () => { __stop = true; }, isCancelled: () => __stop }'), 'cancelled');
+  assert.deepEqual(late.background.state.update.calls.map(c => c[0]), ['download']);
 });

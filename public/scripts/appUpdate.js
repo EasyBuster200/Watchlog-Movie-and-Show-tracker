@@ -3,9 +3,11 @@
 // started, or brought back from the background) it asks GitHub for the latest release, a few
 // seconds in; moving between pages reuses that answer. It compares the release's tag (v2.<N>) with the installed version
 // (WatchlogBackgroundPlugin.getAppInfo), and if it's newer shows a dialog with the version, the
-// start of the release notes, and Update (opens the release page, whose notes say how to
-// install it) / Later (asks again the next day). State is device-wide in localStorage
-// UPDATE_STATE_KEY: { checkedAt, latest: { tag, url, notes }, snoozedUntil }.
+// start of the release notes, and Update / Later (asks again the next day). Update downloads the APK
+// into the app's private storage with progress in the dialog and opens Android's installer on it
+// (AppUpdater.java), so nothing piles up in Downloads; every app start deletes the file. When that
+// can't be done it offers the release page instead. State is device-wide in localStorage
+// UPDATE_STATE_KEY: { checkedAt, latest: { tag, url, notes, apk: { url, sha256 } | null }, snoozedUntil }.
 
 const UPDATE_RELEASES_URL = 'https://api.github.com/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest';
 const UPDATE_STATE_KEY = 'watchlog_app_update';
@@ -18,6 +20,7 @@ const UPDATE_SESSION_KEY = 'watchlog_app_update_session';
 const UPDATE_SNOOZE_MS = 24 * 60 * 60 * 1000;
 const UPDATE_CHECK_DELAY_MS = 4000;
 const UPDATE_NOTES_LINES = 5;
+const UPDATE_APK_NAME = 'Watchlog.apk';
 
 function readUpdateState() {
   try {
@@ -66,6 +69,14 @@ function releaseNotesExcerpt(body, maxLines = UPDATE_NOTES_LINES) {
   return lines;
 }
 
+// The release's APK: where to download it, and the SHA-256 GitHub lists for it ('' if it doesn't).
+function releaseApk(release) {
+  const asset = (release.assets || []).find(a => a.name === UPDATE_APK_NAME);
+  if (!asset || !asset.browser_download_url) return null;
+  const digest = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest || '');
+  return { url: asset.browser_download_url, sha256: digest ? digest[1] : '' };
+}
+
 async function installedAppVersion() {
   const plugin = typeof backgroundPlugin === 'function' ? backgroundPlugin() : null;
   if (!plugin || !plugin.getAppInfo) return null;
@@ -90,12 +101,13 @@ async function checkForAppUpdate({ now = Date.now(), force = false, opened = fal
 
   let latest = state.latest;
   const age = state.checkedAt ? now - state.checkedAt : Infinity;
-  if (force || !latest || age >= UPDATE_CHECK_EVERY_MS || (opened && age >= UPDATE_OPEN_GAP_MS)) {
+  // An answer saved by an app version that didn't keep the APK's address is asked for again.
+  if (force || !latest || latest.apk === undefined || age >= UPDATE_CHECK_EVERY_MS || (opened && age >= UPDATE_OPEN_GAP_MS)) {
     try {
       const response = await fetchImpl(UPDATE_RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' } });
       if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
       const release = await response.json();
-      latest = { tag: release.tag_name, url: release.html_url, notes: releaseNotesExcerpt(release.body) };
+      latest = { tag: release.tag_name, url: release.html_url, notes: releaseNotesExcerpt(release.body), apk: releaseApk(release) };
       writeUpdateState({ checkedAt: now, latest });
     } catch (error) {
       // Offline or GitHub busy: try again on a later page load, not for another day.
@@ -117,27 +129,122 @@ function openReleasePage(url) {
   link.remove();
 }
 
+// Downloads the release's APK and opens Android's installer on it. Resolves 'installing',
+// 'needs-permission' (Watchlog isn't allowed to install apps yet; nothing was downloaded),
+// 'cancelled', or 'failed' (no APK, an old Android, no network, a bad file: use the release page).
+async function installAppUpdate(release, { onProgress = () => {}, isCancelled = () => false } = {}) {
+  const plugin = backgroundPlugin();
+  if (!plugin || !release.apk) return 'failed';
+  let listener = null;
+  try {
+    const support = await plugin.getUpdateSupport();
+    if (!support.supported) return 'failed';
+    // Asked before downloading: Android may restart the app when the switch is turned on.
+    if (!support.allowed) return 'needs-permission';
+    listener = await plugin.addListener('updateProgress', ({ received, total }) => onProgress(received, total));
+    if (isCancelled()) return 'cancelled';
+    await plugin.downloadUpdate({ ...release.apk, version: String(release.tag).replace(/^v/, '') });
+    if (isCancelled()) return 'cancelled';
+    await plugin.installUpdate();
+    return 'installing';
+  } catch (error) {
+    return isCancelled() || (error && error.code === 'cancelled') ? 'cancelled' : 'failed';
+  } finally {
+    if (listener) listener.remove();
+  }
+}
+
+function formatUpdateProgress(received, total) {
+  const mb = bytes => (bytes / (1024 * 1024)).toFixed(1);
+  return total > 0 ? `${mb(received)} of ${mb(total)} MB` : `${mb(received)} MB`;
+}
+
 function showAppUpdateDialog(release, installed) {
   const version = String(release.tag).replace(/^v/, '');
   const { overlay, modal } = openDialog();
-  modal.appendChild(el('h2', null, 'Update available'));
-  modal.appendChild(el('p', null, `Watchlog ${version} is out. You have ${installed}.`));
+  let cancelled = false;
+  let downloading = false;
+  let waitingForPermission = false;
+
+  const dismiss = () => {
+    document.removeEventListener('visibilitychange', onReturn);
+    overlay.remove();
+  };
+  // Asks again tomorrow, until the new version is installed.
+  const close = () => { writeUpdateState({ snoozedUntil: Date.now() + UPDATE_SNOOZE_MS }); dismiss(); };
+  const draw = (title, parts, buttons) => {
+    const actions = el('div', 'confirm-actions');
+    buttons.forEach(([label, variant, onClick]) => {
+      const button = dialogButton(label, variant);
+      button.addEventListener('click', onClick);
+      actions.appendChild(button);
+    });
+    modal.replaceChildren(el('h2', null, title), ...parts, actions);
+  };
+
+  const showFailed = () => draw("Couldn't update here", [
+    el('p', null, `Watchlog ${version} couldn't be downloaded and installed from the app. You can get Watchlog.apk from the release page and install it over this one: your data is kept.`),
+  ], [
+    ['Later', 'secondary', close],
+    ['Open release page', 'primary', () => { close(); openReleasePage(release.url); }],
+  ]);
+
+  const showPermission = () => {
+    waitingForPermission = true;
+    draw('Allow Watchlog to update itself', [
+      el('p', null, 'Android needs your permission first, just this once. On the next screen, turn on "Allow from this source" for Watchlog, then come back here.'),
+    ], [
+      ['Later', 'secondary', close],
+      // Not a "Later": if Android restarts the app when it's allowed, this asks again right away.
+      ['Open settings', 'primary', () => { backgroundPlugin().openInstallSettings().catch(showFailed); }],
+    ]);
+  };
+
+  const start = async () => {
+    if (downloading) return;
+    downloading = true;
+    waitingForPermission = false;
+    const bar = buildProgressBar(0, 1, 'Download progress');
+    const amount = el('p', 'update-hint', 'Starting…');
+    draw(`Downloading Watchlog ${version}`, [bar, amount], [
+      ['Cancel', 'secondary', () => {
+        cancelled = true;
+        backgroundPlugin().cancelUpdate().catch(() => {});
+        close();
+      }],
+    ]);
+    const result = await installAppUpdate(release, {
+      isCancelled: () => cancelled,
+      onProgress: (received, total) => {
+        bar.setProgress(received, total);
+        amount.textContent = formatUpdateProgress(received, total);
+      },
+    });
+    downloading = false;
+    if (cancelled) return;
+    if (result === 'installing') close();
+    else if (result === 'needs-permission') showPermission();
+    else showFailed();
+  };
+
+  // Back from the "Install unknown apps" screen: carry on if it was allowed.
+  const onReturn = async () => {
+    if (document.visibilityState !== 'visible' || !waitingForPermission) return;
+    const support = await backgroundPlugin().getUpdateSupport().catch(() => null);
+    if (support && support.allowed && waitingForPermission && overlay.isConnected) start();
+  };
+  document.addEventListener('visibilitychange', onReturn);
+
+  const parts = [el('p', null, `Watchlog ${version} is out. You have ${installed}.`)];
   if (release.notes && release.notes.length) {
     const list = el('ul', 'update-notes');
     release.notes.forEach(line => list.appendChild(el('li', null, line)));
-    modal.appendChild(list);
+    parts.push(list);
   }
-  modal.appendChild(el('p', 'update-hint', 'Update opens the release page. Download Watchlog.apk there and install it over this one: your data is kept.'));
-  const actions = el('div', 'confirm-actions');
-  // Either way it asks again tomorrow, until the new version is installed.
-  const close = () => { writeUpdateState({ snoozedUntil: Date.now() + UPDATE_SNOOZE_MS }); overlay.remove(); };
-  const later = dialogButton('Later', 'secondary');
-  later.addEventListener('click', close);
-  const update = dialogButton('Update', 'primary');
-  update.addEventListener('click', () => { close(); openReleasePage(release.url); });
-  actions.append(later, update);
-  modal.appendChild(actions);
-  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  parts.push(el('p', 'update-hint', 'Watchlog downloads it, then Android asks you to confirm. Your data is kept.'));
+  draw('Update available', parts, [['Later', 'secondary', close], ['Update', 'primary', start]]);
+  // A stray tap outside doesn't stop a download.
+  overlay.addEventListener('click', event => { if (event.target === overlay && !downloading) close(); });
 }
 
 async function runAppUpdateCheck({ opened = false } = {}) {
