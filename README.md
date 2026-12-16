@@ -403,7 +403,11 @@ Restoring from **Who's watching?** always creates a new profile. From inside a p
 **On iPhone (web app)** there's nothing to do: the newest version loads by itself whenever you
 open Watchlog with an internet connection, and your data stays.
 
-**On Android,** when there's a new version, download the latest
+**On Android,** Watchlog tells you when there's a new version. Tap **Update**: it downloads the
+new version and Android asks you to confirm. The first time, Android also asks you to allow
+Watchlog to install apps. The downloaded file is deleted by itself afterwards.
+
+If you have version 2.114 or older, or that doesn't work, download the latest
 **[Watchlog.apk](https://github.com/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest/download/Watchlog.apk)**
 and install it the same way. It installs over the old version and **keeps all your data**. There's
 no need to uninstall first. (Uninstalling deletes your data, so only do that after making a

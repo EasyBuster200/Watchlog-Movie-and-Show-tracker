@@ -811,9 +811,34 @@ unauthenticated limit is 60 an hour per address). Opens within a minute of the l
 still asks once a day. It compares the
 tag with the installed `versionName` (`WatchlogBackgroundPlugin.getAppInfo`). When the release is
 newer it shows **Update available**: the version, the first lines of the notes (Markdown turned to
-plain text, stopping at "How to update"), **Later** (asks again after a day) and **Update** (opens
-the release page in the browser, and also waits a day). The web app never checks: it always runs
+plain text, stopping at "How to update"), **Later** (asks again after a day) and **Update**
+(also waits a day, once the installer has opened). The web app never checks: it always runs
 the newest deploy. State is in localStorage `watchlog_app_update`. Tests: `tests/appUpdate.test.js`.
+
+**Updating from the app.** Update downloads and installs the new version without the browser, so
+nothing is left in the phone's Downloads folder (`installAppUpdate` in `appUpdate.js`,
+`AppUpdater.java` behind `WatchlogBackgroundPlugin`):
+
+1. `getUpdateSupport` says whether this Android can do it (7 or newer) and whether Watchlog is
+   allowed under "Install unknown apps". If not allowed, the dialog explains and opens that
+   settings screen; coming back with it allowed starts the download. Nothing is downloaded or
+   snoozed before that, because Android may restart the app when the switch is turned on.
+2. `downloadUpdate` fetches the release's `Watchlog.apk` asset into the app's private cache
+   (`cache/updates/`), only from this repository's releases, sending `updateProgress` events. The
+   file must match the SHA-256 GitHub lists for the asset, be this app, have the release's version
+   and not be older than the installed one. Android refuses one signed with a different key.
+3. `installUpdate` opens Android's installer on it through the FileProvider (permission
+   `REQUEST_INSTALL_PACKAGES`). The person confirms there.
+4. Every app start empties `cache/updates/` (the plugin's `load()`): the start after the update,
+   or after a cancelled install or download.
+
+If anything fails, the dialog offers the release page instead. So the tag, the APK's `versionName`
+and the asset name `Watchlog.apk` must agree on every release.
+
+To try it without publishing a release: build with `versionName` temporarily set below the latest
+release but `versionCode` equal to the latest release's (Android accepts an equal code, never a
+lower one), signed with the release key, and install it with `adb install -r`. Put `versionName`
+back afterwards.
 
 ## Project structure
 

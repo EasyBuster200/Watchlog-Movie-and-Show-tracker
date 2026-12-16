@@ -1,8 +1,12 @@
 package com.tvtimeclone.app;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
 
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
@@ -28,6 +32,9 @@ import java.util.concurrent.TimeUnit;
  *
  * The key is stored in this app's private SharedPreferences - the same protection as the
  * WebView's localStorage, where the app already keeps it.
+ *
+ * Also the update pop-up's native side (appUpdate.js): the installed version, and downloading and
+ * installing a new one ({@link AppUpdater}).
  */
 @CapacitorPlugin(name = "WatchlogBackground")
 public class WatchlogBackgroundPlugin extends Plugin {
@@ -85,5 +92,88 @@ public class WatchlogBackgroundPlugin extends Plugin {
             result.put("versionName", "");
         }
         call.resolve(result);
+    }
+
+    // Every app start deletes update files: the one just installed, or one left by a cancelled
+    // install or download.
+    @Override
+    public void load() {
+        AppUpdater.clear(getContext());
+    }
+
+    /** { supported, allowed }: can the app install an update itself, and has the person let it. */
+    @PluginMethod
+    public void getUpdateSupport(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("supported", AppUpdater.supported());
+        result.put("allowed", AppUpdater.allowed(getContext()));
+        call.resolve(result);
+    }
+
+    /** Android's "Install unknown apps" switch for Watchlog. */
+    @PluginMethod
+    public void openInstallSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            call.resolve();
+            return;
+        }
+        try {
+            getActivity().startActivity(new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getContext().getPackageName())
+            ));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn't open the settings", "failed", e);
+        }
+    }
+
+    /**
+     * Downloads { url, version, sha256? } and checks it, sending "updateProgress" events
+     * { received, total } (total is -1 when unknown). Rejects with code "cancelled" or "failed".
+     */
+    @PluginMethod
+    public void downloadUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith(AppUpdater.RELEASES_PREFIX)) {
+            call.reject("Not a Watchlog release", "failed");
+            return;
+        }
+        AppUpdater.download(getContext(), url, call.getString("sha256"), call.getString("version", ""), new AppUpdater.Listener() {
+            @Override
+            public void onProgress(long received, long total) {
+                JSObject progress = new JSObject();
+                progress.put("received", received);
+                progress.put("total", total);
+                notifyListeners("updateProgress", progress);
+            }
+
+            @Override
+            public void onReady() {
+                call.resolve();
+            }
+
+            @Override
+            public void onFailed(String code, String message) {
+                call.reject(message, code);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelUpdate(PluginCall call) {
+        AppUpdater.cancel();
+        call.resolve();
+    }
+
+    /** Opens Android's installer on the downloaded file; the person confirms there. */
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        try {
+            getActivity().startActivity(AppUpdater.installIntent(getContext()));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn't open the installer", "failed", e);
+        }
     }
 }

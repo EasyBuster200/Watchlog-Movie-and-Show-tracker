@@ -49,6 +49,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The update pop-up opens the installer on the APK it downloaded (AppUpdater.java). The
+         person also has to allow Watchlog under "Install unknown apps", once. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Settings → Scan a sign-in QR code (qrScanner.js). Asked for the first time it's used;
          the app works without it. -->
     <uses-permission android:name="android.permission.CAMERA" />

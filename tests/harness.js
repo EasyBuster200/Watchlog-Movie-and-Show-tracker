@@ -204,15 +204,37 @@ function createFakeFilesystem({ undeletable = [], failWrites = false, foreign = 
 }
 
 // Records what notifications.js tells the native daily background check (configure calls).
-// getAppInfo reports `appVersion` as the installed version (appUpdate.js).
+// getAppInfo reports `appVersion` as the installed version (appUpdate.js). The update methods
+// record their calls in state.update.calls; state.update decides what they answer.
 function createFakeBackgroundPlugin({ appVersion = '2.97' } = {}) {
-  const state = { configs: [], appVersion };
+  const state = {
+    configs: [],
+    appVersion,
+    update: { supported: true, allowed: true, failWith: null, installFails: false, progress: [[1, 2], [2, 2]], calls: [], listeners: new Set() },
+  };
+  const { update } = state;
   return {
     state,
     last: () => JSON.parse(JSON.stringify(state.configs[state.configs.length - 1] || null)),
     plugin: {
       async configure(options) { state.configs.push(options); },
       async getAppInfo() { return { versionName: state.appVersion }; },
+      async getUpdateSupport() { return { supported: update.supported, allowed: update.allowed }; },
+      async openInstallSettings() { update.calls.push(['settings']); },
+      async addListener(event, fn) {
+        update.listeners.add(fn);
+        return { remove() { update.listeners.delete(fn); } };
+      },
+      async downloadUpdate(options) {
+        update.calls.push(['download', JSON.parse(JSON.stringify(options))]);
+        update.progress.forEach(([received, total]) => update.listeners.forEach(fn => fn({ received, total })));
+        if (update.failWith) throw Object.assign(new Error('download'), { code: update.failWith });
+      },
+      async cancelUpdate() { update.calls.push(['cancel']); },
+      async installUpdate() {
+        update.calls.push(['install']);
+        if (update.installFails) throw new Error('no installer');
+      },
     },
   };
 }
