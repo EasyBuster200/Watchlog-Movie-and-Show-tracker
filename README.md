@@ -195,7 +195,7 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
 
 ### Friends (online accounts)
 
-- Open **Profile → Friends** (on a laptop, the **Friends** tab at the top). First **choose a
+- Open the **Friends** tab (at the bottom, or at the top on a laptop). First **choose a
   username**, like `@duarte.c`: it's how people find you.
 - To add someone, search for their username or name under **Find people** and tap **Send
   request** (or **Add friend** if their profile is public). Or send them your link from **Share
@@ -204,6 +204,8 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
 - **Private profiles** (the default) choose who to accept: requests wait on the Friends page (a
   banner tells you, and a notification if you switched on **Settings → Notifications → Friend
   requests** in the web app). **Public profiles** are added straight away.
+- Your **Profile** has room for a few words about you (up to 150 characters): tap the text under
+  your name. Your friends see it on your page.
 - Tap a friend to see their library: what they've watched, their favourites, Watchlist and
   lists, as much as they share. **Remove friend** or **Block** is on their page.
 - **Settings → Privacy** has your username, **Private profile**, and a switch for each thing

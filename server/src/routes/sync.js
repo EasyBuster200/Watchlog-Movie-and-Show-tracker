@@ -26,7 +26,8 @@ import { isAdmin } from '../admin.js';
 
 // 'rewatch': one extra watch of a movie or an episode (the app's localApi.js; key = its own id,
 // data { mediaType, tmdbId, showId?, seasonNumber?, episodeNumber?, watchedAt, ... }).
-export const SYNC_KINDS = ['watched_movie', 'watched_episode', 'rewatch', 'favorite', 'list', 'list_item', 'prefs'];
+// 'about': the about-me text (key 'about', data { text }), which routes/friends.js shows friends.
+export const SYNC_KINDS = ['watched_movie', 'watched_episode', 'rewatch', 'favorite', 'list', 'list_item', 'prefs', 'about'];
 export const MAX_CHANGES_IN = 200;
 export const MAX_CHANGES_OUT = 500;
 const MAX_BODY_BYTES = 128 * 1024;

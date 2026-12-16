@@ -105,6 +105,9 @@ async function renderLibrary(library) {
   document.getElementById('friend-name').textContent = name;
   document.getElementById('friend-avatar').textContent = String(name).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   document.title = name;
+  const about = document.getElementById('friend-about');
+  about.textContent = library.friend.about || '';
+  about.hidden = !library.friend.about;
   const sub = document.getElementById('friend-sub');
   const sections = document.getElementById('friend-sections');
   sections.innerHTML = '';

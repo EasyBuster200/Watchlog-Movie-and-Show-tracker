@@ -104,6 +104,22 @@ function setProfilePrefs(id, updates) {
   return updateProfile(id, { prefs: { ...(profile.prefs || {}), ...updates } }).prefs;
 }
 
+// --- About me ---
+// A short text under the name on Profile (edited there), which friends see too. On the profile's
+// registry entry as `about`, with `aboutAt` (when it last changed) for sync. It's its own sync
+// record rather than a preference: preferences are never shared, and sync as one record, so an
+// older app version changing the theme would wipe it.
+const ABOUT_MAX_LENGTH = 150;
+
+// Tidied: trimmed, at most one blank line in a row, at most ABOUT_MAX_LENGTH.
+function cleanAbout(text) {
+  return String(text || '').replace(/\r\n?/g, '\n').replace(/\n\s*\n\s*/g, '\n\n').trim().slice(0, ABOUT_MAX_LENGTH).trim();
+}
+
+function setProfileAbout(id, text, at = new Date().toISOString()) {
+  return updateProfile(id, { about: cleanAbout(text), aboutAt: at });
+}
+
 // The region to use for Popular rows and release dates: the chosen one, else a guess from the
 // locale ("en-US" -> "US"), else US.
 function profileRegion(profile = getActiveProfile()) {
