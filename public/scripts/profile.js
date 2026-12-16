@@ -1,22 +1,64 @@
-// Profile: the profile card (name, since when, the ⋯ that opens Settings, and the backup
-// status), the summary stats, then previews of watched and favourite movies and shows. Backups,
+// Profile: the profile card (name with the backup mark beside it, the about-me text, and the ⋯
+// that opens Settings), the summary stats, then previews of watched and favourite movies and shows. Backups,
 // notifications and account actions live in Settings (settings.js).
-
-// The Friends row (friends.html): how many requests wait, from the last sync (sync.js).
-function renderFriendsLink(user) {
-  const sub = document.getElementById('friends-link-sub');
-  if (!sub) return;
-  const account = user.account;
-  if (!account) sub.textContent = 'Needs an online account';
-  else if (account.friendRequests) sub.textContent = account.friendRequests === 1 ? '1 friend request' : `${account.friendRequests} friend requests`;
-  else sub.textContent = 'Find people, answer requests, see your friends';
-}
 
 function renderHeader(user) {
   document.getElementById('profile-name').textContent = user.displayName;
-  const since = new Date(user.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  document.getElementById('profile-since').textContent = `Local profile since ${since}`;
   document.getElementById('profile-avatar').textContent = user.displayName.trim().charAt(0).toUpperCase();
+  const about = document.getElementById('profile-about');
+  about.addEventListener('click', editAbout);
+  fillAbout(about, user);
+}
+
+// ---------- About me ----------
+// A short text under the name, on both layouts: tapping it edits it (decided with the user).
+// It syncs, goes into backups, and friends see it on friend.html.
+function fillAbout(button, user) {
+  button.textContent = user.about || 'Add something about you';
+  button.classList.toggle('profile-about--empty', !user.about);
+  button.setAttribute('aria-label', user.about ? `About you: ${user.about}. Edit` : 'Add something about you');
+}
+
+function editAbout() {
+  const user = getActiveProfile();
+  const { overlay, modal } = openDialog();
+  const form = el('form', 'dialog-form');
+  form.appendChild(el('h2', null, 'About you'));
+  const field = el('div', 'tt-field');
+  const input = document.createElement('textarea');
+  input.className = 'fb-textarea';
+  input.rows = 5;
+  input.maxLength = ABOUT_MAX_LENGTH;
+  input.value = user.about || '';
+  input.placeholder = 'What you like to watch, say';
+  input.setAttribute('aria-label', 'About you');
+  const foot = el('div', 'tt-field__top');
+  const count = el('span', 'tt-field__hint');
+  foot.append(el('span', 'tt-field__hint', user.account ? 'Your friends can see this.' : 'Shown on your profile.'), count);
+  const showCount = () => { count.textContent = `${input.value.length}/${ABOUT_MAX_LENGTH}`; };
+  input.addEventListener('input', showCount);
+  showCount();
+  field.append(input, foot);
+  form.appendChild(field);
+  const actions = el('div', 'confirm-actions');
+  const cancel = dialogButton('Cancel', 'secondary');
+  const save = dialogButton('Save', 'primary');
+  save.type = 'submit';
+  actions.append(cancel, save);
+  form.appendChild(actions);
+  modal.appendChild(form);
+  const close = () => overlay.remove();
+  cancel.addEventListener('click', close);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    close();
+    if (cleanAbout(input.value) === (user.about || '')) return;
+    const saved = setProfileAbout(user.id, input.value);
+    document.querySelectorAll('button.profile-about').forEach(button => fillAbout(button, saved));
+    await recordAboutChange();
+  });
+  input.focus();
 }
 
 async function loadStats() {
@@ -26,9 +68,9 @@ async function loadStats() {
 }
 
 // ---------- Laptops: the design's WebProfile ----------
-// A header band (avatar, name, since when and the backup state, Export data and Settings, a
+// A header band (avatar, name with the backup mark, the about-me text, Export data and Settings, a
 // stats strip, tabs to the full lists), then watch time per month and top genres side by side.
-// The phone's card, Friends row and stat tiles are .phone-only; the poster rows are shared.
+// The phone's card and stat tiles are .phone-only; the poster rows are shared.
 let webProfile = null;
 
 const WEB_PROFILE_TABS = [
@@ -47,13 +89,14 @@ function buildWebProfile(user) {
   const head = el('div', 'web-profile__head');
   head.appendChild(el('span', 'web-profile__avatar', user.displayName.trim().charAt(0).toUpperCase()));
   const titles = el('div', 'web-profile__titles');
-  titles.appendChild(el('h2', 'web-profile__name', user.displayName));
-  const meta = el('span', 'web-profile__meta');
-  const since = new Date(user.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-  meta.appendChild(el('span', null, `${user.account ? 'Online account' : 'Offline profile'} since ${since}`));
+  const title = el('div', 'web-profile__title');
   const backup = el('span', 'web-profile__backup');
-  meta.appendChild(backup);
-  titles.appendChild(meta);
+  title.append(el('h2', 'web-profile__name', user.displayName), backup);
+  const about = el('button', 'profile-about');
+  about.type = 'button';
+  about.addEventListener('click', editAbout);
+  fillAbout(about, user);
+  titles.append(title, about);
   head.appendChild(titles);
 
   const actions = el('div', 'web-profile__actions');
@@ -317,7 +360,6 @@ function showBackupStatus(title, detail, { warning = false } = {}) {
   if (webProfile) {
     webProfile.backup.innerHTML = '';
     webProfile.backup.classList.toggle('is-warning', warning);
-    webProfile.backup.appendChild(el('span', 'web-profile__dot', '·'));
     // Just the state, as a round mark (decided with the user): green tick backed up, red × not.
     // The words stay in the tooltip and for screen readers.
     const icon = el('span', 'web-profile__backup-icon');
@@ -328,7 +370,7 @@ function showBackupStatus(title, detail, { warning = false } = {}) {
     webProfile.backup.setAttribute('role', 'img');
     webProfile.backup.setAttribute('aria-label', label);
   }
-  // Phones: the same mark beside "since …"; no hover on a phone, so tapping it says what it means.
+  // Phones: the same mark beside the name; no hover on a phone, so tapping it says what it means.
   const mark = document.getElementById('backup-status');
   mark.hidden = false;
   mark.classList.toggle('is-warning', warning);
@@ -402,7 +444,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     buildWebProfile(user);
     loadWebCharts();
   }
-  renderFriendsLink(user);
   renderAutoBackupStatus(user);
   document.querySelectorAll('.favorite-edit').forEach(btn => btn.addEventListener('click', () => editFeaturedFavorites(btn.dataset.featured)));
   // The page-load run (autoBackup.js) may finish after this renders - refresh once it has.

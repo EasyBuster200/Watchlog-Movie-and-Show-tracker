@@ -323,16 +323,24 @@ route('POST', '/friends/:id/block', async ({ request, env, params }) => {
   return noContent();
 });
 
+const ABOUT_MAX_LENGTH = 150; // the app's limit (profiles.js)
+
 // A friend's library, as much as their switches share. Kept small for the free plan's CPU:
 // watched episodes come back as one row per show (a count and the last time), worked out by D1.
 route('GET', '/friends/:id/library', async ({ request, env, params }) => {
   const { account } = await requireAuth(request, env);
-  const friend = await env.DB.prepare(`SELECT id, display_name AS displayName, username, ${shareSelect()} FROM accounts WHERE id = ? AND status = 'active'`)
+  const friend = await env.DB.prepare(`SELECT id, display_name AS displayName, username, ${shareSelect()},
+      (SELECT json_extract(data, '$.text') FROM sync_records WHERE account_id = accounts.id AND kind = 'about' AND record_key = 'about' AND deleted = 0) AS about
+    FROM accounts WHERE id = ? AND status = 'active'`)
     .bind(params.id).first();
   if (!friend || friend.id === account.id || !(await areFriends(env, account.id, friend.id))) throw NOT_FRIENDS();
   const share = shareJson(friend);
   const reply = {
-    friend: { id: friend.id, displayName: friend.displayName, username: friend.username || null },
+    // The about-me text has no switch of its own (decided with the user): every friend sees it.
+    friend: {
+      id: friend.id, displayName: friend.displayName, username: friend.username || null,
+      ...(friend.about ? { about: String(friend.about).slice(0, ABOUT_MAX_LENGTH) } : {}),
+    },
     shares: { watched: share.watched, watchlist: share.watchlist, lists: share.lists, favorites: share.favorites },
   };
   const id = friend.id;

@@ -6,7 +6,8 @@
 // - Every record is { kind, key, data } (syncRecordFor*): a watched movie ('550'), a watched
 //   episode ('1399:1:1'), a favourite ('movie:550'), a list (its sync id), a list item
 //   ('<list sync id>:movie:550'), and the profile's synced preferences ('prefs': theme, accent,
-//   region, language; notification and auto-backup switches stay per device).
+//   region, language; notification and auto-backup switches stay per device), and the about-me
+//   text on Profile ('about', { text }; the server shows it to friends).
 // - localApi.js's routes call recordSyncChanges after each write. Changes wait in the profile's
 //   sync_outbox store (one row per record, so the newest version is the one sent) until the
 //   server has them. Offline profiles record nothing.
@@ -38,7 +39,7 @@ const SYNC_AFTER_CHANGE_MS = 2000;
 const SYNC_RECENT_MS = 10 * 1000; // a page load or return skips syncing if one finished this recently
 const SYNCED_PREF_KEYS = ['theme', 'accent', 'region', 'language'];
 const SYNC_EVENT = 'watchlog-synced';
-const SYNC_KIND_ORDER = ['list', 'list_item', 'watched_movie', 'watched_episode', 'rewatch', 'favorite', 'prefs'];
+const SYNC_KIND_ORDER = ['list', 'list_item', 'watched_movie', 'watched_episode', 'rewatch', 'favorite', 'prefs', 'about'];
 
 // ---------- Records ----------
 
@@ -98,6 +99,10 @@ function syncRecordForPrefs(prefs) {
   const data = {};
   SYNCED_PREF_KEYS.forEach(key => { data[key] = prefs[key] === undefined ? null : prefs[key]; });
   return { kind: 'prefs', key: 'prefs', data };
+}
+
+function syncRecordForAbout(profile) {
+  return profile.about ? { kind: 'about', key: 'about', data: { text: profile.about } } : syncTombstone('about', 'about');
 }
 
 function syncTombstone(kind, key) {
@@ -178,6 +183,13 @@ async function recordPrefsChange(updates) {
   await recordSyncChanges(db, [syncRecordForPrefs(getProfilePrefs())]);
 }
 
+// Profile calls this after changing the about-me text.
+async function recordAboutChange() {
+  const profile = syncedProfile();
+  if (!profile) return;
+  await recordSyncChanges(await getDb(), [syncRecordForAbout(profile)]);
+}
+
 // The whole library, for a profile's first sync on an account. Each record carries its own time
 // (when it was watched, added, favourited), so anything changed on the account since then wins.
 // A change already waiting is kept if it's newer.
@@ -197,6 +209,7 @@ async function queueFullUpload(db, profile) {
   favorites.forEach(row => add(syncRecordForFavorite(row), row.favoritedAt));
   // The oldest possible time: an account that already has preferences keeps them.
   add(syncRecordForPrefs(getProfilePrefs(profile)), epoch);
+  if (profile.aboutAt) add(syncRecordForAbout(profile), profile.aboutAt);
 
   const waiting = new Map(outbox.map(row => [row.id, row]));
   const tx = db.transaction('sync_outbox', 'readwrite');
@@ -327,6 +340,9 @@ async function applySyncChange(db, change, profile) {
       if (typeof window.applyProfileTheme === 'function') window.applyProfileTheme();
       return undefined;
     }
+    case 'about':
+      setProfileAbout(profile.id, deleted || !data ? '' : data.text, at);
+      return undefined;
     default:
       return undefined; // a kind from a newer version of the app
   }

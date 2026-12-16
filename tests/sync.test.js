@@ -316,6 +316,45 @@ test('theme, accent, region and language sync; the notification and backup switc
   assert.equal(prefs.autoBackup, true);
 });
 
+test('the about-me text syncs both ways, apart from the preferences, and clearing it clears it everywhere', async () => {
+  const server = createSyncServer();
+  const laptop = device(server, { online: false });
+  // Written while offline, then the profile joins the account: it goes up with the library.
+  laptop.call('setProfileAbout', laptop.profileId, '  Slow horror.\r\n\n\n\nNo spoilers  ');
+  signIn(laptop);
+  const phone = device(server);
+  await sync(laptop);
+  await sync(phone);
+  const about = app => app.run('getActiveProfile().about');
+  assert.equal(about(phone), 'Slow horror.\n\nNo spoilers');
+  assert.deepEqual(plain(server.records.get('about|about').data), { text: 'Slow horror.\n\nNo spoilers' });
+  assert.ok(!JSON.stringify(server.records.get('prefs|prefs').data).includes('horror'), 'not a preference');
+
+  phone.call('setProfileAbout', phone.profileId, 'x'.repeat(200));
+  await phone.call('recordAboutChange');
+  await sync(phone);
+  await sync(laptop);
+  assert.equal(about(laptop), 'x'.repeat(150));
+
+  laptop.call('setProfileAbout', laptop.profileId, '   ');
+  await laptop.call('recordAboutChange');
+  await sync(laptop);
+  await sync(phone);
+  assert.equal(about(phone), '');
+});
+
+test('a profile that never had an about-me text sends none, so it keeps the account\'s', async () => {
+  const server = createSyncServer();
+  const laptop = device(server);
+  laptop.call('setProfileAbout', laptop.profileId, 'Comedies');
+  await laptop.call('recordAboutChange');
+  await sync(laptop);
+  const phone = device(server);
+  await sync(phone);
+  assert.equal(phone.run('getActiveProfile().about'), 'Comedies');
+  assert.equal(server.records.get('about|about').deleted, false);
+});
+
 test('a big library goes up in batches the server accepts, and comes down in pages', async () => {
   const server = createSyncServer();
   const laptop = device(server, { online: false });

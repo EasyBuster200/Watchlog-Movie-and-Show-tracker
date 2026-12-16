@@ -30,7 +30,10 @@ async function buildBackupPayload(profile) {
     app: 'tvtimeclone',
     backupVersion: BACKUP_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
-    profile: { displayName: profile.displayName },
+    profile: {
+      displayName: profile.displayName,
+      ...(profile.about ? { about: profile.about, aboutAt: profile.aboutAt } : {}),
+    },
     data,
   };
 }
@@ -182,6 +185,13 @@ function legacyBackupApiKey(payload) {
   return typeof key === 'string' && key.trim() ? key.trim() : null;
 }
 
+// The backup's about-me text, for a profile that doesn't have one. Returns the profile as it is now.
+function restoreAbout(profile, payload) {
+  const { about, aboutAt } = payload.profile;
+  if (profile.about || typeof about !== 'string' || !about.trim()) return profile;
+  return setProfileAbout(profile.id, about, aboutAt) || profile;
+}
+
 // Always creates a brand-new profile rather than overwriting an existing one, so a bad import
 // never clobbers data already on the device.
 async function restoreBackup(payload, { displayName, tmdbApiKey }) {
@@ -189,6 +199,8 @@ async function restoreBackup(payload, { displayName, tmdbApiKey }) {
     displayName: (displayName || payload.profile.displayName).trim(),
     tmdbApiKey,
   });
+
+  const withAbout = restoreAbout(profile, payload);
 
   const db = await openProfileDb(profile.id);
   // The backup's own Watchlist replaces the new profile's empty one (they share a sync id).
@@ -205,7 +217,7 @@ async function restoreBackup(payload, { displayName, tmdbApiKey }) {
   await pruneWatchedFromWatchlist(db);
   db.close();
 
-  return profile;
+  return withAbout;
 }
 
 // ---------- Importing a backup into an existing profile ----------
@@ -216,7 +228,8 @@ async function restoreBackup(payload, { displayName, tmdbApiKey }) {
 // episode, a favourite, a list item), the more recent one wins (watchedAt / favoritedAt /
 // addedAt). Lists are matched by sync id, then by name (ignoring case), and their items are
 // combined; the backup's Watchlist joins this profile's. Nothing is deleted, except that watched
-// titles leave the Watchlist as always. Replace empties the library first (POST /api/reset, like
+// titles leave the Watchlist as always. The backup's about-me text is used only when this profile
+// has none. Replace empties the library first (POST /api/reset, like
 // Settings → Reset all data, so on an online profile every device is emptied), then merges into
 // the empty profile.
 //
@@ -243,6 +256,9 @@ async function importBackupIntoProfile(profile, payload, { mode = 'merge' } = {}
   const syncing = typeof recordSyncChanges === 'function';
   const db = await openProfileDb(profile.id);
   const records = [];
+  const before = getActiveProfile();
+  const withAbout = restoreAbout(before, payload);
+  if (syncing && withAbout !== before) records.push(syncRecordForAbout(withAbout));
   let added = 0;
   let updated = 0;
   const now = new Date().toISOString();

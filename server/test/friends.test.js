@@ -191,6 +191,7 @@ test('a friend library shows as much as they share, and only to friends', async 
   record(env, ana, 'list_item', 'l-1:movie:694', { list: 'l-1', mediaType: 'movie', tmdbId: 694, addedAt: '2026-11-06T00:00:00.000Z' });
   record(env, ana, 'list_item', 'watchlist:movie:603', { list: 'watchlist', mediaType: 'movie', tmdbId: 603, addedAt: '2026-11-07T00:00:00.000Z' });
   record(env, ana, 'prefs', 'prefs', { theme: 'dark' });
+  record(env, ana, 'about', 'about', { text: 'Slow horror.' });
 
   assert.equal((await api(env, 'GET', `/v1/friends/${ana.id}/library`, { token: stranger.token })).body.error, 'not_friends');
   await ask(env, rui, ana);
@@ -203,6 +204,7 @@ test('a friend library shows as much as they share, and only to friends', async 
   assert.deepEqual(everything.favorites.map(f => [f.tmdbId, f.featured]), [[12, 1], [11, 2], [1399, null]]);
   assert.deepEqual(everything.lists.map(l => [l.name, l.items.map(i => i.tmdbId)]), [['Horror', [694]]]);
   assert.deepEqual(everything.watchlist.map(i => i.tmdbId), [603]);
+  assert.equal(everything.friend.about, 'Slow horror.');
   assert.ok(!JSON.stringify(everything).includes('theme'), 'preferences are never shared');
 
   await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { watched: false, watchlist: false } } });
@@ -216,6 +218,11 @@ test('a friend library shows as much as they share, and only to friends', async 
   await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { watched: false, watchlist: false, lists: false, favorites: false, activity: false, titles: false } } });
   const nothing = (await api(env, 'GET', `/v1/friends/${ana.id}/library`, { token: rui.token })).body;
   assert.deepEqual(Object.keys(nothing).sort(), ['friend', 'shares']);
+  assert.equal(nothing.friend.about, 'Slow horror.', 'no switch: every friend sees it');
+  const found = (await api(env, 'GET', '/v1/friends/search?q=ana', { token: stranger.token })).body;
+  assert.ok(found.people.length === 1 && !JSON.stringify(found).includes('horror'), 'people who only find them do not');
+  const other = (await api(env, 'GET', `/v1/friends/${rui.id}/library`, { token: ana.token })).body;
+  assert.equal(other.friend.about, undefined, 'none written');
   assert.equal((await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { all: true } } })).body.error, 'invalid_setting');
 });
 

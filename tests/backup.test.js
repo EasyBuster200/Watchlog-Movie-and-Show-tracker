@@ -256,3 +256,22 @@ test('validateTmdbApiKey explains rejected keys, short v3 keys and network failu
   offline = true;
   assert.match((await app.call('validateTmdbApiKey', 'anything')).message, /Couldn't reach TMDB/);
 });
+
+test('a backup carries the about-me text; importing one never overwrites yours', async () => {
+  const app = createApp();
+  const id = app.run('getActiveProfileId()');
+  app.call('setProfileAbout', id, 'Mostly westerns', '2026-01-01T00:00:00.000Z');
+  const payload = JSON.parse(JSON.stringify(await app.run('buildBackupPayload(getActiveProfile())')));
+  assert.equal(payload.profile.about, 'Mostly westerns');
+
+  const restored = await app.call('restoreBackup', payload, { displayName: 'Copy', tmdbApiKey: 'k' });
+  assert.equal(restored.about, 'Mostly westerns');
+  assert.equal(restored.aboutAt, '2026-01-01T00:00:00.000Z');
+
+  app.call('setProfileAbout', id, 'Now comedies');
+  await app.run(`importBackupIntoProfile(getActiveProfile(), ${JSON.stringify(payload)}, { mode: 'merge' })`);
+  assert.equal(app.run('getActiveProfile().about'), 'Now comedies');
+  app.call('setProfileAbout', id, '');
+  await app.run(`importBackupIntoProfile(getActiveProfile(), ${JSON.stringify(payload)}, { mode: 'merge' })`);
+  assert.equal(app.run('getActiveProfile().about'), 'Mostly westerns');
+});

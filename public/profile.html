@@ -41,22 +41,14 @@
       <div class="profile-card__main">
         <div class="profile-card__avatar" id="profile-avatar" aria-hidden="true"></div>
         <div class="profile-card__name">
-          <h1 id="profile-name"></h1>
-          <span class="profile-card__since"><span class="screen-subtitle" id="profile-since"></span><button type="button" class="backup-mark" id="backup-status" hidden></button></span>
+          <div class="profile-card__title"><h1 id="profile-name"></h1><button type="button" class="backup-mark" id="backup-status" hidden></button></div>
+          <button type="button" class="profile-about" id="profile-about"></button>
         </div>
         <a href="settings.html" class="tt-btn tt-btn--ghost tt-btn--icon profile-card__menu" aria-label="Settings">
           <svg class="tt-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z"></path><path d="M3.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z"></path><path d="M17.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z"></path></svg>
         </a>
       </div>
     </section>
-
-    <a class="settings-card settings-row profile-friends phone-only" id="friends-link" href="friends.html">
-      <span class="settings-row__text">
-        <span class="settings-row__label">Friends</span>
-        <span class="settings-row__sub" id="friends-link-sub">Find people and see your friends</span>
-      </span>
-      <span class="settings-row__value"><svg class="tt-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></span>
-    </a>
 
     <section class="stack phone-only" aria-labelledby="profile-stats-title">
       <div class="tt-section"><h2 id="profile-stats-title">Stats</h2><a class="tt-link" href="stats.html">See all</a></div>

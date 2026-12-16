@@ -328,7 +328,8 @@ list is at the top of that file.
 - **What friends see** (the switches above). `GET /v1/friends/:id/library` checks the
   friendship and the switches on every request (its reply's `shares` says which), reads `sync_records` with `json_extract` so D1
   does the work (watched episodes come back as one row per show with a count), and never
-  includes preferences.
+  includes preferences. `friend.about` is the about-me text (sync kind `about`), which every friend
+  sees whatever the switches say (decided with the user); search results and share links don't have it.
 - **Hearing about requests:** sync replies carry `friends: { incoming }` (banner on every device,
   `sync.js`'s `noteFriendRequests`), and the recipient's devices get a push of kind `friends`
   (`push_subscriptions.notify_friends`, Settings → Notifications → Friend requests, web only).
@@ -575,7 +576,8 @@ response: { cursor, changes: [...same shape...], more, accepted, serverTime }
 ```
 
 - Every record of every account is one row of `sync_records` (migration `0003_sync.sql`), keyed by
-  account, `kind` (`watched_movie`, `watched_episode`, `rewatch`, `favorite`, `list`, `list_item`, `prefs`) and
+  account, `kind` (`watched_movie`, `watched_episode`, `rewatch`, `favorite`, `list`, `list_item`, `prefs`,
+  `about`) and
   `key`. A deletion stays as a tombstone (`deleted: true`, `data: null`) so devices that were offline
   still hear about it.
 - **Newest wins** per record: a change is stored only if its `updatedAt` is later than the stored
