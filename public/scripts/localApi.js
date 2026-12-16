@@ -251,14 +251,60 @@ function isTmdbDetailCacheEntryFresh(entry, now = new Date()) {
   return true;
 }
 
-async function readTmdbDetailCache(cacheKey) {
+// The tmdb_cache key for a detail path, or null when the path isn't cached. Cached per
+// language, so switching language doesn't keep serving the old one's titles.
+function tmdbDetailCacheKey(tmdbPath, profile) {
+  const detailMatch = tmdbPath.match(TMDB_DETAIL_PATH_RE);
+  if (!detailMatch) return null;
+  const language = profileLanguage(profile);
+  const languageSuffix = language === DEFAULT_TMDB_LANGUAGE ? '' : `@${language}`;
+  return `${detailMatch[1]}:${detailMatch[2]}${detailMatch[3] || ''}${languageSuffix}`;
+}
+
+async function readTmdbDetailCacheEntry(cacheKey) {
   try {
-    const db = await getDb();
-    const entry = await dbGet(db, 'tmdb_cache', cacheKey);
-    return isTmdbDetailCacheEntryFresh(entry) ? entry.data : null;
+    return (await dbGet(await getDb(), 'tmdb_cache', cacheKey)) || null;
   } catch (error) {
     return null;
   }
+}
+
+async function readTmdbDetailCache(cacheKey) {
+  const entry = await readTmdbDetailCacheEntry(cacheKey);
+  return isTmdbDetailCacheEntryFresh(entry) ? entry.data : null;
+}
+
+// A title's cast list, cut down to what Stats' top actors reads (the top-billed cast's id, name,
+// photo and billing): a show's /aggregate_credits can be hundreds of KB, read back on every visit.
+function topBilledCredits(data) {
+  const cast = ((data && data.cast) || [])
+    .filter(person => (person.order ?? Infinity) < STATS_ACTOR_BILLING_CUTOFF)
+    .map(person => ({ id: person.id, name: person.name, profile_path: person.profile_path || null, order: person.order }));
+  return { id: data && data.id, cast };
+}
+
+// The Stats routes (decided with the user): a title's runtime, genres and top cast barely change,
+// so they use a saved answer however old it is, and only titles never looked up before wait for
+// TMDB. Otherwise every saved title expires 7 days after it was saved - for most people the same
+// day, as they were saved on the first visit - and a running show whenever an episode airs, so
+// Stats sometimes asked TMDB about the whole history at once. An old answer is refreshed in the
+// background after the page has what it needs, at most STATS_REFRESHES_PER_PAGE per page load.
+// Other pages (Airing Soon, notifications, the detail page) keep the strict freshness rule.
+const STATS_REFRESHES_PER_PAGE = 30;
+let statsRefreshDelayMs = 3000; // tests shorten it
+let statsRefreshesLeft = STATS_REFRESHES_PER_PAGE;
+const statsRefreshQueued = new Set();
+
+async function fetchLocalTmdbForStats(tmdbPath) {
+  const cacheKey = tmdbDetailCacheKey(tmdbPath, getActiveProfile());
+  const entry = cacheKey ? await readTmdbDetailCacheEntry(cacheKey) : null;
+  if (!entry || !entry.data) return fetchLocalTmdb(tmdbPath);
+  if (!isTmdbDetailCacheEntryFresh(entry) && statsRefreshesLeft > 0 && !statsRefreshQueued.has(tmdbPath)) {
+    statsRefreshesLeft--;
+    statsRefreshQueued.add(tmdbPath);
+    setTimeout(() => fetchLocalTmdb(tmdbPath).catch(() => null), statsRefreshDelayMs);
+  }
+  return entry.data;
 }
 
 // Fire-and-forget - a cache write failing (e.g. a full-ish IndexedDB) shouldn't break the
@@ -295,11 +341,8 @@ async function fetchLocalTmdbUncached(tmdbPath) {
   const access = tmdbAccess(profile);
   if (!access) return null;
 
-  const detailMatch = tmdbPath.match(TMDB_DETAIL_PATH_RE);
-  // Cached per language, so switching language doesn't keep serving the old one's titles.
-  const language = profileLanguage(profile);
-  const languageSuffix = language === DEFAULT_TMDB_LANGUAGE ? '' : `@${language}`;
-  const cacheKey = detailMatch ? `${detailMatch[1]}:${detailMatch[2]}${detailMatch[3] || ''}${languageSuffix}` : null;
+  const cacheKey = tmdbDetailCacheKey(tmdbPath, profile);
+  const isCredits = /\/(credits|aggregate_credits)$/.test(tmdbPath);
   if (cacheKey) {
     const cached = await readTmdbDetailCache(cacheKey);
     if (cached) return cached;
@@ -324,8 +367,9 @@ async function fetchLocalTmdbUncached(tmdbPath) {
     return null;
   });
 
-  if (cacheKey && result) writeTmdbDetailCache(cacheKey, result);
-  return result;
+  const stored = isCredits && result ? topBilledCredits(result) : result;
+  if (cacheKey && stored) writeTmdbDetailCache(cacheKey, stored);
+  return stored;
 }
 
 // Shared by fetchLocalMediaSummary and any route that already has the raw TMDB object for
@@ -1195,9 +1239,9 @@ route('GET', '/api/stats', async () => {
   // One lookup per movie (the cache would share them anyway), counted once per watch.
   const movieIdList = [...new Set(watchedMovies.map(row => row.tmdbId))];
   const [movieRuntimeById, showRuntimes] = await Promise.all([
-    Promise.all(movieIdList.map(id => fetchLocalTmdb(`/movie/${id}`).then(data => [id, (data && data.runtime) || 0]))).then(entries => new Map(entries)),
+    Promise.all(movieIdList.map(id => fetchLocalTmdbForStats(`/movie/${id}`).then(data => [id, (data && data.runtime) || 0]))).then(entries => new Map(entries)),
     Promise.all([...episodeCountsByShow.entries()].map(async ([showId, count]) => {
-      const show = await fetchLocalTmdb(`/tv/${showId}`);
+      const show = await fetchLocalTmdbForStats(`/tv/${showId}`);
       const episodeRuntime = (show && show.episode_run_time && show.episode_run_time[0]) || DEFAULT_EPISODE_RUNTIME_MINUTES;
       return episodeRuntime * count;
     })),
@@ -1242,8 +1286,8 @@ route('GET', '/api/stats/details', async () => {
   const showIds = [...showWeights.keys()];
   const movieIdList = [...movieWeights.keys()];
   const [movieData, shows] = await Promise.all([
-    Promise.all(movieIdList.map(id => fetchLocalTmdb(`/movie/${id}`))),
-    Promise.all(showIds.map(id => fetchLocalTmdb(`/tv/${id}`))),
+    Promise.all(movieIdList.map(id => fetchLocalTmdbForStats(`/movie/${id}`))),
+    Promise.all(showIds.map(id => fetchLocalTmdbForStats(`/tv/${id}`))),
   ]);
   const movieById = new Map(movieIdList.map((id, i) => [id, movieData[i]]));
   const movies = watchedMovies.map(row => movieById.get(row.tmdbId));
@@ -1291,7 +1335,7 @@ route('GET', '/api/stats/actors', async () => {
     ...[...movieWeights].map(([id, weight]) => [`/movie/${id}/credits`, weight]),
     ...[...showWeights].map(([id, weight]) => [`/tv/${id}/aggregate_credits`, weight]),
   ];
-  const credits = await Promise.all(titles.map(([path]) => fetchLocalTmdb(path)));
+  const credits = await Promise.all(titles.map(([path]) => fetchLocalTmdbForStats(path)));
 
   const actors = new Map();
   credits.forEach((data, i) => {
