@@ -389,7 +389,7 @@ async function fetchLocalMediaSummary(tmdbId, mediaType) {
 // Reads a watched_movies/favorites row's own denormalized display fields if it has them
 // (the common case now - written at POST time via standardItem.js's pickSummaryFields), with
 // no TMDB call at all. Rows written
-// before this existed (or by the since-removed TV Time importer, which had no summary data at
+// before this existed (or by an import feature since removed, which had no summary data at
 // that point), fall back to a live fetch and get backfilled so every later read is instant
 // too. A failed fetch's "Unknown" placeholder is deliberately NOT persisted, so it stays
 // retryable next time instead of getting stuck that way permanently.
