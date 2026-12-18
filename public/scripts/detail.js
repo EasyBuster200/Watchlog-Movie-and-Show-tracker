@@ -71,64 +71,6 @@ function buildIconButton(icon) {
   return btn;
 }
 
-function shortDate(iso) {
-  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-// A watched movie's watches (rewatches, decided with the user): "Watched 3 times · last on
-// 12 Dec 2026 · See all", shown from the second watch. See all lists every watch's date, newest
-// first, each with a remove (×).
-// `className`: the phone page's line is phone-only, like the buttons above it.
-function renderMovieWatches(after, item, context, className = '') {
-  const line = el('p', `detail-watches ${className}`.trim());
-  line.hidden = true;
-  after.insertAdjacentElement('afterend', line);
-  const draw = async () => {
-    const { watches } = await fetchJson(`/api/watched/movies/${item.tmdbId}/watches`).catch(() => ({ watches: [] }));
-    line.replaceChildren();
-    line.hidden = watches.length < 2;
-    if (watches.length < 2) return;
-    line.appendChild(document.createTextNode(`Watched ${watches.length} times · last on ${shortDate(watches[0].watchedAt)} · `));
-    const all = el('button', 'tt-link', 'See all');
-    all.type = 'button';
-    all.addEventListener('click', () => showWatchesDialog(item, watches, context));
-    line.appendChild(all);
-  };
-  document.addEventListener(WATCH_COUNT_EVENT, event => {
-    if (event.detail.mediaType === 'movie' && event.detail.tmdbId === item.tmdbId) draw();
-  });
-  draw();
-}
-
-function showWatchesDialog(item, watches, context) {
-  const { overlay, modal } = openDialog();
-  modal.appendChild(el('h2', null, 'Your watches'));
-  const list = el('ul', 'watch-list');
-  watches.forEach((watch, i) => {
-    const row = el('li', 'watch-list__row');
-    row.appendChild(el('span', null, `${shortDate(watch.watchedAt)}${i === watches.length - 1 ? ' · first watch' : ''}`));
-    const remove = el('button', 'watch-list__remove');
-    remove.type = 'button';
-    remove.setAttribute('aria-label', `Remove the watch on ${shortDate(watch.watchedAt)}`);
-    remove.innerHTML = ttIcon('close', { size: 16 });
-    remove.addEventListener('click', async () => {
-      remove.disabled = true;
-      const count = await watchRequest(`/api/watched/movies/${item.tmdbId}/watches/${encodeURIComponent(watch.id)}`, 'DELETE');
-      overlay.remove();
-      setMovieWatchCount(item.tmdbId, count, context.watchedMovieIds, context.watchCounts);
-    });
-    row.appendChild(remove);
-    list.appendChild(row);
-  });
-  modal.appendChild(list);
-  const actions = el('div', 'confirm-actions');
-  const close = dialogButton('Close', 'secondary');
-  close.addEventListener('click', () => overlay.remove());
-  actions.appendChild(close);
-  modal.appendChild(actions);
-  overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
-}
-
 // Times each watched episode was watched, by 'season:episode'.
 function episodeCounts(watchedEpisodes) {
   return new Map(watchedEpisodes.map(e => [`${e.seasonNumber}:${e.episodeNumber}`, e.count || 1]));
@@ -166,7 +108,6 @@ function renderActions(data, item, context) {
     const watched = buildIconButton('eye');
     actionsEl.appendChild(watched);
     attachWatchedButton(null, item, context.watchedMovieIds, null, { button: watched, counts: context.watchCounts });
-    renderMovieWatches(actionsEl, item, context, 'phone-only');
   }
 
   // The save popover positions itself against the button's parent.
@@ -584,7 +525,6 @@ function fillWebHero(web, data, mediaType, item, context, progress) {
   actions.appendChild(favorite);
   attachFavoriteButton(null, item, context.favoriteIds, null, { button: favorite });
   web.info.appendChild(actions);
-  if (mediaType === 'movie') renderMovieWatches(actions, item, context);
 }
 
 function fillWebAside(web, data, mediaType) {
@@ -672,6 +612,8 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
     : (firstUnfinished || [...seasons].reverse().find(s => s.episode_count > 0) || seasons[0]).season_number;
   const seasonData = new Map();
   const rows = new Map();
+  // &episode= (Home's Continue watching): scrolled to once, in the season it was opened at.
+  let pendingEpisode = current === requested ? requestedEpisode() : null;
 
   picker.addEventListener('change', () => {
     current = Number(picker.value);
@@ -770,6 +712,10 @@ async function renderWebEpisodes(web, data, item, progress, watchedEpisodes, las
       rows.set(episode.episode_number, row);
       list.appendChild(row);
     });
+    if (pendingEpisode) {
+      revealEpisode(rows.get(pendingEpisode));
+      pendingEpisode = null;
+    }
   }
 
   renderTabs();

@@ -340,7 +340,7 @@ function pickFromList({ title, placeholder, load, current, extra = [] }) {
     modal.appendChild(search);
     const list = el('div', 'select-list');
     list.setAttribute('role', 'listbox');
-    list.appendChild(el('p', 'muted-note', 'Loading…'));
+    renderSkeletonLines(list, 6);
     modal.appendChild(list);
     const cancel = dialogButton('Cancel', 'secondary');
     cancel.addEventListener('click', () => close(undefined));
@@ -641,11 +641,19 @@ function formatDeviceTime(iso) {
 }
 
 async function showDevices() {
-  const devices = await accountAction(() => listAccountDevices(user), "Couldn't load your devices");
-  if (!devices) return;
+  // The dialog opens at once with placeholder rows, then fills in.
   const { overlay, modal } = openDialog();
   modal.appendChild(el('h2', null, 'Signed-in devices'));
   const list = el('div', 'device-list');
+  renderSkeletonLines(list, 2, 'device-row');
+  modal.appendChild(list);
+  // On a failure the dialog closes before the error shows.
+  const devices = await accountAction(() => listAccountDevices(user).catch(err => { overlay.remove(); throw err; }), "Couldn't load your devices");
+  if (!devices) {
+    overlay.remove();
+    return;
+  }
+  list.replaceChildren();
   devices.forEach(device => {
     const row = el('div', 'device-row');
     const text = el('div', 'device-row__text');
@@ -665,7 +673,6 @@ async function showDevices() {
     }
     list.appendChild(row);
   });
-  modal.appendChild(list);
   modal.appendChild(el('p', 'settings-row__sub', 'Signing a device out removes the account and its library from that device. Everything stays in your account, so signing in again brings it back.'));
   const actions = el('div', 'confirm-actions');
   const done = dialogButton('Done', 'primary');
@@ -1049,7 +1056,10 @@ async function changeUsername(current) {
 function privacySection() {
   if (!user.account || !isSignedIn(user)) return null;
   loadPrivacy();
-  return settingsSection('Privacy', [...privacyRows(null), settingsRow({ label: 'Loading…' })], 'privacy');
+  const placeholder = el('div', 'settings-row skeleton');
+  placeholder.setAttribute('aria-hidden', 'true');
+  placeholder.appendChild(el('div', 'skeleton-line short skeleton-shimmer'));
+  return settingsSection('Privacy', [...privacyRows(null), placeholder], 'privacy');
 }
 
 function renderSections() {

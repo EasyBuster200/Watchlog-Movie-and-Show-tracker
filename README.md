@@ -259,9 +259,8 @@ which is handy when you're adding a show you're already halfway through. Episode
 aired yet can't be marked.
 
 **Watching something again.** Tap the eye on a movie or an episode you've already watched and
-choose **Watched it again**. From the second time, it shows how often (**2×**, **3×**), and the
-movie's page lists the date of each watch. **Mark unwatched** (or **Remove the latest watch**)
-takes away one watch at a time. Rewatching a show you've finished puts it back in **Keep watching**
+choose **Watched it again**. From the second time, it shows how often (**2×**, **3×**).
+**Mark unwatched** takes away one watch at a time. Rewatching a show you've finished puts it back in **Keep watching**
 as **Rewatching**, with its own progress, until you've watched every episode again (or haven't
 rewatched anything for 30 days). Every watch counts in your stats, watch time and weekly recap,
 and your friends see "rewatched" in their activity.
@@ -269,7 +268,7 @@ and your friends see "rewatched" in their activity.
 ### Keep up with your shows
 
 - **Continue Watching** (on **Home**) lists the shows you're in the middle of, with your progress
-  and the next episode to watch. **Keep Watching** on the **Shows** tab shows the same shows as
+  and the next episode to watch. Tap one to go straight to that episode, ready to tick. **Keep Watching** on the **Shows** tab shows the same shows as
   posters; a *New* label means a new episode has come out since you last watched.
 - **Airing Soon** (on **Home**) shows the next episodes of the shows you follow. Tap **See all**
   for the full schedule: a strip of upcoming days on top (days with new episodes show how many;

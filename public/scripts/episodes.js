@@ -4,7 +4,8 @@
 // mark every earlier unwatched episode (across all seasons) watched too. On a watched episode
 // the toggle asks "Watched it again?" (media.js's toggleEpisodeWatch): a rewatch, one episode at
 // a time, or removing the latest watch. While the show is being rewatched, the header shows the
-// rewatch's progress in this season.
+// rewatch's progress in this season. Opened with &episode=<n> (Home's Continue watching), that
+// episode is scrolled to and highlighted.
 
 function getParams() {
   const params = new URLSearchParams(window.location.search);
@@ -209,4 +210,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   if (episodes.length === 0) listEl.innerHTML = '<p class="empty-note">No episodes announced yet.</p>';
   updateProgress();
+  revealEpisode(cards.get(requestedEpisode()));
 });

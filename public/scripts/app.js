@@ -37,7 +37,7 @@ async function loadContinueWatching() {
     watching.slice(0, HOME_ROW_LIMIT).forEach(show => {
       const progress = showProgressOf(show);
       container.appendChild(buildMediaRow({
-        href: detailUrl(show),
+        href: nextEpisodeUrl(show),
         title: show.title,
         meta: progress.next,
         imageSrc: thumbUrl(show.posterPath),
@@ -198,7 +198,7 @@ async function renderWebContinue(main, watching) {
     const still = (details[i] && backdropUrl(details[i].backdrop_path)) || (ep && ep.still ? stillUrl(ep.still) : null);
     const progress = showProgressOf(show);
     grid.appendChild(buildLandscapeCard({
-      href: ep ? showSeasonUrl(show, ep.seasonNumber) : detailUrl(show),
+      href: nextEpisodeUrl(show, { laptop: true }),
       title: show.title,
       meta: ep ? `${show.rewatch ? 'Rewatch · ' : ''}${episodeLabel(ep)}` : null,
       image: still,

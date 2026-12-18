@@ -116,7 +116,12 @@ function buildNewsEntry(release, latest) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   const listEl = document.getElementById('news-list');
-  listEl.appendChild(el('p', 'empty-note', 'Loading updates…'));
+  for (let i = 0; i < 3; i++) {
+    const entry = el('div', 'news-entry skeleton');
+    entry.setAttribute('aria-hidden', 'true');
+    ['skeleton-line short', 'skeleton-line', 'skeleton-line', 'skeleton-line short'].forEach(c => entry.appendChild(el('div', `${c} skeleton-shimmer`)));
+    listEl.appendChild(entry);
+  }
   try {
     const releases = await fetchReleases();
     listEl.replaceChildren();

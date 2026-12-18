@@ -63,6 +63,8 @@ function renderBarList(container, rows) {
 
 async function loadDetails() {
   const genreEl = document.getElementById('genre-list');
+  renderSkeletonBlock(document.getElementById('month-chart'));
+  renderSkeletonLines(genreEl, 5);
   try {
     await fetchStatsWithSnapshot('/api/stats/details', details => {
       renderMonthChart(details.monthly);
@@ -80,6 +82,12 @@ async function loadDetails() {
 
 async function loadActors() {
   const container = document.getElementById('actor-list');
+  if (isLaptopLayout()) {
+    container.replaceChildren();
+    for (let i = 0; i < 6; i++) container.appendChild(buildSkeletonMediaRow());
+  } else {
+    renderSkeletonRow(container, 6);
+  }
   try {
     await fetchStatsWithSnapshot('/api/stats/actors', actors => renderActors(container, actors));
   } catch (error) {
@@ -128,6 +136,7 @@ function renderActors(container, actors) {
 }
 
 async function loadSummary() {
+  renderSkeletonStatTiles(document.getElementById('stats-grid'), { wide: !isLaptopLayout() });
   try {
     await fetchStatsWithSnapshot('/api/stats', renderSummary);
   } catch (error) {

@@ -1214,6 +1214,36 @@ function renderSkeletonRow(container, count = SKELETON_ROW_COUNT) {
   for (let i = 0; i < count; i++) container.appendChild(buildSkeletonCard());
 }
 
+// Lines of placeholder text (Top genres, Settings rows, the region and language lists).
+function renderSkeletonLines(container, count = 4, className = 'skeleton-row') {
+  container.replaceChildren();
+  for (let i = 0; i < count; i++) {
+    const row = el('div', `${className} skeleton`);
+    row.setAttribute('aria-hidden', 'true');
+    row.appendChild(el('div', `skeleton-line${i % 2 ? ' short' : ''} skeleton-shimmer`));
+    container.appendChild(row);
+  }
+}
+
+// One shimmering block filling a chart while its numbers load.
+function renderSkeletonBlock(container) {
+  const block = el('div', 'skeleton-block skeleton-shimmer');
+  block.setAttribute('aria-hidden', 'true');
+  container.replaceChildren(block);
+}
+
+// Five placeholder stat tiles, the fourth wide like Watch time (`wide: false` for the laptop strip).
+function renderSkeletonStatTiles(grid, { wide = true, className = 'tt-stat' } = {}) {
+  grid.replaceChildren();
+  for (let i = 0; i < 5; i++) {
+    const tile = el('div', `${className}${wide && i === 3 ? ' tt-stat--wide' : ''} skeleton`);
+    tile.setAttribute('aria-hidden', 'true');
+    tile.appendChild(el('div', 'skeleton-line skeleton-value skeleton-shimmer'));
+    tile.appendChild(el('div', 'skeleton-line short skeleton-shimmer'));
+    grid.appendChild(tile);
+  }
+}
+
 // A watched show as a row: poster, title with its status pill (Watching / Caught up / ...),
 // and a progress bar through its aired episodes. The watched shows page lists these.
 const SHOW_STATUS_LABELS = {
@@ -1231,6 +1261,31 @@ function showProgressOf(show) {
   const next = n ? `${show.rewatch ? 'Rewatch · ' : ''}Next: S${n.seasonNumber} · E${n.episodeNumber}` : null;
   if (show.rewatch) return { watched: show.rewatch.watched, total: show.rewatch.aired, next };
   return { watched: show.watched, total: show.total, next };
+}
+
+// Continue watching opens the next episode, ready to tick (decided with the user): the season's
+// episode list (episodes.html) on phones, the show page's episode list on laptops, with
+// ?episode= scrolled to and highlighted (revealEpisode). Without a next episode, the show page.
+function nextEpisodeUrl(show, { laptop = false } = {}) {
+  const next = show.nextUnwatched;
+  if (!next) return detailUrl(show);
+  const where = `season=${next.seasonNumber}&episode=${next.episodeNumber}`;
+  return laptop ? `${detailUrl(show)}&${where}` : `episodes.html?id=${show.tmdbId}&${where}`;
+}
+
+// The ?episode= a page was opened at, or null.
+function requestedEpisode() {
+  const n = Number(new URLSearchParams(window.location.search).get('episode'));
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// Scrolls an episode card or row into the middle of the screen and highlights it for a moment.
+function revealEpisode(element) {
+  if (!element) return;
+  element.scrollIntoView({ block: 'center' });
+  element.classList.remove('is-target');
+  void element.offsetWidth; // restart the highlight
+  element.classList.add('is-target');
 }
 
 // Most recently active first (a rewatch counts), for Keep watching / Continue watching.
@@ -1520,8 +1575,9 @@ function askWatchedAgain(name, count = 1) {
     const close = result => { overlay.remove(); resolve(result); };
     const again = dialogButton('Watched it again', 'primary');
     again.addEventListener('click', () => close('again'));
-    // With several watches only the latest goes, so the button says so.
-    const unwatch = dialogButton(count >= 2 ? `Remove the latest watch (${count}× → ${count - 1}×)` : 'Mark unwatched', 'secondary');
+    // With several watches only the latest goes; the button doesn't spell that out (decided
+    // with the user: no "3× → 2×"), and the count on the button drops by one.
+    const unwatch = dialogButton('Mark unwatched', 'secondary');
     unwatch.addEventListener('click', () => close('unwatch'));
     const cancel = dialogButton('Cancel', 'secondary');
     cancel.addEventListener('click', () => close(null));
