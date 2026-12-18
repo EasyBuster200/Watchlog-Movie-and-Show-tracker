@@ -36,7 +36,10 @@ function initSearchBar() {
       renderSearchResultRows(resultsEl, results, null, { includePersons: !type, limit: 6 });
       resultsEl.hidden = false;
     } catch (error) {
-      if (error.name !== 'AbortError') console.error('Search failed:', error);
+      if (error.name !== 'AbortError') {
+        console.error('Search failed:', error);
+        closeResults();
+      }
     }
   }
 
@@ -46,6 +49,11 @@ function initSearchBar() {
     if (!query) {
       closeResults();
       return;
+    }
+    // Placeholder rows while searching (the first time; later the old results stay until the new ones).
+    if (resultsEl.hidden) {
+      resultsEl.replaceChildren(...Array.from({ length: 3 }, () => buildSkeletonMediaRow()));
+      resultsEl.hidden = false;
     }
     debounceTimer = setTimeout(() => runSearch(query), SEARCH_DEBOUNCE_MS);
   });

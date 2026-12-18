@@ -327,6 +327,10 @@ async function render() {
     renderMessage('Signed out', 'Sign in to your online account again to see your friends.', button);
     return;
   }
+  // The first load shows placeholder rows; later refreshes keep what's on screen.
+  if (!root.children.length) {
+    for (let i = 0; i < 4; i++) root.appendChild(buildSkeletonMediaRow());
+  }
   let data;
   try {
     data = await getFriends(me);

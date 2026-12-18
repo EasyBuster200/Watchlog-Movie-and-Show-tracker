@@ -63,6 +63,8 @@ function editAbout() {
 
 // The last numbers first, then the fresh ones (media.js's fetchStatsWithSnapshot).
 async function loadStats() {
+  renderSkeletonStatTiles(document.getElementById('stats-grid'));
+  if (webProfile) renderSkeletonStatTiles(webProfile.stats, { wide: false, className: 'web-profile__stat' });
   await fetchStatsWithSnapshot('/api/stats', stats => {
     renderStatTiles(document.getElementById('stats-grid'), stats, { layout: 'profile' });
     if (webProfile) fillWebStats(stats);
@@ -176,6 +178,8 @@ function monthName(month, options) {
 
 async function loadWebCharts() {
   const { chart, genreList } = webProfile;
+  renderSkeletonBlock(chart);
+  renderSkeletonLines(genreList, 5);
   try {
     await fetchStatsWithSnapshot('/api/stats/details', details => drawWebCharts(chart, genreList, details));
   } catch (error) {

@@ -199,6 +199,9 @@ img { display: block; }
 .skeleton { cursor: default; }
 .skeleton-line { height: 12px; border-radius: var(--radius-sm); }
 .skeleton-line.short { width: 60%; }
+.skeleton-line.skeleton-value { height: 22px; width: 50%; margin-bottom: 8px; }
+.skeleton-row { padding: 12px 0; }
+.skeleton-block { grid-column: 1 / -1; align-self: stretch; min-height: 96px; height: 100%; border-radius: var(--radius-md); }
 .skeleton-shimmer {
   background: linear-gradient(90deg, var(--bg-raised) 0%, var(--bg-card) 50%, var(--bg-raised) 100%);
   background-size: 200% 100%;
@@ -273,6 +276,13 @@ img { display: block; }
 }
 
 /* ---------- Episode card ---------- */
+/* The episode Continue watching opened (media.js's revealEpisode). */
+@keyframes episode-target {
+  from { background-color: color-mix(in srgb, var(--accent-mark) 22%, transparent); }
+  to { background-color: transparent; }
+}
+.tt-episode.is-target, .tt-eprow.is-target { animation: episode-target 2.4s ease-out; border-radius: var(--radius-md, 12px); }
+
 .tt-episode {
   display: flex; flex-direction: column; gap: var(--space-2);
   padding: var(--space-3);
@@ -1869,12 +1879,3 @@ a.tt-btn { text-decoration: none; }
   .web-friends-card .detail-friends__list { margin-top: 4px; }
 }
 
-/* A movie's watches (detail.js's renderMovieWatches): "Watched 3 times · last on … · See all",
-   and the dialog listing them. */
-.detail-watches { margin: var(--space-2) 0 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); }
-.detail-watches .tt-link { font-size: 13px; }
-.watch-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
-.watch-list__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 0; font-size: 14px; color: var(--text-primary); }
-.watch-list__row + .watch-list__row { border-top: 1px solid var(--border-subtle); }
-.watch-list__remove { display: inline-flex; padding: 6px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-muted); cursor: pointer; }
-.watch-list__remove:hover { color: var(--text-primary); background: var(--bg-card); }
