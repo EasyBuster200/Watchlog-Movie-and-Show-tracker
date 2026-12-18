@@ -1,4 +1,4 @@
-package com.tvtimeclone.app;
+package com.watchlogtracker.app;
 
 import android.content.Intent;
 import android.net.Uri;

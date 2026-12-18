@@ -32,10 +32,10 @@ if (signingPropsFile.exists()) {
 }
 
 android {
-    namespace "com.tvtimeclone.app"
+    namespace "com.watchlogtracker.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.tvtimeclone.app"
+        applicationId "com.watchlogtracker.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode gitCommitCount

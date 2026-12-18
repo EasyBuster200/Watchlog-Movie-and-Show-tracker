@@ -1,5 +1,5 @@
 {
-  "appId": "com.tvtimeclone.app",
+  "appId": "com.watchlogtracker.app",
   "appName": "Watchlog",
   "webDir": "public",
   "plugins": {
