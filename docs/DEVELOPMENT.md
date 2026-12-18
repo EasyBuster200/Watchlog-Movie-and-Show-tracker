@@ -68,7 +68,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 `npm run open:android` opens the project in Android Studio instead.
 
 **Versioning:** `versionCode` is the number of commits on the current branch
-(`git rev-list --count HEAD`), and `versionName` is `2.<that number>` (the 2.x series is the redesign; 1.x was the original design, up to 1.61). Every build from a newer
+(`git rev-list --count HEAD`), and `versionName` is `3.<that number>` (3.x is the app under its own id, `com.watchlogtracker.app`, from 3.0 on; 2.x was the redesign under the old id `com.tvtimeclone.app`; 1.x was the original design, up to 1.61). `tools/write-web-version.js` uses the same first number (`tests/server-config.test.js` checks). Every build from a newer
 commit is a higher version, so it installs as an update and keeps the app's data.
 
 ### Signing
@@ -132,7 +132,7 @@ is how Watchlog runs on an iPhone without the App Store: open the site in Safari
   on phones ("Save to Files" on iPhone) or downloads the file on a computer, and `backup.js`
   records when each profile last exported. The Profile page shows a reminder when there's never
   been an export or the last one is 7+ days old.
-- **Version:** `tools/write-web-version.js` writes `public/version.json` (`2.<commit count>`, the
+- **Version:** `tools/write-web-version.js` writes `public/version.json` (`3.<commit count>`, the
   same numbering as the APK, plus the commit id from git) during the deploy, and Settings shows
   it. It's not committed; without it Settings says "web preview".
 - **Notifications** on the web come from the server, for online accounts ("Server notifications"
@@ -257,7 +257,7 @@ key and dropped recovery). There are no passwords or keys (`server/src/auth.js`,
   lists the app's package and signing certificate: `server/src/appLinks.js`, served by `index.js`
   (not a static file). It names the **release key's** SHA-256 only, so a debug build, or a phone
   whose check failed, opens the browser instead. Check on a phone with
-  `adb shell pm get-app-links com.tvtimeclone.app` (`verified`); a changed signing key means
+  `adb shell pm get-app-links com.watchlogtracker.app` (`verified`); a changed signing key means
   updating `ANDROID_CERT_SHA256`.
 
 | Request | Signed in | Does |
@@ -794,10 +794,10 @@ so every release must attach the APK under exactly the name **`Watchlog.apk`**.
 
 1. Commit and push everything (the version number comes from the commit count).
 2. Build the signed release APK (see [Build](#build)), and note its version. `versionName` is
-   `2.<commit count>`.
+   `3.<commit count>`.
 3. Write what changed in a notes file, then add the update steps from
    [release-update-steps.md](release-update-steps.md) to the end, so every release page says how
-   to install it. The tag must be `v2.<N>`: the app's update check reads it. The notes start
+   to install it. The tag must be `v3.<N>`: the app's update check reads it. The notes start
    with the short part the update pop-up shows (decided with the user), then anything longer:
 
    ```markdown
@@ -820,7 +820,7 @@ so every release must attach the APK under exactly the name **`Watchlog.apk`**.
    ```bash
    cp android/app/build/outputs/apk/release/app-release.apk Watchlog.apk
    cat notes.md docs/release-update-steps.md > release-notes.md
-   gh release create v2.<N> Watchlog.apk --title "Watchlog 2.<N>" --notes-file release-notes.md
+   gh release create v3.<N> Watchlog.apk --title "Watchlog 3.<N>" --notes-file release-notes.md
    ```
 
 Users then download the new APK and install it over the old one; their data is kept.
@@ -834,7 +834,7 @@ unauthenticated limit is 60 an hour per address). Opens within a minute of the l
 (`UPDATE_OPEN_GAP_MS`) and moving between pages reuse the saved answer; a session left on screen
 still asks once a day. It compares the
 tag with the installed `versionName` (`WatchlogBackgroundPlugin.getAppInfo`). When the release is
-newer it shows **Update available**, "Watchlog 2.<N> · Important update", then the notes'
+newer it shows **Update available**, "Watchlog 3.<N> · Important update", then the notes'
 **New features** and **Fixes** lists (`releaseSummary`; older notes without them show their first
 lines), **Later** and **Update**. The label (`releaseImportance`; none = optional) is the
 strongest of every release newer than the installed one (`updateImportance`), so skipping a
@@ -907,6 +907,8 @@ This repository was split off from
 [Movie-and-Show-tracker-Website](https://github.com/EasyBuster200/Movie-and-Show-tracker-Website),
 a server-backed multi-user website (Express + SQLite), at the commit that rebuilt it as this
 local-first Android app. The earlier server version is still in this repository's git history.
-Some internal identifiers still use the app's earlier working name (the Android application id
-`com.tvtimeclone.app`, the backup format id `tvtimeclone`, the `tvtc` storage names) on purpose,
-because changing them would break updates, old backups and data already on devices.
+Until 3.0 the Android application id was `com.tvtimeclone.app`, the app's earlier working name;
+3.0 changed it once to `com.watchlogtracker.app` (a new install beside the old app), and it
+must never change again. Backups since 3.0 say `watchlog` (older `tvtimeclone` files still
+import). The `tvtc` storage names on devices keep the old name, because changing them would
+touch data already stored there.

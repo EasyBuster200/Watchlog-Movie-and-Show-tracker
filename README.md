@@ -142,6 +142,21 @@ need it when you create your profile, and it's stored only on your phone.
 
 When it's done, Watchlog appears in your app list.
 
+#### Moving from version 2 to version 3
+
+Version 3.0 installs as a **new app**, next to the old Watchlog, instead of updating it (Watchlog
+now has its own app id). To move over:
+
+1. **Online account:** nothing to save, your library is in your account. **Offline profile:** in
+   the old app, open **Settings → Export data** and keep the file.
+2. Install version 3 (steps above, or tap **Update** in the old app).
+3. Open the new Watchlog and **Sign in** (online account), or **Import backup** (offline profile).
+4. Once everything is there, **uninstall the old Watchlog**. Until then you'd get every
+   notification twice.
+
+The first time, Android asks again whether Watchlog may send notifications and install its own
+updates.
+
 #### On iPhone
 
 1. Open **[watchlogtracker.com](https://watchlogtracker.com)** in **Safari**. (It has to be Safari: other
@@ -414,7 +429,8 @@ Watchlog to install apps. The downloaded file is deleted by itself afterwards.
 
 If you have version 2.114 or older, or that doesn't work, download the latest
 **[Watchlog.apk](https://github.com/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest/download/Watchlog.apk)**
-and install it the same way. It installs over the old version and **keeps all your data**. There's
+and install it the same way. It installs over the old version and **keeps all your data**
+(except going from version 2 to version 3: see [Moving from version 2 to version 3](#moving-from-version-2-to-version-3)). There's
 no need to uninstall first. (Uninstalling deletes your data, so only do that after making a
 backup.) You can see what changed in each version on the
 [releases page](https://github.com/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases), and which
