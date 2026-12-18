@@ -541,6 +541,8 @@ a.tt-airing:hover { border-color: var(--border-strong); }
 .confirm-modal p { font-size: 14px; line-height: 21px; color: var(--text-secondary); }
 /* The Android app's "Update available" dialog (appUpdate.js). */
 .update-notes { margin: 0; padding: 12px 14px 12px 30px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-raised); border-radius: var(--radius-md); font-size: 13px; line-height: 19px; color: var(--text-primary); max-height: 40vh; overflow-y: auto; }
+.confirm-modal p.update-version { margin-top: -4px; font-size: 14px; line-height: 20px; color: var(--text-secondary); }
+.confirm-modal .update-notes__title { margin: 4px 0 -4px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
 .confirm-modal p.update-hint { font-size: 12px; line-height: 18px; color: var(--text-muted); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .confirm-actions .tt-btn { flex: 1; }
@@ -1215,6 +1217,7 @@ a.tt-btn { text-decoration: none; }
 .tt-pill--danger { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .tt-pill--warning { background: color-mix(in srgb, var(--rating) 18%, transparent); color: var(--rating); }
 .tt-pill--neutral { background: var(--bg-raised); color: var(--text-secondary); }
+.tt-pill--info { background: color-mix(in srgb, var(--accent-text) 16%, transparent); color: var(--accent-text); }
 .tt-option { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; box-sizing: border-box; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: transparent; text-align: left; cursor: pointer; font-family: var(--font-sans); color: var(--text-primary); }
 .tt-option:hover { border-color: var(--border-strong); }
 .tt-option--on { border-color: var(--accent-mark); background: var(--accent-subtle); }
