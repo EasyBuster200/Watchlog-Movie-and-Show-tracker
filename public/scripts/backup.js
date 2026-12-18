@@ -25,8 +25,8 @@ async function buildBackupPayload(profile) {
   }
   db.close();
   return {
-    // Format id, not the display name - kept from when the app was called TVTimeClone so every
-    // existing backup file stays importable. Don't change it.
+    // Format id, not the display name - the app's earlier working name, kept so every existing
+    // backup file stays importable. Don't change it.
     app: 'tvtimeclone',
     backupVersion: BACKUP_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),

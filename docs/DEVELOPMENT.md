@@ -907,6 +907,6 @@ This repository was split off from
 [Movie-and-Show-tracker-Website](https://github.com/EasyBuster200/Movie-and-Show-tracker-Website),
 a server-backed multi-user website (Express + SQLite), at the commit that rebuilt it as this
 local-first Android app. The earlier server version is still in this repository's git history.
-The app was called "TVTimeClone" before being renamed to Watchlog; some internal identifiers
-(the Android application id `com.tvtimeclone.app`, the backup format id) keep the old name on
-purpose, because changing them would break updates and old backups.
+Some internal identifiers still use the app's earlier working name (the Android application id
+`com.tvtimeclone.app`, the backup format id `tvtimeclone`, the `tvtc` storage names) on purpose,
+because changing them would break updates, old backups and data already on devices.

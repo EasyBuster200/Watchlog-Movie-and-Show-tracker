@@ -120,7 +120,7 @@ test('watched movies: display fields sent on POST are read back with zero TMDB c
 
 test('watched movies: a legacy row with no display fields is fetched once, then backfilled', async () => {
   const { api, tmdbCalls, getAll, resetTmdbCalls } = createApp({ tmdb: { '/movie/1': movie(1) } });
-  await api('POST', '/api/watched/movies/1'); // no body, like tvtime-import.js
+  await api('POST', '/api/watched/movies/1'); // no body, like the old importer sent
   assert.equal((await api('GET', '/api/watched/movies/details')).body[0].title, 'Movie 1');
   assert.deepEqual(tmdbCalls, ['/movie/1']);
 
