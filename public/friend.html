@@ -31,6 +31,7 @@
   <script type="text/javascript" src="scripts/appUpdate.js" defer></script>
   <script type="text/javascript" src="scripts/auth.js" defer></script>
   <script type="text/javascript" src="scripts/media.js" defer></script>
+  <script type="text/javascript" src="scripts/watchTimeline.js" defer></script>
   <script type="text/javascript" src="scripts/friend.js" defer></script>
 </head>
 <body>
@@ -53,6 +54,11 @@
         <button type="button" class="tt-btn tt-btn--secondary friend-btn" id="friend-remove">Remove friend</button>
         <button type="button" class="tt-btn tt-btn--danger friend-btn" id="friend-block">Block</button>
       </div>
+    </section>
+    <!-- Their timeline (watchTimeline.js), when they share their activity and what they watch. -->
+    <section class="stack" id="friend-timeline-section" aria-labelledby="friend-timeline-title" hidden>
+      <div class="tt-section"><h2 id="friend-timeline-title">Timeline</h2><a class="tt-link" id="friend-timeline-all">See all</a></div>
+      <div class="timeline" id="friend-timeline"></div>
     </section>
     <div class="stack" id="friend-sections"></div>
   </main>

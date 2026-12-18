@@ -304,9 +304,13 @@ filters at the top.
 
 ### Your profile and stats
 
-The **Profile** page shows your stats and previews of your watched and favourite movies and shows
-(tap **See all** on any of them for the full list; its sort button orders it by when you added
-it, A–Z or rating). Your watched shows' full list shows how far along you are in each one, with
+The **Profile** page shows your stats, then your **Timeline**: what you watched, newest first,
+under a heading for each day ("Today", "Yesterday", "Mon 15 Dec"). A show's episodes from one day
+are one line ("4 episodes, up to S2 · E4"), and rewatches say so. **See all** opens your whole
+history; **Show more** at the bottom loads older days. Under it are **Favourites** and
+**Watched**, each with a Movies row and a Shows row (tap **See all** on any of them for the full
+list; its sort button orders it by when you added it, A–Z or rating). Friends see your timeline
+on your page when you share both your activity and what you watch (Settings → Privacy). Your watched shows' full list shows how far along you are in each one, with
 its status (Watching, Caught up, Completed, Dropped), and can be filtered by status. Tap **See
 all** next to *Stats* for the full stats page: hours watched each month, and your top genres and
 actors. The line under your name

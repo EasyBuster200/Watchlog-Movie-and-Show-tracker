@@ -31,6 +31,7 @@
   <script type="text/javascript" src="scripts/appUpdate.js" defer></script>
   <script type="text/javascript" src="scripts/auth.js" defer></script>
   <script type="text/javascript" src="scripts/media.js" defer></script>
+  <script type="text/javascript" src="scripts/watchTimeline.js" defer></script>
   <script type="text/javascript" src="scripts/profile.js" defer></script>
 </head>
 <body>
@@ -55,24 +56,35 @@
       <div class="stat-grid" id="stats-grid"></div>
     </section>
 
-    <section class="stack">
-      <div class="tt-section"><h2>Watched Movies</h2><a class="tt-link" href="media-list.html?source=watched&amp;type=movie">See all</a></div>
-      <div class="poster-row" id="watched-movies-container"></div>
+    <!-- What you watched, by day (watchTimeline.js; decided with the user): the newest few, then
+         See all. Then Favourites and Watched, each a Movies row and a Shows row. -->
+    <section class="stack" aria-labelledby="profile-timeline-title">
+      <div class="tt-section"><h2 id="profile-timeline-title">Timeline</h2><a class="tt-link" href="timeline.html">See all</a></div>
+      <div class="timeline" id="profile-timeline"></div>
     </section>
 
-    <section class="stack">
-      <div class="tt-section"><h2>Favourite Movies</h2><button type="button" class="tt-link favorite-edit" data-featured="movie" hidden>Edit</button><a class="tt-link" href="media-list.html?source=favorites&amp;type=movie">See all</a></div>
-      <div class="poster-row" id="favorite-movies-container"></div>
+    <section class="stack profile-area" aria-labelledby="profile-favourites-title">
+      <h2 class="profile-area__title" id="profile-favourites-title">Favourites</h2>
+      <div class="stack">
+        <div class="tt-section"><h3>Movies</h3><button type="button" class="tt-link favorite-edit" data-featured="movie" hidden>Edit</button><a class="tt-link" href="media-list.html?source=favorites&amp;type=movie">See all</a></div>
+        <div class="poster-row" id="favorite-movies-container"></div>
+      </div>
+      <div class="stack">
+        <div class="tt-section"><h3>Shows</h3><button type="button" class="tt-link favorite-edit" data-featured="tv" hidden>Edit</button><a class="tt-link" href="media-list.html?source=favorites&amp;type=tv">See all</a></div>
+        <div class="poster-row" id="favorite-shows-container"></div>
+      </div>
     </section>
 
-    <section class="stack">
-      <div class="tt-section"><h2>Watched Shows</h2><a class="tt-link" href="media-list.html?source=watched&amp;type=tv">See all</a></div>
-      <div class="poster-row" id="watched-shows-container"></div>
-    </section>
-
-    <section class="stack">
-      <div class="tt-section"><h2>Favourite Shows</h2><button type="button" class="tt-link favorite-edit" data-featured="tv" hidden>Edit</button><a class="tt-link" href="media-list.html?source=favorites&amp;type=tv">See all</a></div>
-      <div class="poster-row" id="favorite-shows-container"></div>
+    <section class="stack profile-area" aria-labelledby="profile-watched-title">
+      <h2 class="profile-area__title" id="profile-watched-title">Watched</h2>
+      <div class="stack">
+        <div class="tt-section"><h3>Movies</h3><a class="tt-link" href="media-list.html?source=watched&amp;type=movie">See all</a></div>
+        <div class="poster-row" id="watched-movies-container"></div>
+      </div>
+      <div class="stack">
+        <div class="tt-section"><h3>Shows</h3><a class="tt-link" href="media-list.html?source=watched&amp;type=tv">See all</a></div>
+        <div class="poster-row" id="watched-shows-container"></div>
+      </div>
     </section>
   </main>
   <nav class="tt-nav" data-active="profile"></nav>

@@ -182,6 +182,26 @@ async function blockFriend(name) {
   }
 }
 
+// Their timeline's newest items at the top (decided with the user), shown only when they share
+// both their activity and what they watch (the server answers not_shared otherwise).
+async function loadFriendTimeline(name) {
+  const section = document.getElementById('friend-timeline-section');
+  const container = document.getElementById('friend-timeline');
+  section.hidden = false;
+  renderTimelineSkeleton(container);
+  document.getElementById('friend-timeline-all').href = `timeline.html?friend=${encodeURIComponent(friendId)}`;
+  try {
+    const { days } = await createTimelineLoader(offset => getFriendTimeline(me, friendId, { offset, limit: TIMELINE_PAGE })).load();
+    await renderWatchTimeline(container, takeTimelineItems(days, TIMELINE_PREVIEW), { emptyText: `${name} hasn't watched anything yet.` });
+  } catch (err) {
+    if (err && err.code === 'not_shared') {
+      section.hidden = true;
+      return;
+    }
+    container.replaceChildren(el('p', 'empty-note', err.message || "Couldn't load their timeline."));
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   await requireLogin();
   me = getActiveProfile();
@@ -201,6 +221,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
   const name = library.friend.displayName;
+  loadFriendTimeline(name);
   document.getElementById('friend-remove').addEventListener('click', () => confirmRemove(name));
   document.getElementById('friend-block').addEventListener('click', () => blockFriend(name));
   await renderLibrary(library);

@@ -330,6 +330,11 @@ list is at the top of that file.
   does the work (watched episodes come back as one row per show with a count), and never
   includes preferences. `friend.about` is the about-me text (sync kind `about`), which every friend
   sees whatever the switches say (decided with the user); search results and share links don't have it.
+- **A friend's timeline** (decided with the user): `GET /v1/friends/:id/timeline?offset=&limit=`
+  (`TIMELINE_LIMIT` 200 a page; `next` is the next offset or null) lists their first watches and
+  rewatches (`watched_movie`, `watched_episode`, `rewatch`) newest first, only when they have both
+  `share_activity` and `share_watched` on (else `403 not_shared`, and the friend page hides the
+  section). The app groups it per day like your own (`watchTimeline.js`).
 - **Hearing about requests:** sync replies carry `friends: { incoming }` (banner on every device,
   `sync.js`'s `noteFriendRequests`), and the recipient's devices get a push of kind `friends`
   (`push_subscriptions.notify_friends`, Settings → Notifications → Friend requests, web only).

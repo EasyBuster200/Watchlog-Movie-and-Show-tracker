@@ -376,6 +376,38 @@ route('GET', '/friends/:id/library', async ({ request, env, params }) => {
   return json(reply);
 });
 
+// A friend's watch history (their timeline, decided with the user): every first watch and rewatch,
+// newest first, a page at a time (?offset=&limit=, at most TIMELINE_LIMIT). Only for friends who
+// share both their activity and what they watch (`share_activity` and `share_watched`), else
+// 403 not_shared. Grouped on the device (watchTimeline.js), like your own.
+export const TIMELINE_LIMIT = 200;
+route('GET', '/friends/:id/timeline', async ({ request, env, params }) => {
+  const { account } = await requireAuth(request, env);
+  const friend = await env.DB.prepare(`SELECT id, share_activity, share_watched FROM accounts WHERE id = ? AND status = 'active'`)
+    .bind(params.id).first();
+  if (!friend || friend.id === account.id || !(await areFriends(env, account.id, friend.id))) throw NOT_FRIENDS();
+  if (!friend.share_activity || !friend.share_watched) throw new ApiError(403, 'not_shared', "They don't share what they watch.");
+  const url = new URL(request.url);
+  const offset = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0));
+  const limit = Math.min(TIMELINE_LIMIT, Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || TIMELINE_LIMIT)));
+  const { results } = await env.DB.prepare(
+    `SELECT kind, record_key AS key, data FROM sync_records
+      WHERE account_id = ? AND deleted = 0 AND kind IN ('watched_movie', 'watched_episode', 'rewatch')
+        AND json_extract(data, '$.watchedAt') IS NOT NULL
+      ORDER BY json_extract(data, '$.watchedAt') DESC, kind, record_key DESC LIMIT ? OFFSET ?`
+  ).bind(friend.id, limit + 1, offset).all();
+  const entries = results.slice(0, limit).map(r => {
+    const data = JSON.parse(r.data);
+    const movie = r.kind === 'watched_movie' || (r.kind === 'rewatch' && data.mediaType === 'movie');
+    const entry = movie
+      ? { mediaType: 'movie', tmdbId: Number(r.kind === 'watched_movie' ? r.key : data.tmdbId), watchedAt: data.watchedAt, title: data.title || null, posterPath: data.posterPath || null }
+      : { mediaType: 'tv', tmdbId: Number(r.kind === 'rewatch' ? data.tmdbId : data.showId), seasonNumber: Number(data.seasonNumber), episodeNumber: Number(data.episodeNumber), watchedAt: data.watchedAt };
+    if (r.kind === 'rewatch') entry.rewatched = true;
+    return entry;
+  });
+  return json({ entries, next: results.length > limit ? offset + limit : null });
+});
+
 // ---------- Step 2: friends on a title, the activity feed, taste match ----------
 // Each follows the friend's switches: `titles` and `activity` decide whether they appear at all,
 // then `watched`, `watchlist`, `lists` and `favorites` what of theirs is shown.
