@@ -1,6 +1,6 @@
 // Writes public/version.json for the web deploy (Cloudflare's build command runs
 // `node tools/write-web-version.js`), so Settings can show which build is live. Same numbering
-// as the Android app (android/app/build.gradle): versionName is 2.<commit count>.
+// as the Android app (android/app/build.gradle): versionName is 3.<commit count>.
 //
 // Build machines often clone only the latest commit, which makes the count wrong, so a shallow
 // clone is deepened first; if that fails the version is left out and only the commit is shown.
@@ -35,7 +35,7 @@ try {
 
 const count = commitCount();
 const info = {
-  versionName: count ? `2.${count}` : null,
+  versionName: count ? `3.${count}` : null,
   commit: commit ? commit.slice(0, 7) : null,
   builtAt: new Date().toISOString(),
 };

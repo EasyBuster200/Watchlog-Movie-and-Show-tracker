@@ -1,7 +1,7 @@
 // "There's a new version" for the Android app (decided with the user: Android only, since the
 // web app always runs the newest deploy). Every time the app is opened (decided with the user:
 // started, or brought back from the background) it asks GitHub for the latest release, a few
-// seconds in; moving between pages reuses that answer. It compares the release's tag (v2.<N>) with the installed version
+// seconds in; moving between pages reuses that answer. It compares the release's tag (v3.<N>) with the installed version
 // (WatchlogBackgroundPlugin.getAppInfo), and if it's newer shows a dialog with the version, the
 // start of the release notes, and Update / Later (asks again the next day). Update downloads the APK
 // into the app's private storage with progress in the dialog and opens Android's installer on it

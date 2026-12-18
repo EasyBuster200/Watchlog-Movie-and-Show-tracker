@@ -102,3 +102,12 @@ test('the Android app id is the same everywhere: build, Capacitor, strings, and 
   assert.equal(ids.applicationId, 'com.watchlogtracker.app', 'changed once, in 3.0; never again');
   assert.ok(fs.existsSync(path.join(ROOT, 'android/app/src/main/java/com/watchlogtracker/app/MainActivity.java')), 'the Java package folder matches');
 });
+
+test('the Android app and the web app number versions the same way (3.<commit count>)', () => {
+  const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
+  const web = fs.readFileSync(path.join(ROOT, 'tools/write-web-version.js'), 'utf8');
+  const androidMajor = /versionName "(\d+)\.\$\{gitCommitCount\}"/.exec(gradle)[1];
+  const webMajor = /versionName: count \? `(\d+)\.\$\{count\}`/.exec(web)[1];
+  assert.equal(androidMajor, '3');
+  assert.equal(webMajor, androidMajor);
+});
