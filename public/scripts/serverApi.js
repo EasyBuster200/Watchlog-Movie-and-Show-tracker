@@ -542,6 +542,12 @@ function getFriendLibrary(profile, accountId) {
   return accountRequest(profile, 'GET', `/v1/friends/${encodeURIComponent(accountId)}/library`);
 }
 
+// A friend's watch history, a page at a time: { entries, next } (next = the offset of the next
+// page, or null). A ServerError with code 'not_shared' when they don't share it.
+function getFriendTimeline(profile, accountId, { offset = 0, limit = 200 } = {}) {
+  return accountRequest(profile, 'GET', `/v1/friends/${encodeURIComponent(accountId)}/timeline?offset=${offset}&limit=${limit}`);
+}
+
 // Friends step 2. Whether a page should ask the server about friends at all: a signed-in
 // online profile that has friends (the count comes with every sync; unknown counts as maybe).
 function canAskAboutFriends(profile) {

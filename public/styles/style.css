@@ -112,6 +112,16 @@ img { display: block; }
 .featured-picker__meta { font-size: 12px; color: var(--text-secondary); }
 .featured-picker__btn { width: 32px; height: 32px; flex-shrink: 0; }
 .featured-picker__btn:disabled { opacity: 0.3; }
+/* The watch timeline (watchTimeline.js): a heading per day, then media rows. */
+.timeline { display: flex; flex-direction: column; gap: var(--space-4); }
+.timeline-day { display: flex; flex-direction: column; gap: var(--space-2); }
+.timeline-day__label { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-secondary); }
+.timeline-more { display: flex; justify-content: center; padding: var(--space-4) 0; }
+.timeline-more .tt-btn[hidden] { display: none; }
+/* Profile's Favourites and Watched areas: a heading over a Movies row and a Shows row. */
+.profile-area { gap: var(--space-4); }
+.profile-area__title { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
+.tt-section h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); }
 .tt-section h2, .section-title { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
 .screen-title { margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; }
 .screen-subtitle { font-size: 13px; color: var(--text-secondary); }

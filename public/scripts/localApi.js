@@ -1211,6 +1211,44 @@ async function allWatches(db) {
   return { movies, episodes, watchedMovies, watchedEpisodes };
 }
 
+// Your watch history, newest first (Profile's timeline and timeline.html, decided with the user):
+// every first watch and rewatch as an entry, a page at a time (?offset=&limit=, at most
+// TIMELINE_PAGE_MAX). Movies carry their saved title and poster; shows are looked up by the page.
+// Grouping (per day, a show's episodes per day) is watchTimeline.js's groupWatchTimeline, shared
+// with a friend's timeline from the server. Rewatches whose first watch is gone are left out.
+const TIMELINE_PAGE_MAX = 500;
+route('GET', '/api/timeline', async (params, searchParams) => {
+  const db = await getDb();
+  const [movies, episodes, rewatches] = await Promise.all([
+    dbGetAll(db, 'watched_movies'),
+    dbGetAll(db, 'watched_episodes'),
+    dbGetAll(db, 'rewatches'),
+  ]);
+  const movieIds = new Set(movies.map(m => m.tmdbId));
+  const episodeKeys = new Set(episodes.map(e => e.key));
+  const entries = [
+    ...movies.map(m => ({ mediaType: 'movie', tmdbId: m.tmdbId, watchedAt: m.watchedAt, title: m.title || null, posterPath: m.posterPath || null })),
+    ...episodes.map(e => ({ mediaType: 'tv', tmdbId: e.showId, seasonNumber: e.seasonNumber, episodeNumber: e.episodeNumber, watchedAt: e.watchedAt })),
+    ...rewatches
+      .filter(r => (r.mediaType === 'movie' ? movieIds.has(r.tmdbId) : episodeKeys.has(`${r.tmdbId}:${r.seasonNumber}:${r.episodeNumber}`)))
+      .map(r => (r.mediaType === 'movie'
+        ? { mediaType: 'movie', tmdbId: r.tmdbId, watchedAt: r.watchedAt, title: r.title || null, posterPath: r.posterPath || null, rewatched: true }
+        : { mediaType: 'tv', tmdbId: r.tmdbId, seasonNumber: r.seasonNumber, episodeNumber: r.episodeNumber, watchedAt: r.watchedAt, rewatched: true })),
+  ].filter(e => e.watchedAt).sort(compareTimelineEntries);
+  const offset = Math.max(0, Number(searchParams.get('offset')) || 0);
+  const limit = Math.min(TIMELINE_PAGE_MAX, Math.max(1, Number(searchParams.get('limit')) || 200));
+  const page = entries.slice(offset, offset + limit);
+  return jsonResponse({ entries: page, next: offset + limit < entries.length ? offset + limit : null });
+});
+
+// Newest first; within the same moment (a catch-up marks many at once), later episodes first.
+function compareTimelineEntries(a, b) {
+  return String(b.watchedAt).localeCompare(String(a.watchedAt))
+    || (b.tmdbId - a.tmdbId)
+    || ((b.seasonNumber || 0) - (a.seasonNumber || 0))
+    || ((b.episodeNumber || 0) - (a.episodeNumber || 0));
+}
+
 // How many times each title counts in Top genres / Top actors: a movie once per watch, a show
 // once per time through (its highest episode watch count).
 function titleWeights(movies, episodes) {

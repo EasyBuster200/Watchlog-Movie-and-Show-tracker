@@ -404,3 +404,42 @@ test('activity: rewatches show as their own items, marked rewatched', async () =
   assert.equal(feed[1].title, 'Fight Club');
   assert.equal(feed[1].mediaType, 'movie');
 });
+
+test("a friend's timeline: every watch and rewatch newest first, paged, only when they share activity and watching", async () => {
+  const env = createEnv();
+  const me = await person(env, 'Me');
+  const ana = await person(env, 'Ana');
+  const stranger = await person(env, 'Stranger');
+  await befriend(env, ana, me);
+  episode(env, ana, 1399, 1, 1, '2026-12-01T20:00:00.000Z');
+  episode(env, ana, 1399, 1, 2, '2026-12-01T21:00:00.000Z');
+  recent(env, ana, 'watched_movie', '550', { tmdbId: 550, watchedAt: '2026-12-03T20:00:00.000Z', title: 'Fight Club', posterPath: '/fc.jpg' });
+  recent(env, ana, 'rewatch', 'r1', { mediaType: 'movie', tmdbId: 550, watchedAt: '2026-12-05T20:00:00.000Z', title: 'Fight Club' });
+  recent(env, ana, 'rewatch', 'r2', { mediaType: 'tv', tmdbId: 1399, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-12-04T20:00:00.000Z' });
+  recent(env, ana, 'favorite', 'movie:603', { mediaType: 'movie', tmdbId: 603, favoritedAt: '2026-12-06T20:00:00.000Z' });
+  const timeline = query => api(env, 'GET', `/v1/friends/${ana.id}/timeline${query || ''}`, { token: me.token });
+
+  const all = await timeline();
+  assert.equal(all.status, 200);
+  assert.deepEqual(all.body.entries.map(e => `${e.mediaType} ${e.tmdbId}${e.episodeNumber ? ` e${e.episodeNumber}` : ''}${e.rewatched ? ' again' : ''}`), [
+    'movie 550 again', 'tv 1399 e1 again', 'movie 550', 'tv 1399 e2', 'tv 1399 e1',
+  ], 'watches only (no favourites), newest first');
+  assert.equal(all.body.entries[2].title, 'Fight Club');
+  assert.equal(all.body.next, null);
+
+  const first = await timeline('?limit=2');
+  assert.equal(first.body.entries.length, 2);
+  assert.equal(first.body.next, 2);
+  const second = await timeline('?offset=2&limit=2');
+  assert.deepEqual(second.body.entries.map(e => e.watchedAt), ['2026-12-03T20:00:00.000Z', '2026-12-01T21:00:00.000Z']);
+  assert.equal(second.body.next, 4);
+
+  for (const off of [{ activity: false }, { watched: false }]) {
+    await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { activity: true, watched: true, ...off } } });
+    const hidden = await timeline();
+    assert.equal(hidden.status, 403, JSON.stringify(off));
+    assert.equal(hidden.body.error, 'not_shared');
+  }
+  assert.equal((await api(env, 'GET', `/v1/friends/${stranger.id}/timeline`, { token: me.token })).body.error, 'not_friends');
+  assert.equal((await api(env, 'GET', `/v1/friends/${ana.id}/timeline`)).status, 401);
+});

@@ -358,9 +358,24 @@ async function editFeaturedFavorites(mediaType) {
   });
 }
 
+// The timeline's newest TIMELINE_PREVIEW items (watchTimeline.js), See all opening the rest.
+async function loadTimeline() {
+  const container = document.getElementById('profile-timeline');
+  if (!container.children.length) renderTimelineSkeleton(container);
+  try {
+    const { days } = await createTimelineLoader(ownTimelinePage).load();
+    await renderWatchTimeline(container, takeTimelineItems(days, TIMELINE_PREVIEW), {
+      emptyText: 'Nothing watched yet. Mark a movie or an episode watched and it shows up here.',
+    });
+  } catch (error) {
+    console.error('Failed to load the timeline:', error);
+    container.replaceChildren(el('p', 'empty-note', "Couldn't load your timeline."));
+  }
+}
+
 // A watched/favourite toggle here can change what belongs in every section and the stats.
 async function refreshAll() {
-  await Promise.all([loadStats(), ...MEDIA_SECTIONS.map(renderSection)]);
+  await Promise.all([loadStats(), loadTimeline(), ...MEDIA_SECTIONS.map(renderSection)]);
 }
 
 // The backup state: a green tick or a red × (decided with the user: no words beside it), with
