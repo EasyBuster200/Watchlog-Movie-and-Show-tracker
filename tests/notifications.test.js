@@ -64,7 +64,7 @@ test('refresh schedules upcoming episodes and replaces anything previously sched
   assert.deepEqual(result, { status: 'scheduled', count: 1 });
   const pending = plain(app.notifications.state.pending);
   assert.deepEqual(pending.map(n => n.extra.showId), [10]);
-  assert.equal(pending[0].smallIcon, 'ic_stat_tvtc');
+  assert.equal(pending[0].smallIcon, 'ic_stat_watchlog');
 });
 
 test('refresh is throttled per profile, unless forced', async () => {
@@ -171,7 +171,7 @@ test('after scheduling, the background check gets the profile key and every trac
   assert.equal(config.apiKey, 'test-key');
   assert.equal(config.tmdbBaseUrl, 'https://api.themoviedb.org/3', 'an offline profile asks TMDB directly');
   assert.equal(config.notifyHour, 18);
-  assert.equal(config.smallIcon, 'ic_stat_tvtc');
+  assert.equal(config.smallIcon, 'ic_stat_watchlog');
   assert.deepEqual(config.shows.map(s => s.id).sort(), [10, 20]);
 });
 
@@ -202,7 +202,7 @@ test('the background check is switched off when notifications are off, refused, 
 
   app.run('setEpisodeNotificationsEnabled(false)');
   await app.call('refreshEpisodeNotifications', { now: NOW });
-  assert.deepEqual(app.background.last(), { enabled: false, apiKey: '', tmdbBaseUrl: '', notifyHour: 18, smallIcon: 'ic_stat_tvtc', shows: [] });
+  assert.deepEqual(app.background.last(), { enabled: false, apiKey: '', tmdbBaseUrl: '', notifyHour: 18, smallIcon: 'ic_stat_watchlog', shows: [] });
 
   app.run('setEpisodeNotificationsEnabled(true)');
   app.notifications.state.permission = 'denied';

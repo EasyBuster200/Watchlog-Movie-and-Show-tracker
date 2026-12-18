@@ -22,7 +22,7 @@ const NOTIFICATIONS_ENABLED_KEY = 'tvtc_notifications_enabled';
 const NOTIFICATIONS_REFRESH_KEY = 'tvtc_notifications_refresh';
 const NOTIFICATIONS_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const NOTIFICATIONS_START_DELAY_MS = 1500;
-const NOTIFICATION_SMALL_ICON = 'ic_stat_tvtc';
+const NOTIFICATION_SMALL_ICON = 'ic_stat_watchlog';
 
 function notificationsSupported() {
   return Boolean(
