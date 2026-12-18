@@ -792,7 +792,24 @@ so every release must attach the APK under exactly the name **`Watchlog.apk`**.
    `2.<commit count>`.
 3. Write what changed in a notes file, then add the update steps from
    [release-update-steps.md](release-update-steps.md) to the end, so every release page says how
-   to install it. The tag must be `v2.<N>`: the app's update check reads it.
+   to install it. The tag must be `v2.<N>`: the app's update check reads it. The notes start
+   with the short part the update pop-up shows (decided with the user), then anything longer:
+
+   ```markdown
+   Importance: optional        (or recommended, important, required)
+
+   ## New features
+   - One short line per feature, no how-to
+
+   ## Fixes
+   - One short line per fix
+
+   ## More about this release   (any other heading: release page and What's new only)
+   ```
+
+   Leave out a list that would be empty. **Required** forces everyone on an older version to
+   update before using the app (unless their phone is offline), so use it only when older
+   versions would break, e.g. a server change they can't handle.
 4. Copy the APK to `Watchlog.apk` and create the release, tagged with that version:
 
    ```bash
@@ -807,14 +824,21 @@ Users then download the new APK and install it over the old one; their data is k
 every time the app is opened (decided with the user: started, the first page of the WebView's
 session, sessionStorage `watchlog_app_update_session`; or back from the background,
 `visibilitychange`), a few seconds in, it asks GitHub's
-`/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases/latest` (no token; the
+`/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases?per_page=20` (no token; the
 unauthenticated limit is 60 an hour per address). Opens within a minute of the last ask
 (`UPDATE_OPEN_GAP_MS`) and moving between pages reuse the saved answer; a session left on screen
 still asks once a day. It compares the
 tag with the installed `versionName` (`WatchlogBackgroundPlugin.getAppInfo`). When the release is
-newer it shows **Update available**: the version, the first lines of the notes (Markdown turned to
-plain text, stopping at "How to update"), **Later** (asks again after a day) and **Update**
-(also waits a day, once the installer has opened). The web app never checks: it always runs
+newer it shows **Update available**, "Watchlog 2.<N> · Important update", then the notes'
+**New features** and **Fixes** lists (`releaseSummary`; older notes without them show their first
+lines), **Later** and **Update**. The label (`releaseImportance`; none = optional) is the
+strongest of every release newer than the installed one (`updateImportance`), so skipping a
+required version still forces the update. **Later** puts off an optional update until a newer
+version (`snoozedTag`) and a recommended or important one for a day (`snoozedUntil`). A
+**required** update says **Update required**, has no Later, can't be tapped away, shows at once on
+every page (`knownRequiredUpdate`), and offers Try again / Open release page if the download
+fails; while the phone is offline it isn't shown (and an open one lets go), and it comes back on
+the `online` event. What's new (`news.js`) shows the label as a pill beside each version. The web app never checks: it always runs
 the newest deploy. State is in localStorage `watchlog_app_update`. Tests: `tests/appUpdate.test.js`.
 
 **Updating from the app.** Update downloads and installs the new version without the browser, so

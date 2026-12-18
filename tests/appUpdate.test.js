@@ -21,16 +21,37 @@ const NOTES = [
   '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
 ].join('\n');
 
-// A stand-in for GitHub's "latest release" API that counts its calls.
-function github(tag, { status = 200 } = {}) {
+// A stand-in for GitHub's releases list (newest first) that counts its calls. `tag` is the newest;
+// `older` adds earlier releases as [tag, body].
+function github(tag, { status = 200, body = NOTES, older = [] } = {}) {
   const calls = [];
   const fetchImpl = async url => {
     calls.push(url);
     if (status !== 200) return new Response('{}', { status });
-    return new Response(JSON.stringify({ tag_name: tag, html_url: `https://github.com/x/releases/tag/${tag}`, body: NOTES }), { status: 200 });
+    const list = [[tag, body], ...older].map(([t, b]) => ({ tag_name: t, html_url: `https://github.com/x/releases/tag/${t}`, body: b }));
+    return new Response(JSON.stringify(list), { status: 200 });
   };
   return { fetchImpl, calls };
 }
+
+const LABELLED = [
+  'Importance: important',
+  '',
+  '## New features',
+  '- **Continue watching** opens the [next episode](https://example.com)',
+  '- Smoother loading',
+  '',
+  '## Fixes',
+  '- Stats load faster',
+  '',
+  '## More about this release',
+  '- A long explanation the pop-up skips',
+  '',
+  '## How to update',
+  '- Download Watchlog.apk',
+].join('\n');
+const notesWith = importance => `Importance: ${importance}\n\n## Fixes\n- A fix\n`;
+const check = async (app, args = '{ fetchImpl: __gh, now: __now }') => JSON.parse(JSON.stringify(await app.run(`checkForAppUpdate(${args})`)));
 
 test('versions compare as 2.<commit count>', async () => {
   const app = createApp();
@@ -218,4 +239,99 @@ test('a cancelled download never opens the installer', async () => {
   late.context.__stop = false;
   assert.equal(await install(late, RELEASE, '{ onProgress: () => { __stop = true; }, isCancelled: () => __stop }'), 'cancelled');
   assert.deepEqual(late.background.state.update.calls.map(c => c[0]), ['download']);
+});
+
+test('release notes: the Importance line and the New features / Fixes lists', async () => {
+  const app = createApp();
+  assert.equal(await app.call('releaseImportance', LABELLED), 'important');
+  assert.equal(await app.call('releaseImportance', NOTES), 'optional', 'no line: optional');
+  assert.equal(await app.call('releaseImportance', '**Importance:** Required'), 'required');
+  assert.equal(await app.call('releaseImportance', 'Importance: urgent'), 'optional', 'unknown labels are ignored');
+  assert.equal(await app.call('releaseImportance', '## How to update\nImportance: required'), 'optional', 'only before How to update');
+  assert.deepEqual(JSON.parse(JSON.stringify(await app.call('releaseSummary', LABELLED))), {
+    features: ['Continue watching opens the next episode', 'Smoother loading'],
+    fixes: ['Stats load faster'],
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(await app.call('releaseSummary', NOTES))), { features: [], fixes: [] });
+});
+
+test('the offer carries the label and the lists', async () => {
+  const app = createApp({ native: true, appVersion: '2.97' });
+  app.context.__gh = github('v2.98', { body: LABELLED }).fetchImpl;
+  app.context.__now = Date.parse('2026-12-01T10:00:00Z');
+  const result = await check(app);
+  assert.equal(result.status, 'available');
+  assert.equal(result.importance, 'important');
+  assert.deepEqual(result.release.summary.fixes, ['Stats load faster']);
+});
+
+test('skipping versions, the strongest label of every missing release counts', async () => {
+  const app = createApp({ native: true, appVersion: '2.97' });
+  app.context.__gh = github('v2.100', { body: notesWith('optional'), older: [['v2.99', notesWith('required')], ['v2.98', notesWith('important')], ['v2.97', notesWith('required')]] }).fetchImpl;
+  app.context.__now = Date.parse('2026-12-01T10:00:00Z');
+  const result = await check(app);
+  assert.equal(result.importance, 'required', 'v2.99 was required');
+  assert.equal(result.release.tag, 'v2.100', 'the newest is offered');
+  // Already past the required one: only the newer ones count (v2.97 is installed, so it doesn't).
+  const later = createApp({ native: true, appVersion: '2.99' });
+  later.context.__gh = app.context.__gh;
+  later.context.__now = app.context.__now;
+  assert.equal((await check(later)).importance, 'optional');
+});
+
+test('Later: an optional update waits for a newer version, a recommended or important one a day', async () => {
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  // Optional: quiet until v2.99 comes out, however long that takes.
+  const app = createApp({ native: true, appVersion: '2.97' });
+  app.context.__gh = github('v2.98', { body: notesWith('optional') }).fetchImpl;
+  app.context.__now = now;
+  app.run("writeUpdateState({ snoozedTag: 'v2.98' })");
+  assert.equal((await check(app)).status, 'snoozed');
+  app.context.__now = now + 10 * DAY_MS;
+  assert.equal((await check(app, '{ fetchImpl: __gh, now: __now, opened: true }')).status, 'snoozed');
+  app.context.__gh = github('v2.99', { body: notesWith('optional') }).fetchImpl;
+  assert.equal((await check(app, '{ fetchImpl: __gh, now: __now, opened: true, force: false }')).status, 'snoozed', 'the answer is reused within a minute');
+  app.context.__now = now + 11 * DAY_MS;
+  assert.equal((await check(app, '{ fetchImpl: __gh, now: __now, opened: true }')).status, 'available', 'a newer version is asked about');
+
+  for (const importance of ['recommended', 'important']) {
+    const other = createApp({ native: true, appVersion: '2.97' });
+    other.context.__gh = github('v2.98', { body: notesWith(importance) }).fetchImpl;
+    other.context.__now = now;
+    other.run(`writeUpdateState({ snoozedTag: 'v2.98', snoozedUntil: ${now + DAY_MS} })`);
+    assert.equal((await check(other)).status, 'snoozed', importance);
+    other.context.__now = now + DAY_MS + 1;
+    assert.equal((await check(other)).status, 'available', `${importance}: back a day later, despite the tag`);
+  }
+});
+
+test('a required update ignores Later, and waits while the phone is offline', async () => {
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  const app = createApp({ native: true, appVersion: '2.97' });
+  app.context.__gh = github('v2.98', { body: notesWith('required') }).fetchImpl;
+  app.context.__now = now;
+  app.run(`writeUpdateState({ snoozedTag: 'v2.98', snoozedUntil: ${now + DAY_MS} })`);
+  const result = await check(app);
+  assert.equal(result.status, 'available');
+  assert.equal(result.importance, 'required');
+  assert.equal(await app.call('knownRequiredUpdate', '2.97'), true, 'known on the next page, so it shows at once');
+  assert.equal(await app.call('knownRequiredUpdate', '2.98'), false);
+
+  app.context.navigator = { onLine: false };
+  assert.equal(JSON.parse(JSON.stringify(await app.run('runAppUpdateCheck()'))).status, 'offline');
+  app.context.navigator = { onLine: true };
+  assert.equal(JSON.parse(JSON.stringify(await app.run('runAppUpdateCheck()'))).status, 'available');
+});
+
+test("when GitHub can't be reached, a kept answer still counts", async () => {
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  const app = createApp({ native: true, appVersion: '2.97' });
+  app.context.__gh = github('v2.98', { body: notesWith('required') }).fetchImpl;
+  app.context.__now = now;
+  await check(app);
+  app.context.__gh = github('v2.98', { status: 503 }).fetchImpl;
+  app.context.__now = now + 2 * DAY_MS;
+  const result = await check(app);
+  assert.equal(result.status, 'available');
+  assert.equal(result.importance, 'required');
 });

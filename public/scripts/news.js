@@ -2,7 +2,8 @@
 // (decided with the user: the release notes are the news, nothing written twice). Each note is
 // shown up to its "How to update" section. The list is kept for NEWS_CACHE_MS in localStorage
 // (GitHub allows 60 unsigned requests an hour per address), and the kept copy is shown when
-// GitHub can't be reached.
+// GitHub can't be reached. A release's "Importance: …" line (appUpdate.js's releaseImportance)
+// shows as a pill beside its version instead of as text (decided with the user).
 
 const NEWS_RELEASES_URL = 'https://api.github.com/repos/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases?per_page=20';
 const NEWS_RELEASES_PAGE = 'https://github.com/EasyBuster200/Watchlog-Movie-and-Show-tracker/releases';
@@ -67,6 +68,7 @@ function renderReleaseNotes(body) {
     const line = raw.trim();
     if (/^#+\s*how to update/i.test(line)) break;
     if (/generated with \[?claude code/i.test(line)) continue;
+    if (/^\**importance\**\s*:/i.test(line)) continue;
     if (!line) {
       list = null;
       continue;
@@ -101,6 +103,11 @@ function buildNewsEntry(release, latest) {
   const head = el('div', 'news-entry__head');
   head.appendChild(el('h2', 'news-entry__title', `Version ${String(release.tag).replace(/^v/, '')}`));
   if (latest) head.appendChild(el('span', 'tt-pill tt-pill--success', 'Latest'));
+  if (typeof releaseImportance === 'function') {
+    const importance = releaseImportance(release.body);
+    const variant = { optional: 'neutral', recommended: 'info', important: 'warning', required: 'danger' }[importance];
+    head.appendChild(el('span', `tt-pill tt-pill--${variant}`, UPDATE_IMPORTANCE_LABELS[importance]));
+  }
   if (release.date) {
     head.appendChild(el('span', 'news-entry__date', new Date(release.date).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })));
   }
