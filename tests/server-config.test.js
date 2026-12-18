@@ -87,3 +87,18 @@ test("the Worker's main module exports only its handlers (anything else stops it
   const exports = source.match(/^export\s+(?!default\b)\S+.*$/gm) || [];
   assert.deepEqual(exports, []);
 });
+
+test('the Android app id is the same everywhere: build, Capacitor, strings, and the App Links the site publishes', () => {
+  const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const gradle = read('android/app/build.gradle');
+  const ids = {
+    applicationId: /applicationId "([^"]+)"/.exec(gradle)[1],
+    namespace: /namespace "([^"]+)"/.exec(gradle)[1],
+    capacitor: JSON.parse(read('capacitor.config.json')).appId,
+    strings: /<string name="package_name">([^<]+)</.exec(read('android/app/src/main/res/values/strings.xml'))[1],
+    appLinks: /ANDROID_PACKAGE = '([^']+)'/.exec(read('server/src/appLinks.js'))[1],
+  };
+  assert.deepEqual(new Set(Object.values(ids)).size, 1, JSON.stringify(ids));
+  assert.equal(ids.applicationId, 'com.watchlogtracker.app', 'changed once, in 3.0; never again');
+  assert.ok(fs.existsSync(path.join(ROOT, 'android/app/src/main/java/com/watchlogtracker/app/MainActivity.java')), 'the Java package folder matches');
+});
