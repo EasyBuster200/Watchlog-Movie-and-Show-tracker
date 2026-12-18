@@ -25,9 +25,9 @@ async function buildBackupPayload(profile) {
   }
   db.close();
   return {
-    // Format id, not the display name - the app's earlier working name, kept so every existing
-    // backup file stays importable. Don't change it.
-    app: 'tvtimeclone',
+    // Format id, not the display name (decided with the user for 3.0: 'watchlog'). Files from
+    // before 3.0 say 'tvtimeclone', the app's earlier working name; BACKUP_APP_IDS reads both.
+    app: BACKUP_APP_ID,
     backupVersion: BACKUP_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
     profile: {
@@ -149,10 +149,14 @@ async function exportBackup(profile) {
   return true;
 }
 
+// The format ids a backup file may carry: today's, and the one every file from before 3.0 has.
+const BACKUP_APP_ID = 'watchlog';
+const BACKUP_APP_IDS = [BACKUP_APP_ID, 'tvtimeclone'];
+
 function isValidBackupPayload(payload) {
   return Boolean(
     payload &&
-    payload.app === 'tvtimeclone' &&
+    BACKUP_APP_IDS.includes(payload.app) &&
     payload.profile &&
     typeof payload.profile.displayName === 'string' &&
     payload.data &&

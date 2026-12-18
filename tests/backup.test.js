@@ -24,7 +24,7 @@ test('a backup contains every data store but never the TMDB API key', async () =
   await seedSomeData(app);
   const payload = await app.call('buildBackupPayload', activeProfile(app));
 
-  assert.equal(payload.app, 'tvtimeclone');
+  assert.equal(payload.app, 'watchlog', "since 3.0; files saying 'tvtimeclone' still import (below)");
   assert.equal(payload.backupVersion, 2);
   assert.deepEqual(payload.profile, { displayName: 'Test' });
   assert.ok(!JSON.stringify(payload).includes('test-key'), 'the key must not appear anywhere in the file');

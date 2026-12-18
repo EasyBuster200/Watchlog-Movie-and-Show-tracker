@@ -2,8 +2,9 @@ apply plugin: 'com.android.application'
 
 // Version: versionCode is the number of commits on the current branch, so every build from a newer
 // commit installs as an update (Android refuses a lower or equal versionCode); versionName is
-// "2.<that number>" (the 2.x series is the v2 redesign; 1.x was the original design). Falls back
-// to 1 when git isn't available.
+// "3.<that number>" (3.x is the app under its own id, com.watchlogtracker.app, from 3.0 on; 2.x
+// was the v2 redesign under the old id, 1.x the original design). tools/write-web-version.js uses
+// the same first number. Falls back to 1 when git isn't available.
 def gitCommitCount = { ->
     try {
         def out = new ByteArrayOutputStream()
@@ -32,14 +33,14 @@ if (signingPropsFile.exists()) {
 }
 
 android {
-    namespace "com.tvtimeclone.app"
+    namespace "com.watchlogtracker.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.tvtimeclone.app"
+        applicationId "com.watchlogtracker.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode gitCommitCount
-        versionName "2.${gitCommitCount}"
+        versionName "3.${gitCommitCount}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

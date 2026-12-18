@@ -1,5 +1,5 @@
 {
-  "appId": "com.tvtimeclone.app",
+  "appId": "com.watchlogtracker.app",
   "appName": "Watchlog",
   "webDir": "public",
   "plugins": {
@@ -7,7 +7,7 @@
       "enabled": false
     },
     "LocalNotifications": {
-      "smallIcon": "ic_stat_tvtc",
+      "smallIcon": "ic_stat_watchlog",
       "iconColor": "#5e63ff"
     }
   }

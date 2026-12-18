@@ -106,6 +106,6 @@ test('the site vouches for the Android app, so sign-in links open it (App Links)
   const [link] = await response.json();
   assert.deepEqual(link.relation, ['delegate_permission/common.handle_all_urls']);
   assert.deepEqual(link.target, { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: [ANDROID_CERT_SHA256] });
-  assert.equal(ANDROID_PACKAGE, 'com.tvtimeclone.app', 'the application id never changes');
+  assert.equal(ANDROID_PACKAGE, 'com.watchlogtracker.app', 'the application id since 3.0');
   assert.match(ANDROID_CERT_SHA256, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 });
