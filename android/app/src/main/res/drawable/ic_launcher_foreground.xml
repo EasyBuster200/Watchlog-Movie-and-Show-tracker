@@ -1,26 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Watchlog adaptive-icon foreground (source: docs/icons/watchlog-launcher.svg). Scaled to 0.78
-     and centred so every corner stays inside the 66dp safe zone that any launcher mask keeps. -->
+<!-- Watchlog adaptive-icon foreground (source: docs/icons/watchlog-launcher.svg). Scaled to 0.289 of the
+     256-unit artwork and centred so every corner stays inside the 66dp safe zone that any launcher mask keeps. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:translateX="9.93"
-        android:translateY="9.54"
-        android:scaleX="0.78"
-        android:scaleY="0.78">
-        <path android:fillColor="#FFFFFF" android:fillAlpha="0.45"
-            android:pathData="M31,30h46a5,5 0 0 1 0,10h-46a5,5 0 0 1 0,-10z" />
-        <path android:fillColor="#FFFFFF" android:fillAlpha="0.7"
-            android:pathData="M31,49h46a5,5 0 0 1 0,10h-46a5,5 0 0 1 0,-10z" />
+        android:translateX="21.49"
+        android:translateY="16.70"
+        android:scaleX="0.2890"
+        android:scaleY="0.2890">
         <path android:fillColor="#FFFFFF"
-            android:pathData="M31,68h26a5,5 0 0 1 0,10h-26a5,5 0 0 1 0,-10z" />
-        <path android:fillColor="#FFFFFF"
-            android:pathData="M76,62a11,11 0 1 1 0,22a11,11 0 1 1 0,-22z" />
-        <path android:strokeColor="#5E63FF" android:strokeWidth="3.5"
-            android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M71,73l4,4l7,-8" />
+            android:pathData="M51,62h123a15,15 0 0 1 0,30h-123a15,15 0 0 1 0,-30z M51,113h123a15,15 0 0 1 0,30h-123a15,15 0 0 1 0,-30z M51,164h54a15,15 0 0 1 0,30h-54a15,15 0 0 1 0,-30z" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M160,152a29,29 0 1 0 0,58a29,29 0 1 0 0,-58z M142.0 185.6 L156.8 200.1 L179.1 173.4 L171.5 167.0 L156.0 185.3 L149.0 178.4Z" />
     </group>
 </vector>
