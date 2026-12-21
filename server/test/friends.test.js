@@ -19,7 +19,7 @@ let ipCount = 100;
 async function person(env, name) {
   const made = await api(env, 'POST', '/v1/accounts', { body: { displayName: name, deviceName: 'Phone', ...(await signupEmail(env)) }, ip: `203.0.113.${ipCount++ % 250}` });
   assert.equal(made.status, 201);
-  return { id: made.body.account.id, token: made.body.token, name };
+  return { id: made.body.account.id, token: made.body.token, name, username: made.body.account.username };
 }
 
 const friends = (env, who) => api(env, 'GET', '/v1/friends', { token: who.token }).then(r => r.body);
@@ -37,7 +37,7 @@ test('usernames: checked, lower case, unique; private and everything shared by d
   const ana = await person(env, 'Ana');
   const rui = await person(env, 'Rui');
   const first = await friends(env, ana);
-  assert.equal(first.username, null);
+  assert.match(first.username, /^person/, 'picked at sign-up (Phase 4)');
   assert.equal(first.profilePublic, false, 'private by default');
   assert.deepEqual(first.share, { watched: true, watchlist: true, lists: true, favorites: true, activity: true, titles: true });
   assert.equal(first.code, undefined, 'no friend codes');
@@ -91,7 +91,7 @@ test('public profiles accept requests at once; going public accepts everyone wai
   await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { profilePublic: true } });
   const added = await api(env, 'POST', '/v1/friends/requests', { token: rui.token, body: { username: '@ANA' } });
   assert.equal(added.body.status, 'friends');
-  assert.deepEqual((await friends(env, ana)).friends.map(f => [f.displayName, f.username]), [['Rui', null]]);
+  assert.deepEqual((await friends(env, ana)).friends.map(f => [f.displayName, f.username]), [['Rui', rui.username]]);
 
   await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { profilePublic: false } });
   assert.equal((await ask(env, bea, ana)).body.status, 'sent', 'private again: requests wait');

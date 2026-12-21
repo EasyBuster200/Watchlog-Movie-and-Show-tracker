@@ -31,6 +31,7 @@ import {
   createSession, requireAuth, rateLimit, clientKey, cleanName, nowIso, burstLimit, BURST_LIMITS,
 } from '../auth.js';
 import { getSettings } from '../settings.js';
+import { usernameAvailability, INVALID_USERNAME, USERNAME_TAKEN } from '../usernames.js';
 import { isAdmin, adminIds } from '../admin.js';
 import { notifyAdmins } from '../push.js';
 import {
@@ -55,6 +56,8 @@ export const LIMITS = {
   emailChangesPerAccount: [5, HOUR],
   emailConfirmCodesPerAccount: [5, HOUR],
   emailUndoPerClient: [10, HOUR],
+  // Checking usernames as you type (GET /usernames/:name), so it can't be used to list them all.
+  usernameChecksPerClient: [300, HOUR],
 };
 
 // How long the old address's "change it back" link works.
@@ -68,11 +71,11 @@ const limited = (env, key, [limit, seconds]) => rateLimit(env, key, limit, secon
 export function accountJson(row) {
   return {
     id: row.id, displayName: row.displayName, email: row.email || null, createdAt: row.createdAt, status: row.status || 'active',
-    tmdbMode: row.tmdbMode || 'shared', tmdbTokenSetAt: row.tmdbTokenSetAt || null,
+    tmdbMode: row.tmdbMode || 'shared', tmdbTokenSetAt: row.tmdbTokenSetAt || null, username: row.username || null,
   };
 }
 
-export const ACCOUNT_COLUMNS = 'id, display_name AS displayName, email, created_at AS createdAt, status, tmdb_mode AS tmdbMode, tmdb_token_set_at AS tmdbTokenSetAt';
+export const ACCOUNT_COLUMNS = 'id, display_name AS displayName, email, created_at AS createdAt, status, tmdb_mode AS tmdbMode, tmdb_token_set_at AS tmdbTokenSetAt, username';
 
 const INVALID_EMAIL = () => new ApiError(400, 'invalid_email', "That doesn't look like an email address.");
 const EMAIL_TAKEN = () => new ApiError(409, 'email_taken', 'Another account already uses that email. If it is yours, choose Sign in.');
@@ -132,6 +135,19 @@ async function usableInvite(env, code, now) {
 }
 
 // What the sign-up screen should ask for.
+// Whether a username is free, for the Create account and Pick a username screens (decided with
+// the user: checked as you type). No sign-in needed; limited per address. Signed in, your own
+// username counts as free.
+route('GET', '/usernames/:name', async ({ request, env, params }) => {
+  await burstLimit(env, request);
+  await limited(env, `username-check:client:${await clientKey(request)}`, LIMITS.usernameChecksPerClient);
+  let me = null;
+  if (request.headers.get('Authorization')) {
+    try { me = (await requireAuth(request, env, { allowPending: true })).account.id; } catch (error) { /* checked as anyone */ }
+  }
+  return json(await usernameAvailability(env, decodeURIComponent(params.name), { exceptAccountId: me }));
+});
+
 route('GET', '/signup', async ({ env }) => {
   return json(await signupMode(env));
 });
@@ -205,6 +221,11 @@ route('POST', '/accounts', async ({ request, env, ctx }) => {
     if (!invite) throw new ApiError(400, 'wrong_invite', 'That invite code is wrong, used or expired. Ask for a new one.');
   }
   if (mode === 'invite' && !invite) throw new ApiError(403, 'invite_required', 'You need an invite code to make an account.');
+  // The @username (required, decided with the user), checked before the email code is used up.
+  if (typeof body.username !== 'string' || !body.username.trim()) throw new ApiError(400, 'username_required', 'Pick a username.');
+  const usernameCheck = await usernameAvailability(env, body.username);
+  if (usernameCheck.reason === 'invalid') throw INVALID_USERNAME();
+  if (!usernameCheck.available) throw USERNAME_TAKEN();
   const status = mode === 'approval' && !invite ? 'pending' : 'active';
   const requestNote = status === 'pending' ? cleanName(body.note, { max: NOTE_MAX }) : null;
 
@@ -218,14 +239,15 @@ route('POST', '/accounts', async ({ request, env, ctx }) => {
   const { emailHash } = await useEmailCode(env, 'signup', email, body.emailCode);
   if (await accountIdByEmail(env, email)) throw EMAIL_TAKEN();
 
-  const account = { id: crypto.randomUUID(), displayName, email, createdAt: now, status };
+  const account = { id: crypto.randomUUID(), displayName, email, createdAt: now, status, username: usernameCheck.username };
   try {
     // key_hash: no keys any more (migration 0014), so a value no hash can equal.
-    await env.DB.prepare(`INSERT INTO accounts (id, key_hash, display_name, status, request_note, created_at, key_changed_at, email, email_hash, email_verified_at)
-                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(account.id, `retired:${account.id}`, displayName, status, requestNote, now, now, email, emailHash, now).run();
+    await env.DB.prepare(`INSERT INTO accounts (id, key_hash, display_name, status, request_note, created_at, key_changed_at, email, email_hash, email_verified_at, username)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(account.id, `retired:${account.id}`, displayName, status, requestNote, now, now, email, emailHash, now, account.username).run();
   } catch (error) {
-    if (/UNIQUE/i.test(String(error && error.message))) throw EMAIL_TAKEN();
+    // Two sign-ups racing for one name: the unique index decides.
+    if (/UNIQUE/i.test(String(error && error.message))) throw /username/i.test(String(error.message)) ? USERNAME_TAKEN() : EMAIL_TAKEN();
     throw error;
   }
 

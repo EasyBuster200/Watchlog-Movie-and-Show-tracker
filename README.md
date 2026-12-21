@@ -187,7 +187,9 @@ updates.
 Instead of an offline profile, you can have an **online account**: your library is kept the same on
 every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB key**.
 
-- On **Who's watching?**, tap **Create an account**. Enter your name, your **email**, and a short
+- On **Who's watching?**, tap **Create an account**. Enter your name, a **username** (Watchlog
+  suggests one from your name, and tells you as you type whether it's free; it's how friends find
+  you, and you can change it once a day in Settings → Privacy), your **email**, and a short
   note so the owner knows who you are (for example "Ana's brother"). If the owner gave you an
   **invite code**, enter it too and you're in straight away. Watchlog emails you a 6-digit code:
   type it in to finish.
@@ -210,8 +212,9 @@ every device you sign in on (phone, tablet, laptop), and you **don't need a TMDB
 
 ### Friends (online accounts)
 
-- Open the **Friends** tab (at the bottom, or at the top on a laptop). First **choose a
-  username**, like `@duarte.c`: it's how people find you.
+- Open the **Friends** tab (at the bottom, or at the top on a laptop). Your **username**, like
+  `@duarte.c`, is how people find you. (Accounts made before usernames were required are asked
+  to pick one the next time they open Watchlog.)
 - To add someone, search for their username or name under **Find people** and tap **Send
   request** (or **Add friend** if their profile is public). Or send them your link from **Share
   your profile** (`watchlogtracker.com/u/<your username>`, or its QR code for a friend's phone

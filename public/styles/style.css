@@ -121,6 +121,7 @@ img { display: block; }
 /* Profile's Favourites and Watched areas: a heading over a Movies row and a Shows row. */
 .profile-area { gap: var(--space-4); }
 .profile-area__title { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
+.tt-field--ok .tt-field__hint { color: var(--success); }
 .tt-section h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); }
 .tt-section h2, .section-title { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
 .screen-title { margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; }

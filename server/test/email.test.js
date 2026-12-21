@@ -67,14 +67,14 @@ test('signing up needs the code sent to the email', withMail(async inbox => {
   assert.equal(inbox[0].from, 'Watchlog <no-reply@watchlogtracker.com>');
   const code = codeIn(inbox[0]);
 
-  const body = { displayName: 'Ana', deviceName: 'Phone', email: 'ana@example.com' };
+  const body = { displayName: 'Ana', deviceName: 'Phone', email: 'ana@example.com', username: 'ana' };
   assert.equal((await api(env, 'POST', '/v1/accounts', { body })).body.error, 'wrong_email_code', 'no code');
   assert.equal((await api(env, 'POST', '/v1/accounts', { body: { ...body, emailCode: code === '000000' ? '111111' : '000000' } })).body.error, 'wrong_email_code');
   const made = await api(env, 'POST', '/v1/accounts', { body: { ...body, emailCode: code } });
   assert.equal(made.status, 201);
   assert.equal(made.body.account.email, 'ana@example.com');
   assert.equal(made.body.accountKey, undefined, 'no account key');
-  assert.equal((await api(env, 'POST', '/v1/accounts', { body: { ...body, emailCode: code }, ip: ip() })).body.error, 'wrong_email_code', 'a code works once');
+  assert.equal((await api(env, 'POST', '/v1/accounts', { body: { ...body, username: 'ana.two', emailCode: code }, ip: ip() })).body.error, 'wrong_email_code', 'a code works once');
 
   // The same address again (after the wait): a note to the inbox instead of a code, and the same answer.
   env.DB.sqlite.prepare('DELETE FROM email_sends').run();
@@ -92,9 +92,9 @@ test('a code is gone after five wrong tries', withMail(async inbox => {
   const code = codeIn(inbox[0]);
   const wrong = code === '000000' ? '111111' : '000000';
   for (let i = 0; i < 5; i++) {
-    await api(env, 'POST', '/v1/accounts', { body: { displayName: 'Rui', email: 'rui@example.com', emailCode: wrong }, ip: ip() });
+    await api(env, 'POST', '/v1/accounts', { body: { displayName: 'Rui', email: 'rui@example.com', username: 'rui', emailCode: wrong }, ip: ip() });
   }
-  assert.equal((await api(env, 'POST', '/v1/accounts', { body: { displayName: 'Rui', email: 'rui@example.com', emailCode: code }, ip: ip() })).body.error, 'wrong_email_code');
+  assert.equal((await api(env, 'POST', '/v1/accounts', { body: { displayName: 'Rui', email: 'rui@example.com', username: 'rui', emailCode: code }, ip: ip() })).body.error, 'wrong_email_code');
 }));
 
 test('signing in: a code to the account, a note to an address without one, the same answer', withMail(async inbox => {

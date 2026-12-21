@@ -308,7 +308,16 @@ list is at the top of that file.
 - **Part 3: usernames, search, public/private, switches** (migration `0011_usernames_privacy.sql`,
   decided with the user). Friend codes are gone (`friend_code` emptied). Each account picks an
   `@username` (`accounts.username`, 3-20 of a-z 0-9 _ ., lower case, unique, a few reserved;
-  `PUT /v1/friends/username`, 10 changes a day). `GET /v1/friends/search?q=` finds **every**
+  rules in `server/src/usernames.js`). **Required since Phase 4** (decided with the user):
+  `POST /v1/accounts` needs a free `username` (`400 username_required` / `invalid_username`,
+  `409 username_taken`, checked before the email code is used up); `GET /v1/usernames/:name`
+  (no sign-in, 300 an hour per address; signed in, your own counts as free) answers
+  `{ username, available, reason: null | 'invalid' | 'reserved' | 'taken' }` for checking as you
+  type; the account data (`accountJson`, sign-in replies, `GET /v1/account`) and every sync reply
+  carry `username` (null = none yet). `PUT /v1/friends/username` changes it **once a day**
+  (`429 username_change_wait`); the first pick, the same name and a refused one don't count.
+  Accounts from before have to pick one: the app's `needsUsername` sends every page to the
+  picker's `?screen=username`, which has nothing else on it. `GET /v1/friends/search?q=` finds **every**
   active account (public or private) by username prefix or display name anywhere, 20 at most,
   exact username first, never yourself or blocked accounts either way, 60 searches a minute; each
   result carries `relation` (none / requested / incoming / friends). The **share link** is

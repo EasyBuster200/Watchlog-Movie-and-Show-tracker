@@ -139,8 +139,9 @@ export const ORIGIN = 'https://watchlog.example.workers.dev';
 // Every account needs a verified email: this stands in for the code arriving in the inbox
 // (POST /v1/email-codes), returning the { email, emailCode } a sign-up sends.
 let emailCount = 0;
+// Also a username nobody else has, since POST /accounts needs one (Phase 4).
 export async function signupEmail(env, email = `person${++emailCount}@example.com`) {
-  return { email, emailCode: await issueEmailCode(env, 'signup', email) };
+  return { email, emailCode: await issueEmailCode(env, 'signup', email), username: `person${emailCount}x${Math.floor(Math.random() * 1e6)}` };
 }
 
 // The same for signing in (POST /v1/sign-in/code): the { email, code } that POST /v1/sessions

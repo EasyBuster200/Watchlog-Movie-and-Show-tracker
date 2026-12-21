@@ -977,7 +977,8 @@ function privacyRows(data) {
   if (!data) return rows;
   rows.push(settingsRow({
     label: 'Username',
-    sub: data.username ? `@${data.username} · how people find you` : 'Not chosen yet. People find you by it.',
+    // Changing it is once a day (decided with the user; the server enforces it).
+    sub: data.username ? `@${data.username} · how people find you · you can change it once a day` : 'Not chosen yet. People find you by it.',
     action: data.username ? 'Change' : 'Choose',
     onClick: () => changeUsername(data.username),
   }));

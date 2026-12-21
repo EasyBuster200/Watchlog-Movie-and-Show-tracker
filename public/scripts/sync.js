@@ -438,6 +438,7 @@ async function runSync() {
       if (round === 0) noteAdminNews(profile, reply.admin);
       if (round === 0) noteFriendRequests(profile, reply.friends);
       if (round === 0) await noteTmdbMode(profile, reply.tmdb);
+      if (round === 0) noteUsername(profile, reply);
       received += await applyIncomingChanges(db, reply.changes || [], profile);
       await clearSentChanges(db, batch);
       sent += batch.length;
@@ -471,6 +472,16 @@ function noteAdminNews(profile, admin) {
 // The number of friends is kept too (`friendCount`), so pages with friends' activity only ask
 // the server when there are friends to ask about.
 const FRIEND_BANNER_KEY = 'watchlog_friend_banner_seen';
+
+// The account's @username from each sync (Phase 4). None yet (an account from before usernames
+// were required) sends this page to the picker's username screen (auth.js's redirect).
+function noteUsername(profile, reply) {
+  if (!reply || !('username' in reply)) return;
+  const current = getProfiles().find(p => p.id === profile.id);
+  if (!current || !current.account || current.account.username === reply.username) return;
+  updateAccountFields(profile.id, { username: reply.username });
+  if (reply.username === null && syncAutoEnabled && typeof pendingAccountRedirect === 'function') pendingAccountRedirect(getActiveProfile());
+}
 
 function noteFriendRequests(profile, friends) {
   const current = getProfiles().find(p => p.id === profile.id);
