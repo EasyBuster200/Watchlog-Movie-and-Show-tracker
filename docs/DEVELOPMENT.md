@@ -367,6 +367,35 @@ list is at the top of that file.
     friends only when `serverApi.js`'s `canAskAboutFriends` says so (signed in, not pending, and
     a count that isn't 0).
 
+#### The Stremio addon
+
+What's played in Stremio is marked watched in Watchlog, for online accounts
+(`server/src/routes/stremio.js`, migration `0017_stremio.sql`; the design and the spike's results are
+in the "Watchlog Stremio addon: design" doc). Settings' **Stremio** section makes a personal addon
+link and installs it in the Stremio app (`stremio://`) or Stremio Web; Stremio then calls the addon
+with player events, which need no session (the secret in the address stands for the account).
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /v1/account/stremio` | Settings | Connected?, the link (when `TOKEN_ENCRYPTION_KEY` keeps a copy), last heard from, the last 5 marked |
+| `POST /v1/account/stremio` | Settings | Makes the link; a new one replaces the old |
+| `DELETE /v1/account/stremio` | Settings | Disconnects |
+| `GET /v1/stremio/<secret>/manifest.json` | Stremio | The addon: `player` and `library`, movies and series, `tt` ids |
+| `GET /v1/stremio/<secret>/player/...` | Stremio | A start, pause or stop |
+| `GET /v1/stremio/<secret>/library/...` | Stremio | Answered with `{}`; library events come in a later step |
+
+`/v1/stremio/` answers any origin (`api.js`'s `OPEN_PREFIXES`). The rules: a stop at 90% or more
+marks it watched (the same `watched_movie` / `watched_episode` records a device writes, through
+`syncStore.js`, and the title leaves the Watchlist); less stays "in progress" with nothing written;
+a play with no stop is judged on its last position after 6 quiet hours by the hourly cron
+(`runStremioJobs`); something already watched gets a `rewatch` only if the play started in the
+first 10%. IMDb ids become TMDB ids with TMDB's `/find`, once per title (`imdb_tmdb`), counted in
+the proxy's daily total and paused by its switch; a finished play waits for the next hourly run when
+TMDB can't be asked, for up to 3 days. Limits: 3,000 events a day per account, a play's row written
+at most every 30 seconds (seeking sends bursts). Plays are deleted 14 days after they end.
+Stremio's old 4.4 Windows app never sends player events; Stremio Web and the current apps do.
+Tests: `server/test/stremio.test.js`.
+
 #### Email: signing in, and the day's allowance
 
 Every online account has a **verified email** (roadmap Phase 3c), and it's how the account signs

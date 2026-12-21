@@ -4,7 +4,8 @@
 // - /.well-known/assetlinks.json: lets the Android app open the site's sign-in links (appLinks.js)
 // - anything else: handed back to the static files, which answer 404
 // On a schedule (wrangler.jsonc's triggers; Cron Triggers never run in previews):
-// - every hour: notifications (notifications.js);
+// - every hour: notifications (notifications.js), and Stremio plays that went quiet without a
+//   stop (routes/stremio.js);
 // - Sundays 03:00 UTC (backup.js's BACKUP_CRON; the main module may only export handlers): deletes expired rows (cleanup.js), then copies the
 //   database to R2 (backup.js).
 
@@ -12,6 +13,7 @@ import { handleApi, isApiPath } from './api.js';
 import { runBackup, BACKUP_CRON } from './backup.js';
 import { runCleanup } from './cleanup.js';
 import { runNotifications } from './notifications.js';
+import { runStremioJobs } from './routes/stremio.js';
 import { recordError } from './errors.js';
 import { assetLinksResponse, ASSET_LINKS_PATH } from './appLinks.js';
 
@@ -34,6 +36,12 @@ export default {
         .catch(error => {
           console.error('Notifications failed', error && error.stack ? error.stack : error);
           return recordError(env, 'notifications', error);
+        }));
+      ctx.waitUntil(runStremioJobs(env, { now })
+        .then(result => console.log('Stremio plays', JSON.stringify(result)))
+        .catch(error => {
+          console.error('Stremio plays failed', error && error.stack ? error.stack : error);
+          return recordError(env, 'stremio', error);
         }));
       return;
     }

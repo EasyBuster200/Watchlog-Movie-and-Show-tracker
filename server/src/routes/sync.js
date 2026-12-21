@@ -23,6 +23,7 @@
 import { route, json, readJson, ApiError } from '../router.js';
 import { requireAuth, rateLimit } from '../auth.js';
 import { isAdmin } from '../admin.js';
+import { storeSyncChanges } from '../syncStore.js';
 
 // 'rewatch': one extra watch of a movie or an episode (the app's localApi.js; key = its own id,
 // data { mediaType, tmdbId, showId?, seasonNumber?, episodeNumber?, watchedAt, ... }).
@@ -81,19 +82,7 @@ route('POST', '/sync', async ({ request, env }) => {
   const now = Date.now();
   const changes = incoming.map(change => cleanChange(change, now));
 
-  if (changes.length) {
-    // Reserve seq numbers base+1 .. base+n for this request, atomically.
-    const bumped = await env.DB.prepare('UPDATE accounts SET sync_seq = sync_seq + ? WHERE id = ? RETURNING sync_seq')
-      .bind(changes.length, account.id).first();
-    const base = bumped.sync_seq - changes.length;
-    await env.DB.batch(changes.map((c, i) => env.DB.prepare(
-      `INSERT INTO sync_records (account_id, kind, record_key, data, deleted, updated_at, seq)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (account_id, kind, record_key) DO UPDATE SET
-         data = excluded.data, deleted = excluded.deleted, updated_at = excluded.updated_at, seq = excluded.seq
-       WHERE excluded.updated_at > sync_records.updated_at`
-    ).bind(account.id, c.kind, c.key, c.data, c.deleted, c.updatedAt, base + i + 1)));
-  }
+  await storeSyncChanges(env, account.id, changes);
 
   const { results } = await env.DB.prepare(
     `SELECT kind, record_key, data, deleted, updated_at, seq FROM sync_records

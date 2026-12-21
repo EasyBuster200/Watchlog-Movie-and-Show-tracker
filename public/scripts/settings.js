@@ -1062,6 +1062,132 @@ function privacySection() {
   return settingsSection('Privacy', [...privacyRows(null), placeholder], 'privacy');
 }
 
+// ---------- Stremio (online accounts; server/src/routes/stremio.js) ----------
+// Decided with the user: a personal addon link installed in Stremio marks what's played to 90%
+// or more as watched here. Choosing Automatic / Always ask / Check only comes later (the design
+// doc's "Choosing how plays are marked"). Read from the server each time Settings draws it.
+
+const STREMIO_NOTE = 'A movie or episode you stop at 90% or later is marked watched. Stopping earlier leaves it for you to mark. Unticking or removing something in Stremio changes nothing here. Needs Stremio Web or a current Stremio app: the old Stremio 4 for Windows never reports what you play.';
+
+function stremioPlayedLabel(item) {
+  const episode = item.mediaType === 'tv' && item.seasonNumber != null ? ` S${item.seasonNumber} E${item.episodeNumber}` : '';
+  return `${item.title || 'Unknown title'}${episode}${item.rewatch ? ' (again)' : ''}`;
+}
+
+function stremioRows(data) {
+  if (!data) return [];
+  if (!data.connected) {
+    return [settingsRow({
+      label: 'Connect Stremio',
+      sub: 'Add the Watchlog addon to Stremio, and what you watch there is marked watched here',
+      action: 'Connect',
+      onClick: () => stremioAction(connectStremio),
+    })];
+  }
+  const links = data.manifestUrl ? stremioInstallLinks(data.manifestUrl) : null;
+  const noLink = 'Make a new link to install it again';
+  const rows = [
+    settingsRow({
+      label: 'Install in the Stremio app',
+      sub: links ? 'Opens Stremio on this device, ready to install' : noLink,
+      disabled: !links,
+      onClick: () => { window.location.href = links.app; },
+    }),
+    settingsRow({
+      label: 'Install in Stremio Web',
+      sub: links ? 'Opens web.stremio.com, ready to install' : noLink,
+      disabled: !links,
+      onClick: () => { window.open(links.web, '_blank', 'noopener'); },
+    }),
+    settingsRow({
+      label: 'Addon link',
+      sub: links ? 'Paste it into Stremio\'s addon search. Keep it to yourself: it stands for your account' : noLink,
+      action: 'Copy',
+      disabled: !links,
+      onClick: () => copyStremioLink(data.manifestUrl),
+    }),
+    settingsRow({
+      label: 'Last heard from Stremio',
+      sub: data.lastEventAt ? timeAgo(data.lastEventAt) : 'Not yet. Install the addon, then play something',
+    }),
+  ];
+  if (data.recent && data.recent.length) {
+    rows.push(settingsRow({ label: 'Recently marked watched', sub: data.recent.map(stremioPlayedLabel).join(' · ') }));
+  }
+  rows.push(settingsRow({
+    label: 'New link',
+    sub: 'The old one stops working, so install the new one in Stremio',
+    action: 'New link',
+    onClick: async () => {
+      const ok = await confirmDialog({ title: 'Make a new link?', message: 'The addon you installed in Stremio stops working. You then install the new link in Stremio.', confirmLabel: 'Make a new link' });
+      if (ok) await stremioAction(connectStremio);
+    },
+  }));
+  rows.push(settingsRow({
+    label: 'Disconnect',
+    sub: 'Stremio stops marking things here. Remove the addon in Stremio too',
+    danger: true,
+    action: 'Disconnect',
+    onClick: async () => {
+      const ok = await confirmDialog({ title: 'Disconnect Stremio?', message: 'What you watch in Stremio is no longer marked here. Everything already marked stays.', confirmLabel: 'Disconnect', danger: true });
+      if (ok) await stremioAction(disconnectStremio);
+    },
+  }));
+  return rows;
+}
+
+function drawStremio(data, error = null) {
+  const old = document.getElementById('stremio');
+  if (!old) return;
+  const rows = stremioRows(data);
+  if (error) rows.push(settingsRow({ label: "Couldn't load Stremio", sub: error, action: 'Try again', onClick: () => loadStremio() }));
+  const fresh = settingsSection('Stremio', rows, 'stremio');
+  fresh.appendChild(el('p', 'settings-section__note', STREMIO_NOTE));
+  old.replaceWith(fresh);
+}
+
+async function loadStremio() {
+  try {
+    drawStremio(await getStremioLink(user));
+  } catch (err) {
+    drawStremio(null, err.message || 'Try again in a moment.');
+  }
+}
+
+// Connect, New link or Disconnect, then draws the answer (connect's reply has the new link).
+async function stremioAction(action) {
+  try {
+    const reply = await action(user);
+    if (reply && reply.connected !== undefined) drawStremio(reply);
+    else await loadStremio();
+  } catch (err) {
+    await confirmDialog({ title: "Couldn't do that", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: null });
+  }
+}
+
+async function copyStremioLink(link) {
+  try {
+    await navigator.clipboard.writeText(link);
+    await confirmDialog({ title: 'Link copied', message: "Paste it into Stremio's addon search (Addons, then the search box) and press Install.", confirmLabel: 'OK', cancelLabel: null });
+  } catch (err) {
+    await confirmDialog({ title: 'Your addon link', message: link, confirmLabel: 'OK', cancelLabel: null });
+  }
+}
+
+function stremioSection() {
+  if (!user.account || !isSignedIn(user)) {
+    return settingsSection('Stremio', [settingsRow({
+      label: 'Stremio',
+      sub: 'Marks what you watch in Stremio as watched here. Needs an online account: make this one online under Account',
+    })], 'stremio');
+  }
+  loadStremio();
+  const placeholder = el('div', 'settings-row skeleton');
+  placeholder.setAttribute('aria-hidden', 'true');
+  placeholder.appendChild(el('div', 'skeleton-line short skeleton-shimmer'));
+  return settingsSection('Stremio', [placeholder], 'stremio');
+}
+
 function renderSections() {
   const current = prefs();
   const container = document.getElementById('settings-sections');
@@ -1101,6 +1227,7 @@ function renderSections() {
   if (privacy) container.appendChild(privacy);
   const privacyLink = document.getElementById('settings-nav-privacy');
   if (privacyLink) privacyLink.hidden = !privacy;
+  container.appendChild(stremioSection());
 
   container.appendChild(settingsSection('About', [
     settingsRow({ label: 'About Watchlog', onClick: () => { window.location.href = 'about.html'; } }),
