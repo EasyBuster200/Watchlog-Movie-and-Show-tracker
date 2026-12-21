@@ -6,7 +6,8 @@
 //
 // CORS: a page on the same address (the web app, any preview) can always call the API. Other
 // origins only when listed in ALLOWED_ORIGINS (wrangler.jsonc vars, comma-separated): the
-// Android app runs at https://localhost. CORS only stops other websites' pages from reading
+// Android app runs at https://localhost. The Stremio addon's addresses answer any origin
+// (OPEN_PREFIXES). CORS only stops other websites' pages from reading
 // responses in a browser; it isn't authentication (that's the session token, auth.js).
 //
 // Routes live in routes/*.js and register themselves with router.js's route().
@@ -22,12 +23,22 @@ import './routes/push.js';
 import './routes/admin.js';
 import './routes/friends.js';
 import './routes/feedback.js';
+import './routes/stremio.js';
 import { recordErrorLater } from './errors.js';
 
 export { API_PREFIX };
 
 export function isApiPath(pathname) {
   return pathname === API_PREFIX || pathname.startsWith(`${API_PREFIX}/`);
+}
+
+// Addresses any site may call: Stremio calls an addon from its own apps and from
+// web.stremio.com, and the addon protocol asks addons to answer every origin. They need no
+// session (the secret in the address stands for the account), so this opens nothing else.
+const OPEN_PREFIXES = [`${API_PREFIX}/stremio/`];
+
+function isOpenPath(pathname) {
+  return OPEN_PREFIXES.some(prefix => pathname.startsWith(prefix));
 }
 
 function allowedOrigins(env) {
@@ -40,6 +51,7 @@ function corsOrigin(request, env) {
   const origin = request.headers.get('Origin');
   if (!origin) return null;
   if (origin === new URL(request.url).origin) return origin;
+  if (isOpenPath(new URL(request.url).pathname)) return '*';
   return allowedOrigins(env).includes(origin) ? origin : null;
 }
 
@@ -47,7 +59,7 @@ function withCors(response, origin) {
   if (!origin) return response;
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.append('Vary', 'Origin');
+  if (origin !== '*') headers.append('Vary', 'Origin');
   headers.set('Access-Control-Expose-Headers', 'Retry-After');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

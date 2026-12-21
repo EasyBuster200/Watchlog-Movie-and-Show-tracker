@@ -1,7 +1,7 @@
 // Weekly housekeeping, run by the Cron Trigger before the backup (index.js): deletes expired
 // sessions and QR sign-in requests, rate-limit counters from windows that are over, the record of
 // notifications sent (push_log) after two weeks, and stored TMDB facts nobody has needed for a
-// month (notifications.js). Nothing here
+// month (notifications.js), and Stremio plays two weeks after they ended. Nothing here
 // is needed for correctness (expired rows are already refused when used); it keeps the
 // database, and so its backups, small.
 
@@ -9,6 +9,7 @@ const RATE_LIMIT_KEEP_SECONDS = 2 * 24 * 60 * 60; // longer than any rate-limit 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PUSH_LOG_KEEP_DAYS = 14;
 const TITLES_KEEP_DAYS = 30;
+const STREMIO_PLAYS_KEEP_DAYS = 14; // routes/stremio.js: what a play marked is kept in sync_records
 
 export async function runCleanup(env, now = new Date()) {
   const iso = now.toISOString();
@@ -23,6 +24,7 @@ export async function runCleanup(env, now = new Date()) {
     env.DB.prepare('DELETE FROM email_codes WHERE expires_at <= ?').bind(iso),
     env.DB.prepare('DELETE FROM email_changes WHERE undo_until <= ?').bind(iso),
     env.DB.prepare('DELETE FROM email_sends WHERE last_sent_at < ?').bind(ago(1)),
+    env.DB.prepare("DELETE FROM stremio_plays WHERE state IN ('done', 'in_progress') AND settled_at < ?").bind(ago(STREMIO_PLAYS_KEEP_DAYS)),
   ]);
   const changes = result => (result && result.meta && result.meta.changes) || 0;
   return { sessions: changes(sessions), qrLogins: changes(codes), rateLimits: changes(limits), pushLog: changes(pushLog), titles: changes(titles), emailCodes: changes(emailCodes) };

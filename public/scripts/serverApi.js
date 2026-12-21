@@ -482,6 +482,30 @@ const SHARE_SWITCHES = [
 ];
 
 // The share link for a username (the server sends /u/<name> to friends.html?add=<name>).
+// ---------- The Stremio addon (server/src/routes/stremio.js) ----------
+// { connected, createdAt?, lastEventAt?, manifestUrl?, recent? }. manifestUrl is the personal
+// addon link: anyone with it can add plays to this account, so it's only shown in Settings.
+function getStremioLink(profile) {
+  return accountRequest(profile, 'GET', '/v1/account/stremio');
+}
+
+// Makes the link, or a new one that replaces the old (the old stops working at once).
+function connectStremio(profile) {
+  return accountRequest(profile, 'POST', '/v1/account/stremio');
+}
+
+function disconnectStremio(profile) {
+  return accountRequest(profile, 'DELETE', '/v1/account/stremio');
+}
+
+// The addresses that open Stremio's install screen for the link: the Stremio app, and Stremio Web.
+function stremioInstallLinks(manifestUrl) {
+  return {
+    app: `stremio://${String(manifestUrl).replace(/^https?:\/\//, '')}`,
+    web: `https://web.stremio.com/#/addons?addon=${encodeURIComponent(manifestUrl)}`,
+  };
+}
+
 function friendShareLink(username) {
   const base = isNativeAppPlatform() ? PRODUCTION_SERVER_URL : window.location.origin;
   return `${base}/u/${encodeURIComponent(username)}`;
