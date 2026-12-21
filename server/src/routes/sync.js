@@ -94,6 +94,8 @@ route('POST', '/sync', async ({ request, env }) => {
   const reply = {
     cursor, changes: page.map(changeJson), more, accepted: changes.length, serverTime: new Date().toISOString(),
     tmdb: { mode: account.tmdbMode || 'shared', tokenSetAt: account.tmdbTokenSetAt || null },
+    // The account's @username (null = none yet: the app asks for one before going on).
+    username: account.username || null,
   };
   // Friends (routes/friends.js): requests waiting for this account (every device shows a banner)
   // and how many friends it has (pages only ask the server about friends when there are some).

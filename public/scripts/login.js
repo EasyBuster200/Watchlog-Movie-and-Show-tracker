@@ -567,6 +567,66 @@ function qrSignInBlock({ restore = null } = {}) {
 //                         the wait)
 //   closed                nothing: it says so
 // `upgrade` is an offline profile (from Settings) that becomes this account, keeping its library.
+// The @username field (Phase 4, decided with the user): checked as you type ("@ana is free" /
+// "taken"), optionally filled with a free suggestion from a name until it's edited by hand.
+// field.ensureFree() resolves the username when it's free (checking again), else null with the
+// reason shown under the field.
+const USERNAME_CHECK_MS = 400;
+function usernameField({ profile = null, initial = '' } = {}) {
+  const field = buildTextField({ label: 'Username', icon: 'user', placeholder: 'e.g. ana.silva', autocomplete: 'username', maxLength: 21, helper: 'Friends find you by it. Letters, numbers, dots and underscores.' });
+  field.input.spellcheck = false;
+  field.input.autocapitalize = 'none';
+  field.input.value = initial;
+  field.edited = Boolean(initial);
+  let timer = null;
+  let asked = 0;
+  const say = (message, ok = false) => {
+    field.setError(ok ? null : message);
+    if (ok) {
+      const hint = field.querySelector('.tt-field__hint');
+      hint.textContent = message;
+      hint.hidden = false;
+    }
+    field.classList.toggle('tt-field--ok', ok);
+  };
+  async function check({ quiet = false } = {}) {
+    const raw = field.input.value.trim();
+    const name = cleanUsername(raw);
+    const mine = ++asked;
+    if (!raw) { if (!quiet) say('Pick a username.'); else say(''); return null; }
+    if (!name) { say(USERNAME_HINT); return null; }
+    try {
+      const result = await checkUsername(name, profile);
+      if (mine !== asked) return null;
+      if (result.available) { say(`@${result.username} is free.`, true); return result.username; }
+      say(result.reason === 'invalid' ? USERNAME_HINT : `@${result.username} is taken. Try another.`);
+      return null;
+    } catch (err) {
+      if (mine !== asked) return null;
+      say(err.message || "Couldn't check it. Try again.");
+      return null;
+    }
+  }
+  field.input.addEventListener('input', () => {
+    field.edited = true;
+    field.classList.remove('tt-field--ok');
+    clearTimeout(timer);
+    timer = setTimeout(() => check({ quiet: true }), USERNAME_CHECK_MS);
+  });
+  // A free suggestion from a name, while the field hasn't been typed in.
+  let suggested = 0;
+  field.suggestFrom = async name => {
+    if (field.edited) return;
+    const mine = ++suggested;
+    const free = name ? await freeUsernameSuggestion(name, profile).catch(() => null) : null;
+    if (mine !== suggested || field.edited) return;
+    field.input.value = free || '';
+    if (free) say(`@${free} is free.`, true); else say('');
+  };
+  field.ensureFree = () => { clearTimeout(timer); return check(); };
+  return field;
+}
+
 async function renderCreate({ upgrade = null, values = null } = {}) {
   const upgrading = upgrade ? getProfiles().find(p => p.id === upgrade && !p.account) : null;
   authEl.appendChild(backButton(() => (upgrading ? openProfile(upgrading.id, 'settings.html') : show('home'))));
@@ -600,6 +660,12 @@ async function renderCreate({ upgrade = null, values = null } = {}) {
   if (upgrading) nameField.input.value = upgrading.displayName;
   if (values) nameField.input.value = values.displayName;
   form.appendChild(nameField);
+  const userField = usernameField({ initial: values && values.username ? values.username : '' });
+  form.appendChild(userField);
+  let nameTimer = null;
+  const suggest = () => { clearTimeout(nameTimer); nameTimer = setTimeout(() => userField.suggestFrom(nameField.input.value.trim()), USERNAME_CHECK_MS); };
+  nameField.input.addEventListener('input', suggest);
+  if (nameField.input.value.trim() && !userField.edited) suggest();
   const emailField = buildTextField({
     label: 'Email', type: 'email', icon: 'mail', placeholder: 'you@example.com', autocomplete: 'email', inputMode: 'email',
     helper: "You sign in with a code sent here. We'll send one now to check it.",
@@ -642,11 +708,14 @@ async function renderCreate({ upgrade = null, values = null } = {}) {
     error.show('');
     submit.disabled = true;
     try {
+      // The username first, so a taken one is caught before the email code is sent.
+      const username = await userField.ensureFree();
+      if (!username) return;
       const reply = await requestSignupCode(email, await passBotCheck(botSlot));
       show('create-code', {
         upgrade: upgrading ? upgrading.id : null,
         nextSendAt: reply && reply.nextSendAt,
-        form: { mode, displayName, email, inviteCode: inviteCode || null, note: noteField ? noteField.input.value.trim() : null },
+        form: { mode, displayName, username, email, inviteCode: inviteCode || null, note: noteField ? noteField.input.value.trim() : null },
       });
     } catch (err) {
       console.error('Sending the sign-up code failed:', err);
@@ -865,7 +934,7 @@ function renderCreateCode({ form: fields, upgrade = null, nextSendAt = null }) {
     error.show('');
     submit.disabled = true;
     try {
-      const created = await createOnlineAccount(fields.displayName, { email: fields.email, emailCode, inviteCode: fields.inviteCode, note: fields.note });
+      const created = await createOnlineAccount(fields.displayName, { email: fields.email, emailCode, username: fields.username, inviteCode: fields.inviteCode, note: fields.note });
       const upgrading = upgrade ? getProfiles().find(p => p.id === upgrade && !p.account) : null;
       const profile = upgrading || createProfile({ displayName: created.account.displayName, tmdbApiKey: null });
       linkProfileToAccount(profile.id, created);
@@ -873,6 +942,8 @@ function renderCreateCode({ form: fields, upgrade = null, nextSendAt = null }) {
     } catch (err) {
       console.error('Creating an account failed:', err);
       if (err.code === 'wrong_email_code') field.setError(err.message);
+      // Someone took it in the meantime: back to the form to pick another (the code still works).
+      else if (err.code === 'username_taken' || err.code === 'invalid_username') error.show(`${err.message} Go back and pick another username; this code still works for a few minutes.`);
       else error.show(err.message || 'Something went wrong. Try again.');
     } finally {
       submit.disabled = false;
@@ -947,6 +1018,48 @@ async function renderTmdbToken({ profileId, next = 'main.html' }) {
   authEl.appendChild(promptLine('Not now?', 'Switch profile', () => { clearActiveProfile(); show('home'); }));
 }
 
+// An online account made before usernames were required (Phase 4): it has to pick one before using
+// the app (decided with the user: nothing else on this screen). auth.js sends every page here.
+function renderUsername({ profileId, next = 'main.html' }) {
+  const profile = getProfiles().find(p => p.id === profileId);
+  if (!profile || !profile.account) { show('home'); return; }
+  const go = () => { setActiveProfileId(profileId); window.location.href = next; };
+  if (!needsUsername(profile)) { go(); return; }
+  authEl.appendChild(authHead({
+    title: 'Pick a username',
+    text: `Every Watchlog account has an @username now: friends find "${profile.account.displayName}" by it. You can change it later in Settings, once a day.`,
+    centred: true,
+  }));
+  const form = el('form', 'auth__form');
+  form.noValidate = true;
+  const field = usernameField({ profile });
+  form.appendChild(field);
+  field.suggestFrom(profile.account.displayName);
+  const error = errorLine();
+  form.appendChild(error);
+  const submit = button('Continue', 'primary', null, { type: 'submit' });
+  form.appendChild(submit);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    error.show('');
+    submit.disabled = true;
+    try {
+      const username = await field.ensureFree();
+      if (!username) return;
+      await setUsername(profile, username);
+      go();
+    } catch (err) {
+      if (err.code === 'signed_out') { removeSignedOutProfiles(); show('home'); return; }
+      if (err.code === 'username_taken' || err.code === 'invalid_username') field.setError(err.message);
+      else error.show(err.message || 'Something went wrong. Try again.');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  authEl.appendChild(form);
+  field.input.focus();
+}
+
 const SCREENS = {
   home: renderHome,
   offline: renderOfflineForm,
@@ -958,13 +1071,15 @@ const SCREENS = {
   'create-code': renderCreateCode,
   waiting: renderWaiting,
   'tmdb-token': renderTmdbToken,
+  username: renderUsername,
 };
 
 // Other pages can open a screen directly: ?screen=offline&profile=<id>&notice=token (a signed-out copy
 // that needs its own token), ?screen=signin (a signed-out profile), ?screen=create&upgrade=<id>
 // (Settings' "Make this an online account"), ?screen=waiting&profile=<id> (waiting for approval)
 // ?screen=pair (old Add a device links: Sign in now, where the QR is), or
-// ?screen=tmdb-token&profile=<id>&next=<page> (an account that has to add its own TMDB token).
+// ?screen=tmdb-token&profile=<id>&next=<page> (an account that has to add its own TMDB token), or
+// ?screen=username&profile=<id>&next=<page> (an account that has to pick an @username).
 // Online profiles the server signed out are removed first (serverApi.js).
 (function start() {
   removeSignedOutProfiles();
@@ -977,6 +1092,9 @@ const SCREENS = {
     const next = params.get('next') || 'main.html';
     // Only pages of this app (no "//" or scheme), so the link can't send anyone elsewhere.
     show('tmdb-token', { profileId: profileParam.id, next: /^[\w.-]+\.html(\?[^#]*)?$/.test(next) ? next : 'main.html' });
+  } else if (screen === 'username' && profileParam) {
+    const next = params.get('next') || 'main.html';
+    show('username', { profileId: profileParam.id, next: /^[\w.-]+\.html(\?[^#]*)?$/.test(next) ? next : 'main.html' });
   } else if (screen === 'waiting' && profileParam) {
     show('waiting', { profileId: profileParam.id });
   } else if (screen === 'create') {

@@ -28,6 +28,9 @@
 import { route, json, noContent, readJson, ApiError } from '../router.js';
 import { requireAuth, rateLimit, nowIso, BURST_LIMITS } from '../auth.js';
 import { notifyAccounts } from '../push.js';
+import { USERNAME_PATTERN, RESERVED_USERNAMES, normalizeUsername, usernameAvailability, INVALID_USERNAME, USERNAME_TAKEN } from '../usernames.js';
+
+export { USERNAME_PATTERN, normalizeUsername };
 
 const DAY = 24 * 3600;
 export const SHARE_KEYS = ['watched', 'watchlist', 'lists', 'favorites', 'activity', 'titles'];
@@ -37,13 +40,12 @@ const SHARE_COLUMNS = {
 };
 export const FRIEND_LIMITS = {
   requestsPerAccount: [30, DAY],
-  usernameChangesPerAccount: [10, DAY],
+  // Changing a username: once a day (decided with the user); picking the first one doesn't count.
+  usernameChangesPerAccount: [1, DAY],
   searchesPerMinute: [60, 60],
   maxFriends: 200,
 };
 export const SEARCH_LIMIT = 20;
-export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9_.]{2,19}$/;
-const RESERVED_USERNAMES = new Set(['admin', 'administrator', 'watchlog', 'support', 'help', 'owner', 'root', 'system', 'moderator', 'staff', 'official', 'me', 'you', 'null', 'undefined']);
 const WATCHLIST_SYNC_ID = 'watchlist';
 
 const limited = (env, key, [limit, seconds]) => rateLimit(env, key, limit, seconds);
@@ -51,12 +53,6 @@ const pair = (x, y) => (x < y ? [x, y] : [y, x]);
 const NO_SUCH_USER = () => new ApiError(404, 'no_such_user', 'Nobody has that username.');
 const NOT_FRIENDS = () => new ApiError(404, 'not_friends', "You're not friends with that account.");
 
-// "@Duarte.C " -> "duarte.c"; null when it can't be a username.
-export function normalizeUsername(input) {
-  if (typeof input !== 'string') return null;
-  const name = input.trim().replace(/^@/, '').toLowerCase();
-  return USERNAME_PATTERN.test(name) ? name : null;
-}
 
 const shareSelect = (alias = '') => SHARE_KEYS.map(k => `${alias}${SHARE_COLUMNS[k]} AS ${k}`).join(', ');
 
@@ -144,14 +140,27 @@ route('GET', '/friends', async ({ request, env }) => {
 route('PUT', '/friends/username', async ({ request, env }) => {
   const { account } = await requireAuth(request, env);
   const body = await readJson(request);
-  const username = normalizeUsername(body.username);
-  if (!username) throw new ApiError(400, 'invalid_username', 'Use 3 to 20 letters, numbers, dots or underscores, starting with a letter or number.');
-  if (RESERVED_USERNAMES.has(username)) throw new ApiError(409, 'username_taken', 'That username is taken. Try another.');
-  await limited(env, `username:account:${account.id}`, FRIEND_LIMITS.usernameChangesPerAccount);
+  const check = await usernameAvailability(env, body.username, { exceptAccountId: account.id });
+  if (check.reason === 'invalid') throw INVALID_USERNAME();
+  if (!check.available) throw USERNAME_TAKEN();
+  const username = check.username;
+  const current = (await env.DB.prepare('SELECT username FROM accounts WHERE id = ?').bind(account.id).first() || {}).username || null;
+  if (current === username) return json({ username });
+  // A change (not the first pick) is once a day; a refused or unchanged name doesn't use it up.
+  if (current) {
+    try {
+      await limited(env, `username:account:${account.id}`, FRIEND_LIMITS.usernameChangesPerAccount);
+    } catch (error) {
+      if (error && error.status === 429) {
+        throw new ApiError(429, 'username_change_wait', 'You can change your username once a day. Try again tomorrow.', { retryAfter: error.extra && error.extra.retryAfter });
+      }
+      throw error;
+    }
+  }
   try {
     await env.DB.prepare('UPDATE accounts SET username = ? WHERE id = ?').bind(username, account.id).run();
   } catch (error) {
-    if (/UNIQUE/i.test(String(error && error.message))) throw new ApiError(409, 'username_taken', 'That username is taken. Try another.');
+    if (/UNIQUE/i.test(String(error && error.message))) throw USERNAME_TAKEN();
     throw error;
   }
   return json({ username });

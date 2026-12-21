@@ -139,6 +139,8 @@ function linkProfileToAccount(profileId, signIn) {
     // When this device last fetched the account's own TMDB token (null: never), compared with
     // the sync reply's tokenSetAt (noteTmdbMode in sync.js).
     tmdbTokenSetAt: sameAccount ? existing.tmdbTokenSetAt || null : null,
+    // The @username (null: none yet, so the app asks for one; left out by servers from before Phase 4).
+    username: 'username' in signIn.account ? signIn.account.username : (sameAccount ? existing.username : undefined),
     linkedAt: sameAccount && existing.linkedAt ? existing.linkedAt : new Date().toISOString(),
   };
   return updateProfile(profileId, { account });
@@ -356,8 +358,8 @@ async function passBotCheck(slot) {
 
 // Step 2: the account, with the code from the email. `inviteCode` lets the person straight in;
 // `note` tells the owner who's asking (approval mode).
-function createOnlineAccount(displayName, { email, emailCode, inviteCode = null, note = null } = {}) {
-  const body = { displayName, deviceName: guessDeviceName(), email, emailCode };
+function createOnlineAccount(displayName, { email, emailCode, username, inviteCode = null, note = null } = {}) {
+  const body = { displayName, deviceName: guessDeviceName(), email, emailCode, username };
   if (inviteCode) body.inviteCode = inviteCode;
   if (note) body.note = note;
   return serverRequest('POST', '/v1/accounts', { body });
@@ -444,6 +446,7 @@ async function refreshOnlineAccount(profile) {
   updateAccountFields(profile.id, {
     displayName: data.account.displayName, status: data.account.status || 'active', isAdmin: Boolean(data.isAdmin),
     email: data.account.email || null, tmdbMode: data.account.tmdbMode || 'shared',
+    ...('username' in data.account ? { username: data.account.username } : {}),
   });
   return data;
 }
@@ -516,8 +519,56 @@ function getFriends(profile) {
   return accountRequest(profile, 'GET', '/v1/friends');
 }
 
-function setUsername(profile, username) {
-  return accountRequest(profile, 'PUT', '/v1/friends/username', { username });
+async function setUsername(profile, username) {
+  const data = await accountRequest(profile, 'PUT', '/v1/friends/username', { username });
+  updateAccountFields(profile.id, { username: data.username });
+  return data;
+}
+
+// ---------- Usernames (Phase 4, decided with the user) ----------
+// Every online account has an @username: picked at sign-up (with a suggestion from the name,
+// checked as you type), and an account from before must pick one before using the app
+// (needsUsername; auth.js sends it to the picker's username screen). Changing it is once a day.
+const USERNAME_RULE = /^[a-z0-9][a-z0-9_.]{2,19}$/;
+const USERNAME_HINT = 'Use 3 to 20 letters, numbers, dots or underscores, starting with a letter or number.';
+
+// "@Ana.Silva " -> "ana.silva", or null when it can't be one.
+function cleanUsername(input) {
+  const name = String(input || '').trim().replace(/^@/, '').toLowerCase();
+  return USERNAME_RULE.test(name) ? name : null;
+}
+
+// A username made from a name: "Duarte Cruz" -> "duarte.cruz", "Zoë" -> "zoe"; null if too short.
+function suggestUsername(displayName) {
+  const base = String(displayName || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+    .replace(/\s+/g, '.').replace(/[^a-z0-9_.]/g, '').replace(/[._]{2,}/g, '.').replace(/^[._]+/, '')
+    .slice(0, 20).replace(/[._]+$/, '');
+  return USERNAME_RULE.test(base) ? base : null;
+}
+
+// Whether a username is free: { username, available, reason: null | 'invalid' | 'reserved' | 'taken' }.
+// Signed in (`profile`), your own counts as free.
+function checkUsername(name, profile = null) {
+  const token = profile && isSignedIn(profile) ? profile.account.sessionToken : undefined;
+  return serverRequest('GET', `/v1/usernames/${encodeURIComponent(String(name).trim().replace(/^@/, ''))}`, { token });
+}
+
+// The suggestion from a name that's free: the name, else with 2 to 5 after it. Null if none is.
+async function freeUsernameSuggestion(displayName, profile = null) {
+  const base = suggestUsername(displayName);
+  if (!base) return null;
+  const candidates = [base, ...[2, 3, 4, 5].map(n => `${base.slice(0, 20 - String(n).length).replace(/[._]+$/, '')}${n}`)];
+  for (const candidate of candidates) {
+    const result = await checkUsername(candidate, profile);
+    if (result.available) return result.username;
+  }
+  return null;
+}
+
+// An online account from before usernames were required, that has to pick one now. `username`
+// is null once the server said there's none (undefined = not known yet, so nothing is asked).
+function needsUsername(profile) {
+  return Boolean(profile && profile.account && isSignedIn(profile) && !isPendingAccount(profile) && profile.account.username === null);
 }
 
 // { profilePublic?, share?: { watched, watchlist, lists, favorites, activity, titles } } (any of them).

@@ -464,3 +464,63 @@ test('QR sign-in: the new device asks for a code and checks on it; the phone rea
   assert.equal(app.serverRequests.at(-1).headers.Authorization, 'Bearer token-1');
   assert.equal((await app.call('pollQrLogin', made)).status, 'approved');
 });
+
+// ---------- Usernames (Phase 4) ----------
+
+test('a username is suggested from the name, and cleaned up like the server does', async () => {
+  const app = createApp();
+  const suggest = name => app.call('suggestUsername', name);
+  assert.equal(await suggest('Duarte Cruz'), 'duarte.cruz');
+  assert.equal(await suggest('  Zoë  Ann-Marie '), 'zoe.annmarie', 'accents dropped, spaces become one dot');
+  assert.equal(await suggest('José da Silva Pereira Santos'), 'jose.da.silva.pereir', 'at most 20 characters');
+  assert.equal(await suggest('Zé'), null, 'too short for a username');
+  assert.equal(await suggest('...'), null);
+  assert.equal(await app.call('cleanUsername', '@Ana.Silva '), 'ana.silva');
+  assert.equal(await app.call('cleanUsername', 'a b'), null);
+});
+
+test('the free suggestion skips taken names; the check sends the session when signed in', async () => {
+  const taken = new Set(['duarte.cruz', 'duarte.cruz2']);
+  const app = createApp({
+    server: fakeServer({
+      ...Object.fromEntries(['duarte.cruz', 'duarte.cruz2', 'duarte.cruz3'].map(n => [`GET /v1/usernames/${n}`, { body: { username: n, available: !taken.has(n), reason: taken.has(n) ? 'taken' : null } }])),
+      'POST /v1/accounts': req => signInReply({ account: { id: 'acc-1', displayName: 'Duarte', username: req.body.username } }),
+    }),
+  });
+  assert.equal(await app.run("freeUsernameSuggestion('Duarte Cruz')"), 'duarte.cruz3');
+  assert.equal(app.serverRequests.at(-1).headers.Authorization, undefined, 'no session before signing up');
+
+  const created = await app.run("createOnlineAccount('Duarte', { email: 'd@example.com', emailCode: '123456', username: 'duarte.cruz3' })");
+  assert.equal(app.serverRequests.at(-1).body.username, 'duarte.cruz3', 'sign-up sends the username');
+  const id = app.run('getActiveProfileId()');
+  app.context.__created = created;
+  app.run(`linkProfileToAccount('${id}', __created)`);
+  assert.equal(activeAccount(app).username, 'duarte.cruz3');
+});
+
+test('an account without a username has to pick one; one from an older server is left alone', async () => {
+  let username = null;
+  const app = createApp({
+    server: fakeServer({
+      'PUT /v1/friends/username': req => { username = req.body.username; return { body: { username } }; },
+      'POST /v1/sync': () => ({ body: { cursor: 0, changes: [], more: false, accepted: 0, serverTime: new Date().toISOString(), username } }),
+    }),
+  });
+  const id = app.run('getActiveProfileId()');
+  app.run(`linkProfileToAccount('${id}', ${JSON.stringify(signInReply().body)})`);
+  assert.equal(activeAccount(app).username, undefined, 'an older server says nothing: not asked');
+  assert.equal(app.run('needsUsername(getActiveProfile())'), false);
+
+  await app.run('syncNow()');
+  assert.equal(activeAccount(app).username, null, 'the sync says there is none');
+  assert.equal(app.run('needsUsername(getActiveProfile())'), true);
+
+  await app.run("setUsername(getActiveProfile(), 'ana.silva')");
+  assert.equal(activeAccount(app).username, 'ana.silva');
+  assert.equal(app.run('needsUsername(getActiveProfile())'), false);
+  await app.run('syncNow()');
+  assert.equal(activeAccount(app).username, 'ana.silva');
+
+  app.run(`updateAccountFields('${id}', { username: null, status: 'pending' })`);
+  assert.equal(app.run('needsUsername(getActiveProfile())'), false, 'a request still waiting for approval is not asked yet');
+});
