@@ -1028,33 +1028,44 @@ route('GET', '/api/watched/shows/upcoming', async () => {
 // last aired episode's season when that episode aired on or after `from` (so a finale earlier
 // this week is there even when nothing else is announced). Each episode says whether it's
 // `watched` and its TMDB `episodeType` ('finale', 'mid_season', ...), for the week strip's
-// badges and eye toggles.
+// badges and eye toggles. ?to=YYYY-MM-DD (with or without from; the laptop airing calendar
+// asks for a whole month grid) lists only episodes up to that day, and reads every season airing
+// in the range instead (seasonsAiringBetween), so past months fill in too.
 route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
   const db = await getDb();
   const groups = await groupWatchedShows(db);
+  const isDay = v => Boolean(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
   const requested = searchParams && searchParams.get('from');
-  const today = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : localDateString(new Date());
+  const today = isDay(requested) ? requested : localDateString(new Date());
+  const toParam = searchParams && searchParams.get('to');
+  const until = isDay(toParam) && toParam >= today ? toParam : null;
 
   const perShow = await Promise.all(groups.map(async group => {
     const show = await fetchLocalTmdb(`/tv/${group.showId}`);
     if (!show) return [];
     const next = show.next_episode_to_air;
     const last = show.last_episode_to_air;
-    const recentLast = requested && last && last.air_date && last.air_date >= today ? last : null;
-    if (!next && !recentLast) return [];
-    const fromSeason = Math.min(...[next, recentLast].filter(Boolean).map(e => e.season_number));
     const watchedKeys = new Set(group.rows.map(r => r.key));
-    const seasonNumbers = (show.seasons || [])
-      .map(s => s.season_number)
-      .filter(n => n >= fromSeason);
-    if (!seasonNumbers.includes(fromSeason)) seasonNumbers.push(fromSeason);
+    let seasonNumbers;
+    if (until) {
+      seasonNumbers = seasonsAiringBetween(show, today, until);
+      if (!seasonNumbers.length) return [];
+    } else {
+      const recentLast = requested && last && last.air_date && last.air_date >= today ? last : null;
+      if (!next && !recentLast) return [];
+      const fromSeason = Math.min(...[next, recentLast].filter(Boolean).map(e => e.season_number));
+      seasonNumbers = (show.seasons || [])
+        .map(s => s.season_number)
+        .filter(n => n >= fromSeason);
+      if (!seasonNumbers.includes(fromSeason)) seasonNumbers.push(fromSeason);
+    }
 
     const seasons = await Promise.all(seasonNumbers.map(n => fetchLocalTmdb(`/tv/${group.showId}/season/${n}`)));
     const summary = { ...summaryFromTmdbData(group.showId, 'tv', show), backdropPath: show.backdrop_path || null };
     const episodes = [];
     seasons.forEach((season, i) => {
       ((season && season.episodes) || []).forEach(ep => {
-        if (!ep.air_date || ep.air_date < today) return;
+        if (!ep.air_date || ep.air_date < today || (until && ep.air_date > until)) return;
         episodes.push({
           ...summary,
           seasonNumber: seasonNumbers[i],
@@ -1070,7 +1081,7 @@ route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
 
     // Fallback: TMDB sometimes lists next_episode_to_air before the season's episode list has it.
     const listed = next && episodes.some(e => e.seasonNumber === next.season_number && e.episodeNumber === next.episode_number);
-    if (next && !listed && next.air_date && next.air_date >= today) {
+    if (next && !listed && next.air_date && next.air_date >= today && (!until || next.air_date <= until)) {
       episodes.push({
         ...summary,
         seasonNumber: next.season_number,
@@ -1093,6 +1104,31 @@ route('GET', '/api/watched/shows/schedule', async (params, searchParams) => {
       || a.episodeNumber - b.episodeNumber);
   return jsonResponse(schedule);
 });
+
+// The seasons of a show (specials left out) with episodes that can air between `from` and `to`
+// (YYYY-MM-DD, inclusive), for the schedule's ?to=: a season runs from its own air date until the
+// next season's, and an undated season only counts when it holds the next episode.
+function seasonsAiringBetween(show, from, to) {
+  const next = show.next_episode_to_air;
+  const seasons = (show.seasons || [])
+    .filter(s => s.season_number > 0)
+    .sort((a, b) => a.season_number - b.season_number);
+  const numbers = [];
+  seasons.forEach((season, i) => {
+    const start = season.air_date;
+    const following = seasons.slice(i + 1).find(s => s.air_date);
+    const end = following ? following.air_date : null;
+    if (!start) {
+      if (next && next.season_number === season.season_number) numbers.push(season.season_number);
+      return;
+    }
+    if (start <= to && (!end || end > from)) numbers.push(season.season_number);
+  });
+  if (next && next.air_date && next.air_date >= from && next.air_date <= to && !numbers.includes(next.season_number)) {
+    numbers.push(next.season_number);
+  }
+  return numbers;
+}
 
 function mediaKey(mediaType, tmdbId) {
   return `${mediaType}:${Number(tmdbId)}`;
@@ -1214,6 +1250,7 @@ async function allWatches(db) {
 // Your watch history, newest first (Profile's timeline and timeline.html, decided with the user):
 // every first watch and rewatch as an entry, a page at a time (?offset=&limit=, at most
 // TIMELINE_PAGE_MAX). Movies carry their saved title and poster; shows are looked up by the page.
+// A rewatch carries `watch`, which watch of that movie or episode it is (2 for the first rewatch).
 // Grouping (per day, a show's episodes per day) is watchTimeline.js's groupWatchTimeline, shared
 // with a friend's timeline from the server. Rewatches whose first watch is gone are left out.
 const TIMELINE_PAGE_MAX = 500;
@@ -1226,14 +1263,22 @@ route('GET', '/api/timeline', async (params, searchParams) => {
   ]);
   const movieIds = new Set(movies.map(m => m.tmdbId));
   const episodeKeys = new Set(episodes.map(e => e.key));
+  // Which watch a rewatch is: 2 for the first rewatch of that movie or episode, 3 for the next...
+  const byTarget = new Map();
+  rewatches.forEach(r => {
+    if (!byTarget.has(r.target)) byTarget.set(r.target, []);
+    byTarget.get(r.target).push(r);
+  });
+  const watchNumber = r => 1 + byTarget.get(r.target).filter(o => String(o.watchedAt) < String(r.watchedAt)
+    || (String(o.watchedAt) === String(r.watchedAt) && String(o.id) <= String(r.id))).length;
   const entries = [
     ...movies.map(m => ({ mediaType: 'movie', tmdbId: m.tmdbId, watchedAt: m.watchedAt, title: m.title || null, posterPath: m.posterPath || null })),
     ...episodes.map(e => ({ mediaType: 'tv', tmdbId: e.showId, seasonNumber: e.seasonNumber, episodeNumber: e.episodeNumber, watchedAt: e.watchedAt })),
     ...rewatches
       .filter(r => (r.mediaType === 'movie' ? movieIds.has(r.tmdbId) : episodeKeys.has(`${r.tmdbId}:${r.seasonNumber}:${r.episodeNumber}`)))
       .map(r => (r.mediaType === 'movie'
-        ? { mediaType: 'movie', tmdbId: r.tmdbId, watchedAt: r.watchedAt, title: r.title || null, posterPath: r.posterPath || null, rewatched: true }
-        : { mediaType: 'tv', tmdbId: r.tmdbId, seasonNumber: r.seasonNumber, episodeNumber: r.episodeNumber, watchedAt: r.watchedAt, rewatched: true })),
+        ? { mediaType: 'movie', tmdbId: r.tmdbId, watchedAt: r.watchedAt, title: r.title || null, posterPath: r.posterPath || null, rewatched: true, watch: watchNumber(r) }
+        : { mediaType: 'tv', tmdbId: r.tmdbId, seasonNumber: r.seasonNumber, episodeNumber: r.episodeNumber, watchedAt: r.watchedAt, rewatched: true, watch: watchNumber(r) })),
   ].filter(e => e.watchedAt).sort(compareTimelineEntries);
   const offset = Math.max(0, Number(searchParams.get('offset')) || 0);
   const limit = Math.min(TIMELINE_PAGE_MAX, Math.max(1, Number(searchParams.get('limit')) || 200));

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airing calendar (browser)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tvtracker/tokens.css">
+<link rel="stylesheet" href="ds/tvtracker/components/bundle.css">
+<script src="ds/tvtracker/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0d0e13}
+a{color:var(--accent-text)}a:hover{color:var(--text-primary)}
+.wrap{width:100%;max-width:1360px;margin:0 auto;padding:0 40px;box-sizing:border-box}
+.sec-h h2 + .arrows{margin-left:auto}
+.eps > .tt-eprow:first-child,.eps > :first-child > .tt-eprow{border-top:0}
+.sec{display:flex;flex-direction:column;gap:16px}
+.sec-h{display:flex;align-items:center;gap:16px}
+.sec-h h2{margin:0;font-size:22px;line-height:30px;font-weight:600}
+.sec-h .more{margin-left:auto;font-size:14px;font-weight:500;text-decoration:none;color:var(--text-secondary)}
+.sec-h .more:hover{color:var(--text-primary)}
+.arrows{display:flex;gap:8px}
+.arrow{width:36px;height:36px;border-radius:999px;border:1px solid var(--border-subtle);background:transparent;color:var(--text-primary);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.arrow:hover{border-color:var(--border-strong)}
+.arrow[aria-disabled="true"]{color:var(--text-muted);opacity:.5;cursor:default}
+.prow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:20px}
+.prow > *{min-width:0}
+.hero-bd{position:absolute;inset:0;background:radial-gradient(120% 90% at 78% 20%, #3a2a3a 0%, #1f1c28 45%, #13141b 75%)}
+.hero-bd::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg, var(--bg-page) 0%, rgba(13,14,19,.85) 38%, rgba(13,14,19,.2) 70%, rgba(13,14,19,.35) 100%),linear-gradient(0deg, var(--bg-page) 0%, rgba(13,14,19,0) 45%)}
+.bd-label{position:absolute;right:40px;top:24px;font-size:12px;color:var(--text-muted);z-index:1}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text)}
+a.tt-btn{text-decoration:none}
+a.tt-btn--primary,a.tt-btn--primary:hover{color:var(--on-accent)}
+a.tt-btn--secondary,a.tt-btn--secondary:hover{color:var(--text-primary)}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--border-subtle)}
+.tab{position:relative;padding:14px 12px;font-family:var(--font-sans);font-size:14px;font-weight:500;color:var(--text-secondary);text-decoration:none;background:none;border:0;cursor:pointer}
+.tab:hover{color:var(--text-primary)}
+.tab--on{color:var(--text-primary)}
+.tab--on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent-mark)}
+.card{background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg)}
+.star{display:inline-flex;align-items:center;gap:4px;color:var(--text-primary);font-weight:500}
+.cnav{display:flex;align-items:center;gap:8px}
+.cbtn{width:40px;height:40px;border-radius:var(--radius-md);border:1px solid var(--border-subtle);background:transparent;color:var(--text-primary);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cbtn:hover{border-color:var(--border-strong)}
+.ctoday{height:40px;padding:0 16px;border-radius:var(--radius-md);border:1px solid var(--border-subtle);background:transparent;color:var(--text-primary);font-family:var(--font-sans);font-size:13px;font-weight:600;cursor:pointer}
+.cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-left:1px solid var(--border-subtle);border-top:1px solid var(--border-subtle);border-radius:var(--radius-lg);overflow:hidden;background:var(--bg-card)}
+.cdow{padding:10px 12px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);background:var(--bg-surface)}
+.cday{position:relative;min-height:124px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;border:0;border-right:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);background:transparent;text-align:left;font-family:var(--font-sans);color:var(--text-primary);cursor:pointer}
+.cday:hover{background:var(--bg-raised)}
+.cday--out{background:var(--bg-surface)}
+.cday--out .cday__num{color:var(--text-muted);opacity:.6}
+.cday--sel{box-shadow:inset 0 0 0 2px var(--accent-mark)}
+.cday__num{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:999px;font-size:13px;font-weight:600;color:var(--text-secondary);margin-bottom:2px}
+.cday__num--today{background:var(--accent);color:var(--on-accent)}
+.cchip{display:flex;align-items:center;gap:6px;min-width:0;padding:3px 7px;border-radius:6px;background:var(--bg-raised);font-size:12px;line-height:16px;font-weight:500;color:var(--text-primary);border-left:3px solid transparent}
+.cchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cchip b{font-weight:500;color:var(--text-muted);flex-shrink:0}
+.cchip--todo{border-left-color:var(--accent-mark)}
+.cchip--done{background:transparent;color:var(--text-muted)}
+.cchip--done span{text-decoration:line-through}
+.cchip--tag{background:var(--accent-subtle)}
+.cmore{font-size:12px;font-weight:500;color:var(--accent-text);padding:0 7px}
+.cday:focus-visible,.cbtn:focus-visible,.ctoday:focus-visible{outline:2px solid var(--accent-text);outline-offset:-2px}
+.crow{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--border-subtle)}
+.crow--todo .crow__title::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-radius:999px;background:var(--accent-mark);vertical-align:middle}
+.legend{display:flex;gap:18px;font-size:12px;color:var(--text-muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+</helmet>
+<div class="tt-root" style="min-height: 100vh; background: var(--bg-page); color: var(--text-primary); font-family: var(--font-sans); display: flex; flex-direction: column">
+  <x-import component-from-global-scope="TVTracker.TopNav" active="home" hrefs="{{hrefs}}"></x-import>
+  <main style="flex-grow: 1; display: flex; flex-direction: column; gap: 56px; padding-bottom: 72px">
+    <div class="wrap" style="padding-top: 32px; display: flex; flex-direction: column; gap: 24px">
+      <header style="display: flex; align-items: flex-end; gap: 20px">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <nav class="crumb" aria-label="Breadcrumb" style="font-size: 13px; color: var(--text-secondary)"><a href="WebHome.dc.html" style="color: var(--text-secondary); text-decoration: none">Home</a> <span style="color: var(--text-muted)">/</span> <span style="color: var(--text-primary)">Airing calendar</span></nav>
+          <h1 style="margin: 0; font-size: 36px; line-height: 44px; font-weight: 600">Airing calendar</h1>
+          <span style="font-size: 14px; color: var(--text-secondary)">{{lead}}</span>
+        </div>
+        <div style="margin-left: auto; display: flex; align-items: center; gap: 16px">
+          <x-import component-from-global-scope="TVTracker.SegmentedControl" label="Show" options="{{filters}}" value="{{filter}}" on-change="{{setFilter}}"></x-import>
+          <div class="cnav">
+            <button type="button" class="ctoday" onClick="{{goToday}}">Today</button>
+            <button type="button" class="cbtn" onClick="{{prev}}" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+            <span style="min-width: 150px; text-align: center; font-size: 17px; font-weight: 600">{{monthLabel}}</span>
+            <button type="button" class="cbtn" onClick="{{next}}" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+          </div>
+        </div>
+      </header>
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 32px; align-items: start">
+        <div style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+          <div class="cgrid" role="grid" aria-label="{{monthLabel}}">
+            <sc-for list="{{dows}}" as="w" hint-placeholder-count="7"><div class="cdow" role="columnheader">{{w}}</div></sc-for>
+            <sc-for list="{{weeks}}" as="wk" hint-placeholder-count="5">
+              <sc-for list="{{wk.days}}" as="d" hint-placeholder-count="7">
+                <button type="button" class="{{d.cls}}" onClick="{{d.pick}}" aria-label="{{d.label}}">
+                  <span class="{{d.numCls}}">{{d.num}}</span>
+                  <sc-for list="{{d.chips}}" as="c" hint-placeholder-count="1"><span class="{{c.cls}}" title="{{c.label}}"><span>{{c.label}}</span></span></sc-for>
+                  <sc-if value="{{d.more}}" hint-placeholder-val="{{false}}"><span class="cmore">{{d.moreLabel}}</span></sc-if>
+                </button>
+              </sc-for>
+            </sc-for>
+          </div>
+          <div class="legend"><span><i style="background: var(--bg-raised); box-shadow: inset 3px 0 0 var(--accent-mark)"></i>Aired, not watched</span><span><i style="background: var(--accent-subtle)"></i>Premiere or finale</span><span><i style="border: 1px solid var(--border-strong)"></i>Watched</span></div>
+        </div>
+        <aside style="display: flex; flex-direction: column; gap: 24px">
+          <section class="card" style="padding: 20px; display: flex; flex-direction: column">
+            <div style="display: flex; flex-direction: column; gap: 2px; padding-bottom: 14px"><h2 style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">{{selTitle}}</h2><span style="font-size: 13px; color: var(--text-secondary)">{{selSub}}</span></div>
+            <sc-if value="{{noDay}}" hint-placeholder-val="{{false}}"><p style="margin: 0; padding: 14px 0 0; border-top: 1px solid var(--border-subtle); font-size: 14px; color: var(--text-muted)">None of your shows air this day.</p></sc-if>
+            <sc-for list="{{dayEps}}" as="e" hint-placeholder-count="2">
+              <div class="{{e.todo}}">
+                <a href="{{e.href}}" style="flex-shrink: 0; text-decoration: none"><x-import component-from-global-scope="TVTracker.PosterArt" title="{{e.show}}" width="{{52}}"></x-import></a>
+                <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+                  <span class="crow__title" style="font-size: 14px; font-weight: 600">{{e.show}}</span>
+                  <span style="font-size: 12px; line-height: 17px; color: var(--text-secondary)">{{e.ep}}</span>
+                  <span style="font-size: 12px; color: var(--text-muted)">{{e.when}}</span>
+                  </div>
+                <sc-if value="{{e.aired}}" hint-placeholder-val="{{false}}"><button type="button" class="{{e.check}}" aria-pressed="{{e.checkAttr}}" aria-label="{{e.checkLabel}}" onClick="{{e.toggle}}" style="position: static; flex-shrink: 0"><x-import component-from-global-scope="TVTracker.Icon" name="eye" size="{{18}}" filled="{{e.watched}}"></x-import></button></sc-if>
+              </div>
+            </sc-for>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 10px">
+            <h2 style="margin: 0; font-size: 16px; font-weight: 600">Coming up next</h2>
+            <sc-for list="{{after}}" as="a" hint-placeholder-count="5">
+              <div style="display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border-subtle); font-size: 13px"><span style="flex: 1; min-width: 0; color: var(--text-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{a.show}} <span style="color: var(--text-muted); font-weight: 400">{{a.ep}}</span></span><span style="color: var(--text-secondary); white-space: nowrap">{{a.when}}</span></div>
+            </sc-for>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
+  <x-import component-from-global-scope="TVTracker.SiteFooter" hrefs="{{hrefs}}"></x-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1420}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { watched: {}, month: '2026-11', sel: '2026-11-19', filter: 'All episodes' };
+  }
+  renderVals() {
+    const TODAY = '2026-11-19';
+    const add = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const weekly = (show, start, season, firstEp, count, time, names, extra) => Array.from({ length: count }, (_, i) => Object.assign({ show, date: add(start, 7 * i), s: season, e: firstEp + i, time, name: (names || [])[i] || '' }, (extra || {})[i] || {}));
+    const ALL = [].concat(
+      weekly('Lupin', '2026-11-03', 3, 5, 5, '20:00', ['The Gala', 'Old Debts', 'The Heist', 'Trust', 'Gentleman'], { 4: { tag: 'Finale' } }),
+      weekly('Night Shift', '2026-11-05', 2, 1, 6, '21:00', ['Intake', 'Codes', 'Double Shift', 'Blackout', 'Handover', 'Dawn']),
+      weekly('Harbour Lights', '2026-11-25', 2, 6, 4, '21:00', ['Chapter Six', 'Chapter Seven', 'Chapter Eight', 'Chapter Nine'], { 3: { tag: 'Finale' } }),
+      weekly('The Long Winter', '2026-11-21', 3, 1, 4, '22:00', ['Thaw', 'Frost Line', 'White Out', 'Ice Road'], { 0: { tag: 'Premiere' } }),
+      weekly('Doctor Who', '2026-11-01', 2, 3, 3, '19:00', ['The Library', 'Echoes', 'Timeless']),
+      weekly('Saltwater', '2026-11-13', 1, 7, 3, '20:00', ['Riptide', 'Breakwater', 'Low Water']),
+      weekly('Northbound', '2026-11-20', 2, 2, 3, '21:00', ['Border', 'Signal', 'Arrival']),
+      [{ show: 'Glasshouse', date: '2026-11-20', s: 1, e: 5, time: '21:00', name: 'Panes' },
+       { show: 'Low Tide', date: '2026-11-20', s: 3, e: 1, time: '22:00', name: 'Return', tag: 'Premiere' },
+       { show: 'Second Act', date: '2026-11-20', s: 1, e: 10, time: '22:30', name: 'Curtain', tag: 'Finale' }]
+    ).map((x) => Object.assign(x, { id: x.show + ':' + x.s + ':' + x.e, epLabel: 'S' + x.s + ' · E' + x.e + (x.name ? ' · ' + x.name : '') }))
+     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+    const TODO = { 'Lupin:3:7': true, 'Saltwater:1:7': true };
+    const isAired = (x) => x.date < TODAY;
+    const isWatched = (x) => isAired(x) && (this.state.watched[x.id] != null ? this.state.watched[x.id] : !TODO[x.id]);
+    const toggle = (x) => (v) => this.setState({ watched: Object.assign({}, this.state.watched, { [x.id]: typeof v === 'boolean' ? v : !isWatched(x) }) });
+    const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const dObj = (iso) => new Date(iso + 'T12:00:00Z');
+
+    const [Y, M] = this.state.month.split('-').map(Number);
+    const first = new Date(Date.UTC(Y, M - 1, 1, 12));
+    const startOffset = (first.getUTCDay() + 6) % 7;
+    const gridStart = add(first.toISOString().slice(0, 10), -startOffset);
+    const onlyTodo = this.state.filter === 'Not watched';
+    const visible = (x) => !onlyTodo || !isWatched(x);
+    const chipOf = (x) => {
+      const aired = isAired(x), w = aired && isWatched(x);
+      return { label: x.show, time: x.time, tag: x.tag || '', cls: 'cchip' + (w ? ' cchip--done' : aired ? ' cchip--todo' : '') + (x.tag ? ' cchip--tag' : '') };
+    };
+    const weeks = [];
+    for (let w = 0; w < 6; w++) {
+      const days = [];
+      for (let i = 0; i < 7; i++) {
+        const iso = add(gridStart, w * 7 + i), d = dObj(iso);
+        const eps = ALL.filter((x) => x.date === iso && visible(x));
+        const inMonth = d.getUTCMonth() === M - 1;
+        days.push({
+          num: String(d.getUTCDate()),
+          cls: 'cday' + (inMonth ? '' : ' cday--out') + (iso === this.state.sel ? ' cday--sel' : '') + (iso < TODAY ? ' cday--past' : ''),
+          numCls: 'cday__num' + (iso === TODAY ? ' cday__num--today' : ''),
+          label: DOWL[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + ', ' + (eps.length ? eps.length + (eps.length === 1 ? ' episode' : ' episodes') : 'nothing airing'),
+          chips: eps.slice(0, eps.length > 3 ? 2 : 3).map(chipOf),
+          more: eps.length > 3, moreLabel: '+' + (eps.length - 2) + ' more',
+          pick: () => this.setState({ sel: iso, month: iso.slice(0, 7) })
+        });
+      }
+      if (w === 5 && days.every((d) => d.cls.indexOf('cday--out') >= 0)) break;
+      weeks.push({ days });
+    }
+    const selD = dObj(this.state.sel);
+    const dayEps = ALL.filter((x) => x.date === this.state.sel && visible(x));
+    const row = (x) => {
+      const aired = isAired(x), w = aired && isWatched(x);
+      return { show: x.show, ep: x.epLabel, when: [x.tag, aired ? 'Aired' : x.date === TODAY ? 'Today' : ''].filter(Boolean).join(' · '), aired, watched: w, check: 'tt-toggle tt-toggle--watch' + (w ? ' tt-toggle--on' : ''), checkLabel: (w ? 'Unmark ' : 'Mark ') + x.show + ' ' + 'S' + x.s + ' E' + x.e + ' as watched', checkAttr: String(w), toggle: toggle(x), todo: aired && !w ? 'crow crow--todo' : 'crow', href: x.show === 'Harbour Lights' ? 'WebShow.dc.html' : '#' };
+    };
+    const after = ALL.filter((x) => x.date > this.state.sel && x.date >= TODAY).slice(0, 5).map((x) => { const d = dObj(x.date); return { show: x.show, ep: 'S' + x.s + ' · E' + x.e, when: DOW[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON[d.getUTCMonth()].slice(0, 3) }; });
+    const nShows = new Set(ALL.map((x) => x.show)).size;
+    const todoAll = ALL.filter((x) => isAired(x) && !isWatched(x)).length;
+    const shift = (n) => () => { const d = new Date(Date.UTC(Y, M - 1 + n, 1, 12)); this.setState({ month: d.toISOString().slice(0, 7) }); };
+    return {
+      hrefs: { home: 'WebHome.dc.html', movies: 'WebMovies.dc.html', shows: 'WebShows.dc.html', watchlist: 'WebWatchlist.dc.html', lists: 'WebLists.dc.html', profile: 'WebProfile.dc.html', settings: 'WebSettings.dc.html', profiles: 'WebAuth.dc.html', friends: '#', about: '#', news: '#', feedback: '#', licences: '#' },
+      monthLabel: MON[M - 1] + ' ' + Y,
+      prev: shift(-1), next: shift(1),
+      goToday: () => this.setState({ month: TODAY.slice(0, 7), sel: TODAY }),
+      filters: ['All episodes', 'Not watched'], filter: this.state.filter, setFilter: (v) => this.setState({ filter: v }),
+      lead: todoAll ? todoAll + ' aired ' + (todoAll === 1 ? 'episode' : 'episodes') + ' to catch up · ' + nShows + ' shows airing' : 'All caught up · ' + nShows + ' shows airing',
+      dows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+      weeks,
+      selTitle: (this.state.sel === TODAY ? 'Today · ' : '') + DOWL[selD.getUTCDay()] + ' ' + selD.getUTCDate() + ' ' + MON[selD.getUTCMonth()],
+      selSub: dayEps.length ? dayEps.length + (dayEps.length === 1 ? ' episode' : ' episodes') : 'Nothing airing',
+      dayEps: dayEps.map(row), noDay: dayEps.length === 0,
+      after
+    };
+  }
+
+}
+</script>
+</body>
+</html>

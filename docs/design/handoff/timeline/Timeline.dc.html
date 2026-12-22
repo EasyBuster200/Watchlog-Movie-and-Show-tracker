@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timeline</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tvtracker/tokens.css">
+<link rel="stylesheet" href="ds/tvtracker/components/bundle.css">
+<script src="ds/tvtracker/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0d0e13}
+a{color:var(--accent-text)}a:hover{color:var(--text-primary)}
+.rw{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:11px;font-weight:600;white-space:nowrap}
+.sech{display:flex;align-items:baseline;justify-content:space-between}
+.sech h2{margin:0;font-size:20px;line-height:28px;font-weight:600}
+.sech a{font-size:13px;font-weight:500;text-decoration:none;color:var(--accent-text)}
+.stack{display:flex}
+.stack > *{position:relative}
+.stack > * + *{margin-left:-14px}
+.dim{opacity:.35}
+.trow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border-subtle);text-decoration:none;color:var(--text-primary)}
+.trow__t{font-size:14px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow__m{font-size:12px;color:var(--text-secondary)}
+.dayh{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.dayh b{font-size:14px;font-weight:600}
+.dayh span{font-size:12px;color:var(--text-muted)}
+.month{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
+.tt-root > div > *{flex-shrink:0}
+
+</style>
+</helmet>
+<div class="tt-root" style="width: 390px; height: 2170px; box-sizing: border-box; background: var(--bg-page); color: var(--text-primary); font-family: var(--font-sans); display: flex; flex-direction: column; overflow: hidden">
+  <div style="padding: 48px 16px 14px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle)">
+    <div style="display: flex; align-items: center; gap: 12px"><x-import component-from-global-scope="TVTracker.BackButton" href="Profile.dc.html" label="Back to Profile"></x-import><div style="display: flex; flex-direction: column"><h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">Timeline</h1><span style="font-size: 12px; color: var(--text-secondary)">Everything you watched, newest first</span></div></div>
+  </div>
+  <div style="flex-grow: 1; overflow: hidden; padding: 20px 16px 24px; display: flex; flex-direction: column; gap: 18px">
+    <h2 class="month">December 2026</h2>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b style="color: var(--accent-text)">Today · Mon 21 Dec</b><span>2 episodes · 1 movie</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Show.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Harbour Lights" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Harbour Lights</span><span class="trow__m">S2 · E5–E6 · 2 episodes</span></span></a><a href="Movie.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="The Odyssey" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">The Odyssey</span><span class="trow__m">Movie · 2h 52m</span></span><span class="rw">Rewatch · 2×</span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Yesterday · Sun 20 Dec</b><span>1 episode</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Show.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Night Shift</span><span class="trow__m">S2 · E4</span></span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Sat 19 Dec</b><span>3 episodes · 1 movie</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Show.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Lupin" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Lupin</span><span class="trow__m">S3 · E7–E9 · 3 episodes</span></span></a><a href="Movie.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Mercy" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Mercy</span><span class="trow__m">Movie · 1h 41m</span></span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Thu 17 Dec</b><span>1 movie</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Movie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Interstellar" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Interstellar</span><span class="trow__m">Movie · 2h 49m</span></span><span class="rw">Rewatch · 3×</span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Wed 16 Dec</b><span>4 episodes</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Show.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Doctor Who" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Doctor Who</span><span class="trow__m">S1 · E2–E4 · 3 episodes</span></span><span class="rw">Rewatching · 2×</span></a><a href="Show.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Night Shift</span><span class="trow__m">S2 · E3</span></span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Mon 14 Dec</b><span>1 movie</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Movie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Paper Moons" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Paper Moons</span><span class="trow__m">Movie · 1h 47m</span></span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Sat 12 Dec</b><span>3 episodes</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Show.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Harbour Lights" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Harbour Lights</span><span class="trow__m">S2 · E3–E4 · 2 episodes</span></span></a><a href="Show.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Saltwater" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Saltwater</span><span class="trow__m">S1 · E9</span></span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Wed 9 Dec</b><span>1 episode · 1 movie</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Movie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Red Meridian" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Red Meridian</span><span class="trow__m">Movie · 2h 01m</span></span></a><a href="Show.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Night Shift</span><span class="trow__m">S2 · E2</span></span></a></div></section>
+    <h2 class="month">November 2026</h2>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Mon 30 Nov</b><span>2 episodes</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Show.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Lupin" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Lupin</span><span class="trow__m">S3 · E5–E6 · 2 episodes</span></span></a></div></section>
+    <section style="display: flex; flex-direction: column; gap: 8px"><div class="dayh"><b>Sat 28 Nov</b><span>1 episode · 1 movie</span></div>
+      <div style="padding: 2px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg)"><a href="Movie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Arrival" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Arrival</span><span class="trow__m">Movie · 1h 56m</span></span><span class="rw">Rewatch · 2×</span></a><a href="Show.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="The Long Winter" width="{{40}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">The Long Winter</span><span class="trow__m">S3 · E1</span></span></a></div></section>
+    <button type="button" class="tt-btn tt-btn--secondary" style="width: 100%; flex-shrink: 0; font-family: var(--font-sans)">Show older</button>
+  </div>
+  <x-import component-from-global-scope="TVTracker.BottomNav" active=""></x-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2170}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

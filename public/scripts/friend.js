@@ -182,17 +182,20 @@ async function blockFriend(name) {
   }
 }
 
-// Their timeline's newest items at the top (decided with the user), shown only when they share
-// both their activity and what they watch (the server answers not_shared otherwise).
+// Their week as one card at the top (the same week summary as Profile; decided with the user),
+// opening their whole timeline; shown only when they share both their activity and what they
+// watch (the server answers not_shared otherwise).
 async function loadFriendTimeline(name) {
   const section = document.getElementById('friend-timeline-section');
   const container = document.getElementById('friend-timeline');
+  const href = `timeline.html?friend=${encodeURIComponent(friendId)}`;
   section.hidden = false;
-  renderTimelineSkeleton(container);
-  document.getElementById('friend-timeline-all').href = `timeline.html?friend=${encodeURIComponent(friendId)}`;
+  document.getElementById('friend-timeline-all').href = href;
   try {
-    const { days } = await createTimelineLoader(offset => getFriendTimeline(me, friendId, { offset, limit: TIMELINE_PAGE })).load();
-    await renderWatchTimeline(container, takeTimelineItems(days, TIMELINE_PREVIEW), { emptyText: `${name} hasn't watched anything yet.` });
+    await renderTimelineWeek(container, offset => getFriendTimeline(me, friendId, { offset, limit: TIMELINE_PAGE }), {
+      href,
+      emptyText: `${name} hasn't watched anything yet.`,
+    });
   } catch (err) {
     if (err && err.code === 'not_shared') {
       section.hidden = true;

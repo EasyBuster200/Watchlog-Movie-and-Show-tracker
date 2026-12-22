@@ -388,7 +388,9 @@ route('GET', '/friends/:id/library', async ({ request, env, params }) => {
 // A friend's watch history (their timeline, decided with the user): every first watch and rewatch,
 // newest first, a page at a time (?offset=&limit=, at most TIMELINE_LIMIT). Only for friends who
 // share both their activity and what they watch (`share_activity` and `share_watched`), else
-// 403 not_shared. Grouped on the device (watchTimeline.js), like your own.
+// 403 not_shared. Grouped on the device (watchTimeline.js), like your own. A rewatch carries
+// `watch`: which watch of that movie or episode it is (2 for the first rewatch), for the
+// timeline's "Rewatch · 2×" pill.
 export const TIMELINE_LIMIT = 200;
 route('GET', '/friends/:id/timeline', async ({ request, env, params }) => {
   const { account } = await requireAuth(request, env);
@@ -400,10 +402,21 @@ route('GET', '/friends/:id/timeline', async ({ request, env, params }) => {
   const offset = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0));
   const limit = Math.min(TIMELINE_LIMIT, Math.max(1, Math.floor(Number(url.searchParams.get('limit')) || TIMELINE_LIMIT)));
   const { results } = await env.DB.prepare(
-    `SELECT kind, record_key AS key, data FROM sync_records
-      WHERE account_id = ? AND deleted = 0 AND kind IN ('watched_movie', 'watched_episode', 'rewatch')
-        AND json_extract(data, '$.watchedAt') IS NOT NULL
-      ORDER BY json_extract(data, '$.watchedAt') DESC, kind, record_key DESC LIMIT ? OFFSET ?`
+    `SELECT s.kind, s.record_key AS key, s.data,
+            CASE WHEN s.kind = 'rewatch' THEN 1 + (
+              SELECT COUNT(*) FROM sync_records r
+               WHERE r.account_id = s.account_id AND r.kind = 'rewatch' AND r.deleted = 0
+                 AND json_extract(r.data, '$.mediaType') IS json_extract(s.data, '$.mediaType')
+                 AND json_extract(r.data, '$.tmdbId') IS json_extract(s.data, '$.tmdbId')
+                 AND json_extract(r.data, '$.seasonNumber') IS json_extract(s.data, '$.seasonNumber')
+                 AND json_extract(r.data, '$.episodeNumber') IS json_extract(s.data, '$.episodeNumber')
+                 AND (json_extract(r.data, '$.watchedAt') < json_extract(s.data, '$.watchedAt')
+                   OR (json_extract(r.data, '$.watchedAt') = json_extract(s.data, '$.watchedAt') AND r.record_key <= s.record_key))
+            ) END AS watch
+       FROM sync_records s
+      WHERE s.account_id = ? AND s.deleted = 0 AND s.kind IN ('watched_movie', 'watched_episode', 'rewatch')
+        AND json_extract(s.data, '$.watchedAt') IS NOT NULL
+      ORDER BY json_extract(s.data, '$.watchedAt') DESC, s.kind, s.record_key DESC LIMIT ? OFFSET ?`
   ).bind(friend.id, limit + 1, offset).all();
   const entries = results.slice(0, limit).map(r => {
     const data = JSON.parse(r.data);
@@ -411,7 +424,10 @@ route('GET', '/friends/:id/timeline', async ({ request, env, params }) => {
     const entry = movie
       ? { mediaType: 'movie', tmdbId: Number(r.kind === 'watched_movie' ? r.key : data.tmdbId), watchedAt: data.watchedAt, title: data.title || null, posterPath: data.posterPath || null }
       : { mediaType: 'tv', tmdbId: Number(r.kind === 'rewatch' ? data.tmdbId : data.showId), seasonNumber: Number(data.seasonNumber), episodeNumber: Number(data.episodeNumber), watchedAt: data.watchedAt };
-    if (r.kind === 'rewatch') entry.rewatched = true;
+    if (r.kind === 'rewatch') {
+      entry.rewatched = true;
+      entry.watch = Number(r.watch);
+    }
     return entry;
   });
   return json({ entries, next: results.length > limit ? offset + limit : null });

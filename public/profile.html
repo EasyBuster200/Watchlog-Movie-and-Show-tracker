@@ -56,11 +56,12 @@
       <div class="stat-grid" id="stats-grid"></div>
     </section>
 
-    <!-- What you watched, by day (watchTimeline.js; decided with the user): the newest few, then
-         See all. Then Favourites and Watched, each a Movies row and a Shows row. -->
+    <!-- This week's watching as one card (watchTimeline.js's renderTimelineWeek; the design's
+         Timeline), opening the full timeline. Then Favourites and Watched, each a Movies row and
+         a Shows row. -->
     <section class="stack" aria-labelledby="profile-timeline-title">
       <div class="tt-section"><h2 id="profile-timeline-title">Timeline</h2><a class="tt-link" href="timeline.html">See all</a></div>
-      <div class="timeline" id="profile-timeline"></div>
+      <div class="week-slot" id="profile-timeline"></div>
     </section>
 
     <section class="stack profile-area" aria-labelledby="profile-favourites-title">

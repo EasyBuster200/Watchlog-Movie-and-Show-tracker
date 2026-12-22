@@ -1,6 +1,7 @@
-// Timeline (timeline.html, Profile's or a friend's See all): the whole watch history, newest
-// first, by day (watchTimeline.js); "Show more" loads the next page (decided with the user).
-// ?friend=<account id> shows that friend's, when they share it.
+// Timeline (timeline.html, Profile's or a friend's See all, and their week cards): the whole
+// watch history, newest first, under month headings and by day (watchTimeline.js's
+// renderWatchTimeline, the design's Timeline); "Show older" loads the next page (decided with the
+// user). ?friend=<account id> shows that friend's, when they share it.
 
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireLogin();
@@ -10,6 +11,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const more = document.getElementById('timeline-more');
   const sub = document.getElementById('timeline-sub');
 
+  if (friendId) sub.textContent = 'Everything they watched, newest first';
   if (friendId) {
     const back = document.querySelector('[data-back]');
     if (back) back.dataset.back = `friend.html?id=${encodeURIComponent(friendId)}`;
@@ -33,17 +35,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const { days, hasMore } = await loader.load();
       await renderWatchTimeline(list, days, { emptyText: friendId ? "They haven't watched anything yet." : 'Nothing watched yet.' });
-      const count = timelineItemCount(days);
-      sub.textContent = count ? `${count}${hasMore ? '+' : ''} title${count === 1 ? '' : 's'} by day` : '\u00a0';
       more.hidden = !hasMore;
     } catch (err) {
-      if (!list.querySelector('.timeline-day')) {
+      if (!list.querySelector('.tl-row')) {
         list.replaceChildren(el('p', 'empty-note', err && err.code === 'not_shared' ? "They don't share what they watch." : "Couldn't load the timeline."));
       }
     } finally {
       busy = false;
       more.disabled = false;
-      more.textContent = 'Show more';
+      more.textContent = 'Show older';
     }
   }
 

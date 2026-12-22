@@ -170,6 +170,8 @@ export interface BrowseHeaderProps {
 export declare function BrowseHeader(props: BrowseHeaderProps): React.ReactElement;
 
 export interface PosterCardProps {
+  /** Times watched; from 2 a "2×" badge sits beside the eye. */
+  watchCount?: number;
   title: string;
   /** e.g. "2026 • 8.0/10" */
   meta?: string;
@@ -241,15 +243,16 @@ export interface SideNavProps {
 export declare function SideNav(props: SideNavProps): React.ReactElement;
 
 export interface BottomNavProps {
-  active?: "home" | "watchlist" | "lists" | "movies" | "shows" | "profile";
+  /** The lit tab. "" lights none (Profile, Settings and other pages outside the six tabs). */
+  active?: "home" | "watchlist" | "lists" | "movies" | "shows" | "friends" | "";
   onChange?: (id: string) => void;
 }
 export declare function BottomNav(props: BottomNavProps): React.ReactElement;
 
-export interface TopNavProps { active?: 'home' | 'watchlist' | 'lists' | 'movies' | 'shows' | 'profile'; hrefs?: Partial<Record<'home' | 'watchlist' | 'lists' | 'movies' | 'shows' | 'profile', string>>; brand?: string; userName?: string; searchPlaceholder?: string; maxWidth?: number; }
+export interface TopNavProps { active?: 'home' | 'watchlist' | 'lists' | 'movies' | 'shows' | 'friends' | 'profile'; hrefs?: Partial<Record<'home' | 'watchlist' | 'lists' | 'movies' | 'shows' | 'friends' | 'profile', string>>; brand?: string; userName?: string; searchPlaceholder?: string; maxWidth?: number; }
 /** Browser header: brand, text links with an accent-mark underline on the active one, search with a "/" hint and the avatar (ringed on Profile). Sticky, 64px. */
 export declare function TopNav(props: TopNavProps): React.ReactElement;
-export interface SiteFooterProps { hrefs?: Partial<Record<'movies' | 'shows' | 'watchlist' | 'lists' | 'profile' | 'settings' | 'profiles', string>>; maxWidth?: number; }
+export interface SiteFooterProps { hrefs?: Partial<Record<'movies' | 'shows' | 'watchlist' | 'lists' | 'profile' | 'settings' | 'profiles' | 'about' | 'news' | 'feedback' | 'licences', string>>; maxWidth?: number; }
 /** Browser footer: about blurb, link columns and the TMDB credit with a logo placeholder. */
 export declare function SiteFooter(props: SiteFooterProps): React.ReactElement;
 export interface LandscapeCardProps { title: string; meta?: string; image?: string; badge?: string; watched?: number; total?: number; href?: string; }

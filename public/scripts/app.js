@@ -214,7 +214,8 @@ async function renderWebContinue(main, watching) {
 // "Airing this week" (the design's Airing schedule): this week's episodes of tracked shows, Monday
 // to Sunday, showing only days that have any. Aired episodes stay until they're watched, with the
 // eye toggle on the still; ones already watched aren't shown. A day with more than
-// AIR_DAY_MAX cards shows AIR_DAY_MAX - 1 and a "+N more" tile. TMDB has dates but no air times,
+// AIR_DAY_MAX cards shows AIR_DAY_MAX - 1 and a "+N more" tile that opens that day in the airing
+// calendar (airing-soon.html?date=); the section's "Full calendar" opens it on today. TMDB has dates but no air times,
 // so badges say Today / Premiere / Finale / Aired <day> rather than a time.
 const AIR_DAY_MAX = 3;
 
@@ -296,7 +297,7 @@ async function renderWebWeek(main) {
     if (busy) {
       const rest = eps.slice(AIR_DAY_MAX - 1);
       const more = el('a', 'web-airmore');
-      more.href = 'airing-soon.html';
+      more.href = `airing-soon.html?date=${key}`; // the calendar, on that day
       const names = rest.map(ep => ep.title).join(', ');
       more.setAttribute('aria-label', `${rest.length} more on ${shortDate}: ${names}`);
       more.appendChild(el('span', 'web-airmore__n', `+${rest.length}`));
