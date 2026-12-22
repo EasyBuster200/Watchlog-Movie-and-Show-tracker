@@ -432,6 +432,12 @@ img { display: block; }
 .stremio-item__btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .stremio-item__btn:disabled { opacity: 0.6; cursor: default; }
 .stremio-item__label { display: none; }
+.stremio-item--more {
+  width: 100%; justify-content: center; border: 0; background: none; cursor: pointer;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 600; color: var(--accent-text);
+}
+.stremio-item--more:hover { background: var(--bg-raised); }
+.stremio-list { overflow: hidden; }
 /* Settings' "When you finish something": the text, then the three choices under it. */
 .settings-row--choice { flex-wrap: wrap; }
 .settings-row--choice .settings-row__text { flex-basis: 100%; }

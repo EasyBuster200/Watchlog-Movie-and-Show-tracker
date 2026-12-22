@@ -148,8 +148,7 @@ function buildStremioItem(item, onAnswered) {
       actions.querySelectorAll('button').forEach(b => { b.disabled = true; });
       try {
         await answerStremioItem(getActiveProfile(), item.id, action);
-        wrap.remove();
-        onAnswered();
+        onAnswered(item);
         // The server wrote the change: fetch it, so this device shows it now.
         if (action !== 'dismiss' && typeof syncNow === 'function') syncNow().catch(() => {});
       } catch (err) {
@@ -163,6 +162,10 @@ function buildStremioItem(item, onAnswered) {
   return wrap;
 }
 
+// Up to STREMIO_HOME_SHOWN items show; with more, the first four and a fifth line, "Show all",
+// that opens the rest (decided with the user).
+const STREMIO_HOME_SHOWN = 5;
+
 async function loadStremioItems() {
   const section = document.getElementById('stremio-section');
   const profile = getActiveProfile();
@@ -174,10 +177,25 @@ async function loadStremioItems() {
     return;
   }
   const list = document.getElementById('stremio-items');
-  list.innerHTML = '';
-  const hideWhenEmpty = () => { section.hidden = !list.children.length; };
-  (data.items || []).forEach(item => list.appendChild(buildStremioItem(item, hideWhenEmpty)));
-  hideWhenEmpty();
+  let items = data.items || [];
+  let expanded = false;
+  const draw = () => {
+    list.innerHTML = '';
+    const answered = done => {
+      items = items.filter(other => other.id !== done.id);
+      draw();
+    };
+    const folded = !expanded && items.length > STREMIO_HOME_SHOWN;
+    (folded ? items.slice(0, STREMIO_HOME_SHOWN - 1) : items).forEach(item => list.appendChild(buildStremioItem(item, answered)));
+    if (folded) {
+      const more = el('button', 'stremio-item stremio-item--more', `Show all ${items.length}`);
+      more.type = 'button';
+      more.addEventListener('click', () => { expanded = true; draw(); });
+      list.appendChild(more);
+    }
+    section.hidden = !items.length;
+  };
+  draw();
 }
 
 // ---------- Laptop (the design's browser Home) ----------
