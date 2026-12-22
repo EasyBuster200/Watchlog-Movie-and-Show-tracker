@@ -1065,10 +1065,12 @@ function privacySection() {
 
 // ---------- Stremio (online accounts; server/src/routes/stremio.js) ----------
 // Decided with the user: a personal addon link installed in Stremio marks what's played to 90%
-// or more as watched here. Choosing Automatic / Always ask / Check only comes later (the design
+// or more, or ticked, as watched here, puts library adds on a "Stremio" list, and shows the
+// Watchlist, Keep watching and lists as rows in Stremio. Stremio keeps the rows it got at
+// install, so installing again updates them. Choosing Automatic / Always ask / Check only comes later (the design
 // doc's "Choosing how plays are marked"). Read from the server each time Settings draws it.
 
-const STREMIO_NOTE = 'A movie or episode you stop at 90% or later is marked watched. Stopping earlier leaves it for you to mark. Unticking or removing something in Stremio changes nothing here. Needs Stremio Web or a current Stremio app: the old Stremio 4 for Windows never reports what you play.';
+const STREMIO_NOTE = 'A movie or episode you stop at 90% or later is marked watched, and so is anything you tick watched in Stremio. Titles you add to your Stremio library go on a "Stremio" list. Unticking or removing something in Stremio changes nothing here. Your Watchlist, Keep watching and lists show as rows in Stremio. Needs Stremio Web or a current Stremio app: the old Stremio 4 for Windows never reports what you play.';
 
 function stremioPlayedLabel(item) {
   const episode = item.mediaType === 'tv' && item.seasonNumber != null ? ` S${item.seasonNumber} E${item.episodeNumber}` : '';
@@ -1090,13 +1092,13 @@ function stremioRows(data) {
   const rows = [
     settingsRow({
       label: 'Install in the Stremio app',
-      sub: links ? 'Opens Stremio on this device, ready to install' : noLink,
+      sub: links ? 'Opens Stremio, ready to install. Install it again after you make a list, so Stremio shows its row' : noLink,
       disabled: !links,
       onClick: () => { window.location.href = links.app; },
     }),
     settingsRow({
       label: 'Install in Stremio Web',
-      sub: links ? 'Opens web.stremio.com, ready to install' : noLink,
+      sub: links ? 'Opens web.stremio.com, ready to install (or to update the rows)' : noLink,
       disabled: !links,
       onClick: () => { window.open(links.web, '_blank', 'noopener'); },
     }),

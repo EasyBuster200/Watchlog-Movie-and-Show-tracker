@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
-import { parsePlayerEvent, handlePlayerEvent, runStremioJobs, STREMIO_RULES } from '../src/routes/stremio.js';
+import { parsePlayerEvent, handlePlayerEvent, parseLibraryEvent, handleLibraryEvent, runStremioJobs, STREMIO_RULES } from '../src/routes/stremio.js';
+import { CATALOG_LIMITS } from '../src/stremioCatalogs.js';
 import { runCleanup } from '../src/cleanup.js';
 import { createEnv, createCtx, ORIGIN, signupEmail } from './helpers.js';
 
@@ -13,16 +14,33 @@ const VAULT_KEY = Buffer.alloc(32, 7).toString('base64');
 const MOVIE = { imdb: 'tt1517268', tmdbId: 346698, title: 'Barbie', release: '2023-07-19' };
 const SHOW = { imdb: 'tt2861424', tmdbId: 60625, name: 'Rick and Morty' };
 
-// TMDB's /find, for the titles above; everything else has no match. Counts the requests.
+// A fake TMDB: /find for the titles above, and /movie/{id} and /tv/{id} with external_ids. Extra
+// movies tt9000001.. are TMDB ids 1.. (id 13 has no IMDb id). The show has seasons 1 (10
+// episodes) and 2 (10, of which 4 have aired) and specials. Counts the requests.
+const SHOW_AIRED = 14;
 function fakeTmdb() {
   const calls = [];
+  const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const movie = id => (id === MOVIE.tmdbId
+    ? { id, title: MOVIE.title, release_date: MOVIE.release, poster_path: '/barbie.jpg', vote_average: 7, imdb_id: MOVIE.imdb }
+    : { id, title: `Movie ${id}`, release_date: '2020-01-01', poster_path: `/m${id}.jpg`, vote_average: 6, imdb_id: id === 13 ? null : `tt${9000000 + id}` });
+  const show = { id: SHOW.tmdbId, name: SHOW.name, first_air_date: '2013-12-02', poster_path: '/rm.jpg', vote_average: 8.7,
+    seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 1, episode_count: 10 }, { season_number: 2, episode_count: 10 }],
+    last_episode_to_air: { season_number: 2, episode_number: 4 }, external_ids: { imdb_id: SHOW.imdb } };
   const fetchImpl = async url => {
     calls.push(String(url));
-    const imdb = /find\/([^?]+)/.exec(String(url))[1];
-    const body = { movie_results: [], tv_results: [] };
-    if (imdb === MOVIE.imdb) body.movie_results.push({ id: MOVIE.tmdbId, title: MOVIE.title, release_date: MOVIE.release, poster_path: '/barbie.jpg', vote_average: 7 });
-    if (imdb === SHOW.imdb) body.tv_results.push({ id: SHOW.tmdbId, name: SHOW.name, first_air_date: '2013-12-02', poster_path: '/rm.jpg', vote_average: 8.7 });
-    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const path = String(url).replace('https://api.themoviedb.org/3/', '');
+    const find = /^find\/([^?]+)/.exec(path);
+    if (find) {
+      const body = { movie_results: [], tv_results: [] };
+      if (find[1] === MOVIE.imdb) body.movie_results.push(movie(MOVIE.tmdbId));
+      if (find[1] === SHOW.imdb) body.tv_results.push(show);
+      return json(body);
+    }
+    const details = /^(movie|tv)\/(\d+)\?/.exec(path);
+    if (details && details[1] === 'movie') { const m = movie(Number(details[2])); return json({ ...m, external_ids: { imdb_id: m.imdb_id } }); }
+    if (details && Number(details[2]) === SHOW.tmdbId) return json(show);
+    return new Response('{}', { status: 404 });
   };
   return { calls, fetchImpl };
 }
@@ -111,7 +129,7 @@ test('the link: make, show again, install, replace, disconnect', async () => {
   const manifest = await call(env, 'GET', path, { headers: { Origin: 'https://web.stremio.com' } });
   assert.equal(manifest.status, 200);
   assert.equal(manifest.headers.get('Access-Control-Allow-Origin'), '*', 'Stremio Web may call it');
-  assert.deepEqual(manifest.body.resources, ['player', 'library']);
+  assert.deepEqual(manifest.body.resources, ['catalog', 'player', 'library']);
   assert.deepEqual(manifest.body.idPrefixes, ['tt']);
   assert.equal((await call(env, 'GET', path)).status, 200, 'the apps send no Origin');
   const preflight = await worker.fetch(new Request(ORIGIN + path, { method: 'OPTIONS', headers: { Origin: 'https://web.stremio.com' } }), env, createCtx());
@@ -181,9 +199,10 @@ test('a movie played to the end through the addon: marked watched, off the Watch
     }), env, ctx)).json();
     assert.ok(synced.changes.some(c => c.kind === 'watched_movie' && c.key === String(MOVIE.tmdbId)));
 
-    // Library events and other resources: answered, nothing done (yet).
-    assert.deepEqual((await send(`library/series/${SHOW.imdb}/action=watched.json`)).body, {});
+    // Library events are answered too; unknown resources and rows aren't.
+    assert.deepEqual((await send(`library/series/${SHOW.imdb}/action=unwatched.json`)).body, {});
     assert.equal((await send('catalog/movie/top.json')).status, 404);
+    assert.equal((await send(`meta/movie/${MOVIE.imdb}.json`)).status, 404);
     assert.equal(records(env, me, 'watched_episode').length, 0);
   } finally {
     globalThis.fetch = original;
@@ -326,4 +345,201 @@ test('a suspended account\'s link stops working', async () => {
   const { manifestUrl } = (await call(env, 'POST', '/v1/account/stremio', { token: me.token })).body;
   env.DB.sqlite.prepare("UPDATE accounts SET status = 'suspended' WHERE id = ?").run(me.id);
   assert.equal((await call(env, 'GET', new URL(manifestUrl).pathname)).status, 404);
+});
+
+// ---------- Part 2: library events and rows ----------
+
+const lib = (type, id, extra) => `library/${type}/${id}/${extra}.json`;
+async function library(env, who, path, { now = new Date('2026-12-22T20:00:00Z'), fetchImpl } = {}) {
+  const event = parseLibraryEvent(path);
+  assert.ok(event, `parses ${path}`);
+  return handleLibraryEvent(env, who.id, event, { now, fetchImpl });
+}
+
+test('parsing library events: episode ids belong to the title; other actions refused', () => {
+  assert.deepEqual(parseLibraryEvent(lib('series', SHOW.imdb, `action=watched&videoId=${SHOW.imdb}:1:1,${SHOW.imdb}:1:2,tt0000001:1:3`)),
+    { type: 'series', imdbId: SHOW.imdb, action: 'watched', episodes: [[1, 1], [1, 2]] });
+  assert.deepEqual(parseLibraryEvent(lib('movie', MOVIE.imdb, 'action=libraryAdd')).episodes, []);
+  assert.equal(parseLibraryEvent(lib('movie', MOVIE.imdb, 'action=rate')), null);
+  assert.equal(parseLibraryEvent(lib('series', `${SHOW.imdb}:1:1`, 'action=watched')), null, 'the id is the show');
+  assert.equal(parseLibraryEvent(`player/movie/${MOVIE.imdb}/action=stop.json`), null);
+});
+
+test('ticking episodes watched: marks those not watched yet, no rewatches, off the Watchlist', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  putRecord(env, me, 'watched_episode', `${SHOW.tmdbId}:1:1`, { showId: SHOW.tmdbId, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-12-01T00:00:00.000Z' });
+  putRecord(env, me, 'list_item', `watchlist:tv:${SHOW.tmdbId}`, { list: 'watchlist', mediaType: 'tv', tmdbId: SHOW.tmdbId });
+  const reply = await library(env, me, lib('series', SHOW.imdb, `action=watched&videoId=${SHOW.imdb}:1:1,${SHOW.imdb}:1:2,${SHOW.imdb}:1:3`), { fetchImpl: tmdb.fetchImpl });
+  assert.deepEqual(reply, { result: 'watched', added: 2 });
+  assert.deepEqual(records(env, me, 'watched_episode').map(r => r.key).sort(), [`${SHOW.tmdbId}:1:1`, `${SHOW.tmdbId}:1:2`, `${SHOW.tmdbId}:1:3`]);
+  assert.equal(records(env, me, 'watched_episode').find(r => r.key === `${SHOW.tmdbId}:1:2`).data.watchedAt, '2026-12-22T20:00:00.000Z');
+  assert.equal(records(env, me, 'watched_episode').find(r => r.key === `${SHOW.tmdbId}:1:1`).data.watchedAt, '2026-12-01T00:00:00.000Z', 'left alone');
+  assert.deepEqual(records(env, me, 'list_item').filter(r => r.deleted).map(r => r.key), [`watchlist:tv:${SHOW.tmdbId}`]);
+  assert.deepEqual(await library(env, me, lib('series', SHOW.imdb, `action=watched&videoId=${SHOW.imdb}:1:2`), { fetchImpl: tmdb.fetchImpl }),
+    { result: 'already', added: 0 });
+  assert.equal(records(env, me, 'rewatch').length, 0);
+});
+
+test('ticking a whole show marks every aired episode; a movie tick marks the movie', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  await library(env, me, lib('series', SHOW.imdb, 'action=watched'), { fetchImpl: tmdb.fetchImpl });
+  const keys = records(env, me, 'watched_episode').map(r => r.key);
+  assert.equal(keys.length, SHOW_AIRED, 'seasons 1 and 2 up to the last aired episode, no specials');
+  assert.ok(keys.includes(`${SHOW.tmdbId}:2:4`) && !keys.includes(`${SHOW.tmdbId}:2:5`) && !keys.some(k => k.includes(':0:')));
+
+  await library(env, me, lib('movie', MOVIE.imdb, 'action=watched'), { fetchImpl: tmdb.fetchImpl });
+  const [movie] = records(env, me, 'watched_movie');
+  assert.equal(movie.key, String(MOVIE.tmdbId));
+  assert.equal(movie.data.title, MOVIE.title);
+});
+
+test('unticking and removing in Stremio change nothing', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  putRecord(env, me, 'watched_movie', String(MOVIE.tmdbId), { tmdbId: MOVIE.tmdbId, watchedAt: '2026-12-01T00:00:00.000Z' });
+  const tmdb = fakeTmdb();
+  assert.deepEqual(await library(env, me, lib('movie', MOVIE.imdb, 'action=unwatched'), { fetchImpl: tmdb.fetchImpl }), { result: 'ignored' });
+  assert.deepEqual(await library(env, me, lib('movie', MOVIE.imdb, 'action=libraryRemove'), { fetchImpl: tmdb.fetchImpl }), { result: 'ignored' });
+  assert.equal(records(env, me, 'watched_movie')[0].deleted, 0);
+  assert.equal(tmdb.calls.length, 0);
+});
+
+test('library adds go on the "Stremio" list: made once, or an existing one reused', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  await library(env, me, lib('movie', MOVIE.imdb, 'action=libraryAdd'), { fetchImpl: tmdb.fetchImpl });
+  await library(env, me, lib('series', SHOW.imdb, 'action=libraryAdd'), { fetchImpl: tmdb.fetchImpl });
+  assert.deepEqual(await library(env, me, lib('series', SHOW.imdb, 'action=libraryAdd'), { fetchImpl: tmdb.fetchImpl }), { result: 'already' });
+  const lists = records(env, me, 'list');
+  assert.equal(lists.length, 1);
+  assert.equal(lists[0].data.name, 'Stremio');
+  assert.deepEqual(records(env, me, 'list_item').map(r => r.key), [`${lists[0].key}:movie:${MOVIE.tmdbId}`, `${lists[0].key}:tv:${SHOW.tmdbId}`]);
+  assert.equal(records(env, me, 'list_item')[0].data.list, lists[0].key);
+
+  // Someone with their own list called "stremio" gets it used instead.
+  const other = await person(env);
+  putRecord(env, other, 'list', 'mine', { name: 'stremio', createdAt: '2026-01-01T00:00:00.000Z' });
+  await library(env, other, lib('movie', MOVIE.imdb, 'action=libraryAdd'), { fetchImpl: tmdb.fetchImpl });
+  assert.equal(records(env, other, 'list').length, 1);
+  assert.deepEqual(records(env, other, 'list_item').map(r => r.key), [`mine:movie:${MOVIE.tmdbId}`]);
+});
+
+test('TMDB paused: library events wait for the hourly job, dated when they arrived', async () => {
+  const env = makeEnv({ TMDB_TOKEN: undefined });
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  const arrived = new Date('2026-12-22T20:00:00Z');
+  assert.deepEqual(await library(env, me, lib('series', SHOW.imdb, `action=watched&videoId=${SHOW.imdb}:1:5`), { now: arrived, fetchImpl: tmdb.fetchImpl }), { result: 'waiting' });
+  assert.deepEqual(await library(env, me, lib('movie', MOVIE.imdb, 'action=libraryAdd'), { now: arrived, fetchImpl: tmdb.fetchImpl }), { result: 'waiting' });
+  env.TMDB_TOKEN = 'tmdb-test';
+  const run = await runStremioJobs(env, { now: new Date(arrived.getTime() + 3600 * 1000), fetchImpl: tmdb.fetchImpl });
+  assert.equal(run.library, 2);
+  assert.deepEqual(records(env, me, 'watched_episode').map(r => [r.key, r.data.watchedAt]), [[`${SHOW.tmdbId}:1:5`, arrived.toISOString()]]);
+  assert.equal(records(env, me, 'list_item').length, 1);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM stremio_library_events').get().n, 0);
+});
+
+// Rows: what Stremio's catalog requests answer.
+async function rows(env, who, type, id, { skip = 0, fetchImpl, now = new Date('2026-12-22T20:00:00Z') } = {}) {
+  const { catalogMetas, parseCatalogPath } = await import('../src/stremioCatalogs.js');
+  const request = parseCatalogPath(`catalog/${type}/${id}${skip ? `/skip=${skip}` : ''}.json`);
+  assert.ok(request);
+  return catalogMetas(env, who.id, request, { now, fetchImpl });
+}
+
+test('rows: the Watchlist newest first with posters; titles without an IMDb id left out; paging', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  for (let id = 1; id <= 12; id++) {
+    putRecord(env, me, 'list_item', `watchlist:movie:${id}`, { list: 'watchlist', mediaType: 'movie', tmdbId: id, addedAt: `2026-12-${String(id).padStart(2, '0')}T00:00:00.000Z` });
+  }
+  putRecord(env, me, 'list_item', 'watchlist:movie:13', { list: 'watchlist', mediaType: 'movie', tmdbId: 13, addedAt: '2026-12-20T00:00:00.000Z' });
+  const metas = await rows(env, me, 'movie', 'watchlog-watchlist', { fetchImpl: tmdb.fetchImpl });
+  assert.deepEqual(metas.slice(0, 2), [
+    { id: 'tt9000012', type: 'movie', name: 'Movie 12', poster: 'https://image.tmdb.org/t/p/w342/m12.jpg', releaseInfo: '2020' },
+    { id: 'tt9000011', type: 'movie', name: 'Movie 11', poster: 'https://image.tmdb.org/t/p/w342/m11.jpg', releaseInfo: '2020' },
+  ]);
+  assert.equal(metas.length, 12, 'no IMDb id: left out');
+  const calls = tmdb.calls.length;
+  await rows(env, me, 'movie', 'watchlog-watchlist', { fetchImpl: tmdb.fetchImpl });
+  assert.equal(tmdb.calls.length, calls, 'looked up once');
+  assert.deepEqual((await rows(env, me, 'series', 'watchlog-watchlist', { fetchImpl: tmdb.fetchImpl })), [], 'no shows on it');
+  assert.equal(CATALOG_LIMITS.pageSize, 100);
+});
+
+test('rows: at most a few new lookups per request; the rest fill in on later loads', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  const count = CATALOG_LIMITS.lookupsPerRequest + 5;
+  for (let id = 100; id < 100 + count; id++) putRecord(env, me, 'list_item', `watchlist:movie:${id}`, { list: 'watchlist', mediaType: 'movie', tmdbId: id, addedAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal((await rows(env, me, 'movie', 'watchlog-watchlist', { fetchImpl: tmdb.fetchImpl })).length, CATALOG_LIMITS.lookupsPerRequest);
+  assert.equal((await rows(env, me, 'movie', 'watchlog-watchlist', { fetchImpl: tmdb.fetchImpl })).length, count);
+});
+
+test('rows: Keep watching has shows watched lately with aired episodes left', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  putRecord(env, me, 'watched_episode', `${SHOW.tmdbId}:1:1`, { showId: SHOW.tmdbId, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-12-20T00:00:00.000Z' });
+  assert.deepEqual((await rows(env, me, 'series', 'watchlog-keep-watching', { fetchImpl: tmdb.fetchImpl })).map(m => [m.id, m.name]), [[SHOW.imdb, SHOW.name]]);
+  assert.deepEqual(await rows(env, me, 'movie', 'watchlog-keep-watching', { fetchImpl: tmdb.fetchImpl }), [], 'shows only');
+
+  // Every aired episode watched: caught up, not in the row.
+  for (const [s, n] of [[1, 10], [2, 4]]) {
+    for (let e = 1; e <= n; e++) {
+      if (s === 1 && e === 1) continue;
+      putRecord(env, me, 'watched_episode', `${SHOW.tmdbId}:${s}:${e}`, { showId: SHOW.tmdbId, seasonNumber: s, episodeNumber: e, watchedAt: '2026-12-21T00:00:00.000Z' });
+    }
+  }
+  assert.deepEqual(await rows(env, me, 'series', 'watchlog-keep-watching', { fetchImpl: tmdb.fetchImpl }), []);
+  // Nothing watched for 30 days: not in it either.
+  const old = await person(env);
+  putRecord(env, old, 'watched_episode', `${SHOW.tmdbId}:1:1`, { showId: SHOW.tmdbId, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-10-01T00:00:00.000Z' });
+  assert.deepEqual(await rows(env, old, 'series', 'watchlog-keep-watching', { fetchImpl: tmdb.fetchImpl }), []);
+});
+
+test('the manifest has a row per list and type; list rows are the account\'s own', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  putRecord(env, me, 'list', 'faves', { name: 'Faves', createdAt: '2026-01-01T00:00:00.000Z' });
+  putRecord(env, me, 'list', 'empty', { name: 'Empty', createdAt: '2026-01-01T00:00:00.000Z' });
+  putRecord(env, me, 'list_item', 'faves:movie:1', { list: 'faves', mediaType: 'movie', tmdbId: 1, addedAt: '2026-12-01T00:00:00.000Z' });
+  putRecord(env, me, 'list_item', `faves:tv:${SHOW.tmdbId}`, { list: 'faves', mediaType: 'tv', tmdbId: SHOW.tmdbId, addedAt: '2026-12-02T00:00:00.000Z' });
+  const { manifestUrl } = (await call(env, 'POST', '/v1/account/stremio', { token: me.token })).body;
+  const manifest = (await call(env, 'GET', new URL(manifestUrl).pathname)).body;
+  assert.equal(manifest.version, '1.1.0');
+  assert.deepEqual(manifest.catalogs.map(c => [c.type, c.id, c.name]), [
+    ['movie', 'watchlog-watchlist', 'Watchlog: Watchlist'],
+    ['series', 'watchlog-watchlist', 'Watchlog: Watchlist'],
+    ['series', 'watchlog-keep-watching', 'Watchlog: Keep watching'],
+    ['movie', 'watchlog-list-faves', 'Watchlog: Faves'],
+    ['series', 'watchlog-list-faves', 'Watchlog: Faves'],
+  ]);
+  assert.deepEqual((await rows(env, me, 'series', 'watchlog-list-faves', { fetchImpl: tmdb.fetchImpl })).map(m => m.id), [SHOW.imdb]);
+  const stranger = await person(env);
+  assert.deepEqual(await rows(env, stranger, 'series', 'watchlog-list-faves', { fetchImpl: tmdb.fetchImpl }), [], 'another account sees nothing');
+
+  // Through the addon's address, with Stremio's paging extra.
+  const original = globalThis.fetch;
+  globalThis.fetch = tmdb.fetchImpl;
+  try {
+    const base = new URL(manifestUrl).pathname.replace(/manifest\.json$/, '');
+    const reply = await call(env, 'GET', `${base}catalog/movie/watchlog-list-faves.json`, { headers: { Origin: 'https://web.stremio.com' } });
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers.get('Access-Control-Allow-Origin'), '*');
+    assert.deepEqual(reply.body.metas.map(m => m.id), ['tt9000001']);
+    assert.ok(reply.body.cacheMaxAge > 0);
+    assert.deepEqual((await call(env, 'GET', `${base}catalog/movie/watchlog-list-faves/skip=100.json`)).body.metas, []);
+    assert.equal((await call(env, 'GET', `${base}catalog/movie/../x.json`)).status, 404);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
