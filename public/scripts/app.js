@@ -94,17 +94,15 @@ async function loadFriendsActivity() {
 // marked): Mark unwatched, which removes only what Stremio added, / Remove, which keeps it watched.
 // A whole show ticked is one item. Shown only when there's something.
 
+// One short line: a show's episode ("S2 · E3") or how many ("62 episodes"), and "ticked" for
+// something ticked in Stremio (the section's name says where). A movie has just its title.
 function stremioItemMeta(item) {
-  const parts = [];
-  const code = ep => `S${ep[0]} · E${ep[1]}`;
-  if (item.mediaType === 'movie') parts.push('Movie');
-  else if (item.episodes === 1 && item.firstEpisode) parts.push(code(item.firstEpisode));
-  else if (item.episodes) parts.push(`${item.episodes} episodes`);
-  parts.push(item.kind === 'tick' ? 'Ticked in Stremio' : `Played to ${item.percent ?? 100}%`);
-  if (item.state === 'marked') parts.push('Marked watched');
-  const ago = timeAgo(item.watchedAt);
-  if (ago) parts.push(ago);
-  return parts.join(' · ');
+  const tick = item.kind === 'tick';
+  if (item.mediaType === 'tv') {
+    if (item.episodes === 1 && item.firstEpisode) return `S${item.firstEpisode[0]} · E${item.firstEpisode[1]}${tick ? ' · ticked' : ''}`;
+    if (item.episodes) return `${item.episodes} episodes${tick ? ' ticked' : ''}`;
+  }
+  return tick ? 'Ticked' : '';
 }
 
 function stremioItemUrl(item) {
@@ -115,19 +113,37 @@ function stremioItemUrl(item) {
 
 function buildStremioItem(item, onAnswered) {
   const wrap = el('div', 'stremio-item');
-  wrap.appendChild(buildMediaRow({
-    href: stremioItemUrl(item),
-    title: item.title || 'Unknown title',
-    meta: stremioItemMeta(item),
-    imageSrc: item.posterPath ? `${THUMB_BASE_URL}${item.posterPath}` : null,
-  }));
+  const link = el('a', 'stremio-item__link');
+  link.href = stremioItemUrl(item);
+  const title = item.title || 'Unknown title';
+  if (item.posterPath) {
+    const img = el('img', 'stremio-item__poster');
+    img.src = `${THUMB_BASE_URL}${item.posterPath}`;
+    img.alt = '';
+    img.loading = 'lazy';
+    link.appendChild(img);
+  } else {
+    link.appendChild(el('span', 'stremio-item__poster'));
+  }
+  const text = el('span', 'stremio-item__text');
+  text.appendChild(el('span', 'stremio-item__title', title));
+  const meta = stremioItemMeta(item);
+  if (meta) text.appendChild(el('span', 'stremio-item__meta', ` · ${meta}`));
+  text.title = meta ? `${title} · ${meta}` : title;
+  link.appendChild(text);
+  wrap.appendChild(link);
   const actions = el('div', 'stremio-item__actions');
+  // Round icon buttons on phones, with their words on laptops (style.css).
   const choices = item.state === 'waiting'
-    ? [['mark', 'Mark watched', 'primary'], ['dismiss', 'Remove', 'secondary']]
-    : [['undo', 'Mark unwatched', 'secondary'], ['dismiss', 'Remove', 'secondary']];
-  choices.forEach(([action, label, variant]) => {
-    const btn = el('button', `tt-btn tt-btn--${variant} stremio-item__btn`, label);
+    ? [['mark', 'Mark watched', 'primary', 'check'], ['dismiss', 'Remove', 'secondary', 'close']]
+    : [['undo', 'Mark unwatched', 'secondary', 'eyeoff'], ['dismiss', 'Remove', 'secondary', 'close']];
+  choices.forEach(([action, label, variant, icon]) => {
+    const btn = el('button', `stremio-item__btn${variant === 'primary' ? ' stremio-item__btn--primary' : ''}`);
     btn.type = 'button';
+    btn.setAttribute('aria-label', `${label}: ${title}`);
+    btn.title = label;
+    btn.insertAdjacentHTML('beforeend', ttIcon(icon, { size: 16, strokeWidth: 2.2 }));
+    btn.appendChild(el('span', 'stremio-item__label', label));
     btn.addEventListener('click', async () => {
       actions.querySelectorAll('button').forEach(b => { b.disabled = true; });
       try {
