@@ -1077,6 +1077,31 @@ function stremioPlayedLabel(item) {
   return `${item.title || 'Unknown title'}${episode}${item.rewatch ? ' (again)' : ''}`;
 }
 
+// How finished plays and ticks are marked (decided with the user; server/src/routes/stremio.js).
+const STREMIO_MODE_OPTIONS = [
+  ['check', 'Check only', 'Marked watched, and listed on Home for a week so you can undo a wrong one'],
+  ['ask', 'Always ask', 'Waits on Home until you press Mark watched. Ticks too; library adds never wait'],
+  ['auto', 'Automatic', 'Marked watched, nothing else to do'],
+];
+
+function stremioModeRow(mode) {
+  const row = el('div', 'settings-row settings-row--choice');
+  const text = el('span', 'settings-row__text');
+  text.appendChild(el('span', 'settings-row__label', 'When you finish something'));
+  const option = STREMIO_MODE_OPTIONS.find(([id]) => id === mode) || STREMIO_MODE_OPTIONS[2];
+  text.appendChild(el('span', 'settings-row__sub', option[2]));
+  row.appendChild(text);
+  const chips = el('div', 'chip-wrap');
+  chips.setAttribute('role', 'group');
+  chips.setAttribute('aria-label', 'When you finish something');
+  STREMIO_MODE_OPTIONS.forEach(([id, label]) => chips.appendChild(buildChip(label, {
+    selected: id === option[0],
+    onClick: () => { if (id !== option[0]) stremioAction(profile => setStremioMode(profile, id)); },
+  })));
+  row.appendChild(chips);
+  return row;
+}
+
 function stremioRows(data) {
   if (!data) return [];
   if (!data.connected) {
@@ -1109,6 +1134,7 @@ function stremioRows(data) {
       disabled: !links,
       onClick: () => copyStremioLink(data.manifestUrl),
     }),
+    stremioModeRow(data.mode),
     settingsRow({
       label: 'Last heard from Stremio',
       sub: data.lastEventAt ? timeAgo(data.lastEventAt) : 'Not yet. Install the addon, then play something',

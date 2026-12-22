@@ -410,6 +410,37 @@ img { display: block; }
   cursor: pointer; transition: border-color 150ms ease-out;
 }
 .tt-media:hover { border-color: var(--border-strong); }
+/* Home's "From Stremio" items (app.js's buildStremioItem): one line each in a card, a small
+   poster, the title and a short note, then two pill buttons. */
+.stremio-list { display: flex; flex-direction: column; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.stremio-item { display: flex; align-items: center; gap: var(--space-2); padding: 8px 10px; min-height: 52px; }
+.stremio-item + .stremio-item { border-top: 1px solid var(--border-subtle); }
+.stremio-item__link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.stremio-item__poster { width: 24px; height: 36px; flex-shrink: 0; border-radius: 4px; object-fit: cover; background: var(--bg-raised); }
+.stremio-item__text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.stremio-item__title { font-weight: 600; }
+.stremio-item__meta { color: var(--text-secondary); font-size: 12px; }
+.stremio-item__actions { display: flex; gap: 4px; flex-shrink: 0; }
+.stremio-item__btn {
+  width: 30px; height: 30px; padding: 0; border-radius: var(--radius-pill); white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary);
+  font-family: var(--font-sans); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.stremio-item__btn:hover { border-color: var(--border-strong); }
+.stremio-item__btn--primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.stremio-item__btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.stremio-item__btn:disabled { opacity: 0.6; cursor: default; }
+.stremio-item__label { display: none; }
+.stremio-item--more {
+  width: 100%; justify-content: center; border: 0; background: none; cursor: pointer;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 600; color: var(--accent-text);
+}
+.stremio-item--more:hover { background: var(--bg-raised); }
+.stremio-list { overflow: hidden; }
+/* Settings' "When you finish something": the text, then the three choices under it. */
+.settings-row--choice { flex-wrap: wrap; }
+.settings-row--choice .settings-row__text { flex-basis: 100%; }
 .tt-media .tt-poster__art { width: 56px; box-shadow: none; }
 .tt-media .tt-poster__ph { font-size: 14px; }
 .tt-media__photo { border-radius: var(--radius-pill); aspect-ratio: 1; }
@@ -2038,4 +2069,10 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .has-shell .tl-pill { font-size: 12px; }
   html:not(.is-native) .has-shell .timeline-body .timeline-more { padding-left: 174px; }
   html:not(.is-native) .has-shell .timeline-body .timeline-more .tt-btn { width: auto; }
+}
+
+/* Laptops: Home's "From Stremio" buttons with their words. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  html:not(.is-native) .stremio-item__btn { width: auto; height: 30px; padding: 0 12px; }
+  html:not(.is-native) .stremio-item__label { display: inline; }
 }

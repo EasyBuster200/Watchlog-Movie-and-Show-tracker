@@ -390,7 +390,10 @@ with player events, which need no session (the secret in the address stands for 
 | --- | --- | --- |
 | `GET /v1/account/stremio` | Settings | Connected?, the link (when `TOKEN_ENCRYPTION_KEY` keeps a copy), last heard from, the last 5 marked |
 | `POST /v1/account/stremio` | Settings | Makes the link; a new one replaces the old |
+| `PUT /v1/account/stremio { mode }` | Settings | How finished plays and ticks are marked: `auto`, `check` or `ask` |
 | `DELETE /v1/account/stremio` | Settings | Disconnects |
+| `GET /v1/account/stremio/items` | Home | The "From Stremio" items of the last 7 days |
+| `POST /v1/account/stremio/items/:id { action }` | Home | `mark` (Always ask), `undo` (Check only) or `dismiss` |
 | `GET /v1/stremio/<secret>/manifest.json` | Stremio | The addon: `catalog`, `player` and `library`, movies and series, `tt` ids, and the account's rows |
 | `GET /v1/stremio/<secret>/player/...` | Stremio | A start, pause or stop |
 | `GET /v1/stremio/<secret>/library/...` | Stremio | A tick (watched) or a library add; unticks and removals change nothing |
@@ -416,6 +419,13 @@ and a poster: `stremioTitles.js`'s `titleDetails` asks TMDB once per title (show
 day), at most 15 per request; titles not looked up yet appear on a later load. Stremio keeps the
 manifest it got at install (its engine only upgrades official addons), so a new list needs the link
 installed again, which replaces the addon in place.
+
+How it's marked (migration `0019_stremio_modes.sql`): links made before the setting stay `auto`;
+new connections start on `check`, which writes as before and also lists each play or tick in
+`stremio_items` for Home's "From Stremio" section; `ask` lists plays and ticks without writing them
+until Mark watched. Mark unwatched removes only the watches the item wrote (its `written` keys),
+dated just after them so newest-wins keeps the removal. Library adds are written in every mode.
+Items show for 7 days; the weekly cleanup deletes answered and older ones.
 
 Stremio's old 4.4 Windows app never sends player events; Stremio Web and the current apps do.
 Tests: `server/test/stremio.test.js`.

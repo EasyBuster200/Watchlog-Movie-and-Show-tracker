@@ -88,6 +88,116 @@ async function loadFriendsActivity() {
   if (shown === null) section.hidden = true;
 }
 
+// ---------- From Stremio (server/src/routes/stremio.js) ----------
+// Decided with the user: with Stremio set to Check only or Always ask, what was finished or ticked
+// in Stremio is listed here for 7 days. Always ask: Mark watched / Remove. Check only (already
+// marked): Mark unwatched, which removes only what Stremio added, / Remove, which keeps it watched.
+// A whole show ticked is one item. Shown only when there's something.
+
+// One short line: a show's episode ("S2 · E3") or how many ("62 episodes"), and "ticked" for
+// something ticked in Stremio (the section's name says where). A movie has just its title.
+function stremioItemMeta(item) {
+  const tick = item.kind === 'tick';
+  if (item.mediaType === 'tv') {
+    if (item.episodes === 1 && item.firstEpisode) return `S${item.firstEpisode[0]} · E${item.firstEpisode[1]}${tick ? ' · ticked' : ''}`;
+    if (item.episodes) return `${item.episodes} episodes${tick ? ' ticked' : ''}`;
+  }
+  return tick ? 'Ticked' : '';
+}
+
+function stremioItemUrl(item) {
+  if (item.mediaType === 'movie') return `detail.html?type=movie&id=${item.tmdbId}`;
+  if (item.episodes === 1 && item.firstEpisode) return nextEpisodeUrl({ tmdbId: item.tmdbId, mediaType: 'tv', nextUnwatched: { seasonNumber: item.firstEpisode[0], episodeNumber: item.firstEpisode[1] } }, { laptop: isLaptopLayout() });
+  return `detail.html?type=tv&id=${item.tmdbId}`;
+}
+
+function buildStremioItem(item, onAnswered) {
+  const wrap = el('div', 'stremio-item');
+  const link = el('a', 'stremio-item__link');
+  link.href = stremioItemUrl(item);
+  const title = item.title || 'Unknown title';
+  if (item.posterPath) {
+    const img = el('img', 'stremio-item__poster');
+    img.src = `${THUMB_BASE_URL}${item.posterPath}`;
+    img.alt = '';
+    img.loading = 'lazy';
+    link.appendChild(img);
+  } else {
+    link.appendChild(el('span', 'stremio-item__poster'));
+  }
+  const text = el('span', 'stremio-item__text');
+  text.appendChild(el('span', 'stremio-item__title', title));
+  const meta = stremioItemMeta(item);
+  if (meta) text.appendChild(el('span', 'stremio-item__meta', ` · ${meta}`));
+  text.title = meta ? `${title} · ${meta}` : title;
+  link.appendChild(text);
+  wrap.appendChild(link);
+  const actions = el('div', 'stremio-item__actions');
+  // Round icon buttons on phones, with their words on laptops (style.css).
+  const choices = item.state === 'waiting'
+    ? [['mark', 'Mark watched', 'primary', 'check'], ['dismiss', 'Remove', 'secondary', 'close']]
+    : [['undo', 'Mark unwatched', 'secondary', 'eyeoff'], ['dismiss', 'Remove', 'secondary', 'close']];
+  choices.forEach(([action, label, variant, icon]) => {
+    const btn = el('button', `stremio-item__btn${variant === 'primary' ? ' stremio-item__btn--primary' : ''}`);
+    btn.type = 'button';
+    btn.setAttribute('aria-label', `${label}: ${title}`);
+    btn.title = label;
+    btn.insertAdjacentHTML('beforeend', ttIcon(icon, { size: 16, strokeWidth: 2.2 }));
+    btn.appendChild(el('span', 'stremio-item__label', label));
+    btn.addEventListener('click', async () => {
+      actions.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        await answerStremioItem(getActiveProfile(), item.id, action);
+        onAnswered(item);
+        // The server wrote the change: fetch it, so this device shows it now.
+        if (action !== 'dismiss' && typeof syncNow === 'function') syncNow().catch(() => {});
+      } catch (err) {
+        actions.querySelectorAll('button').forEach(b => { b.disabled = false; });
+        await confirmDialog({ title: "Couldn't do that", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: null });
+      }
+    });
+    actions.appendChild(btn);
+  });
+  wrap.appendChild(actions);
+  return wrap;
+}
+
+// Up to STREMIO_HOME_SHOWN items show; with more, the first four and a fifth line, "Show all",
+// that opens the rest (decided with the user).
+const STREMIO_HOME_SHOWN = 5;
+
+async function loadStremioItems() {
+  const section = document.getElementById('stremio-section');
+  const profile = getActiveProfile();
+  if (!section || !profile || !profile.account || !isSignedIn(profile)) return;
+  let data;
+  try {
+    data = await getStremioItems(profile);
+  } catch (err) {
+    return;
+  }
+  const list = document.getElementById('stremio-items');
+  let items = data.items || [];
+  let expanded = false;
+  const draw = () => {
+    list.innerHTML = '';
+    const answered = done => {
+      items = items.filter(other => other.id !== done.id);
+      draw();
+    };
+    const folded = !expanded && items.length > STREMIO_HOME_SHOWN;
+    (folded ? items.slice(0, STREMIO_HOME_SHOWN - 1) : items).forEach(item => list.appendChild(buildStremioItem(item, answered)));
+    if (folded) {
+      const more = el('button', 'stremio-item stremio-item--more', `Show all ${items.length}`);
+      more.type = 'button';
+      more.addEventListener('click', () => { expanded = true; draw(); });
+      list.appendChild(more);
+    }
+    section.hidden = !items.length;
+  };
+  draw();
+}
+
 // ---------- Laptop (the design's browser Home) ----------
 // A full-width "Up next for you" hero (the most recently watched show in progress: its next
 // episode, its overview, the show's progress, Show details), Continue watching as four
@@ -330,6 +440,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (isLaptopLayout()) renderWebHome();
   loadContinueWatching();
   loadAiringSoon();
+  loadStremioItems();
   loadFriendsActivity();
   const context = await fetchStandardActionContext();
   loadTrendingRow('tv', 'trending-shows', context);
