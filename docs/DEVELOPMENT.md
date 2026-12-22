@@ -391,9 +391,10 @@ with player events, which need no session (the secret in the address stands for 
 | `GET /v1/account/stremio` | Settings | Connected?, the link (when `TOKEN_ENCRYPTION_KEY` keeps a copy), last heard from, the last 5 marked |
 | `POST /v1/account/stremio` | Settings | Makes the link; a new one replaces the old |
 | `DELETE /v1/account/stremio` | Settings | Disconnects |
-| `GET /v1/stremio/<secret>/manifest.json` | Stremio | The addon: `player` and `library`, movies and series, `tt` ids |
+| `GET /v1/stremio/<secret>/manifest.json` | Stremio | The addon: `catalog`, `player` and `library`, movies and series, `tt` ids, and the account's rows |
 | `GET /v1/stremio/<secret>/player/...` | Stremio | A start, pause or stop |
-| `GET /v1/stremio/<secret>/library/...` | Stremio | Answered with `{}`; library events come in a later step |
+| `GET /v1/stremio/<secret>/library/...` | Stremio | A tick (watched) or a library add; unticks and removals change nothing |
+| `GET /v1/stremio/<secret>/catalog/<type>/<id>[/skip=N].json` | Stremio | A Watchlog row: Watchlist, Keep watching or a list |
 
 `/v1/stremio/` answers any origin (`api.js`'s `OPEN_PREFIXES`). The rules: a stop at 90% or more
 marks it watched (the same `watched_movie` / `watched_episode` records a device writes, through
@@ -404,6 +405,18 @@ first 10%. IMDb ids become TMDB ids with TMDB's `/find`, once per title (`imdb_t
 the proxy's daily total and paused by its switch; a finished play waits for the next hourly run when
 TMDB can't be asked, for up to 3 days. Limits: 3,000 events a day per account, a play's row written
 at most every 30 seconds (seeking sends bursts). Plays are deleted 14 days after they end.
+Library events (migration `0018_stremio_library.sql`): ticked episodes are marked watched (never
+a rewatch); a whole show ticked marks every aired episode (from `/tv/{id}`, no season requests); a
+`libraryAdd` puts the title on the "Stremio" list, made the first time or reused by name. Events TMDB
+can't be asked about wait in `stremio_library_events` for the hourly job, for up to 3 days.
+
+Rows (`stremioCatalogs.js`): the manifest is built per account, with Watchlist movies and shows,
+Keep watching, and a row per list and type, from `sync_records`. Each title needs an IMDb id, a name
+and a poster: `stremioTitles.js`'s `titleDetails` asks TMDB once per title (shows again after a
+day), at most 15 per request; titles not looked up yet appear on a later load. Stremio keeps the
+manifest it got at install (its engine only upgrades official addons), so a new list needs the link
+installed again, which replaces the addon in place.
+
 Stremio's old 4.4 Windows app never sends player events; Stremio Web and the current apps do.
 Tests: `server/test/stremio.test.js`.
 

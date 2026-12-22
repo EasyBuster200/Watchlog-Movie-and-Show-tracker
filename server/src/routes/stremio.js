@@ -8,7 +8,8 @@
 //   DELETE /v1/account/stremio                    disconnects (the link stops working)
 //   GET    /v1/stremio/<secret>/manifest.json     what Stremio installs
 //   GET    /v1/stremio/<secret>/player/<type>/<videoId>/<extra>.json   a player event
-//   GET    /v1/stremio/<secret>/library/...       library events: answered, not used yet
+//   GET    /v1/stremio/<secret>/library/<type>/<id>/<extra>.json      a library event (ticks, library adds)
+//   GET    /v1/stremio/<secret>/catalog/<type>/<id>[/skip=N].json      a Watchlog row (stremioCatalogs.js)
 //
 // The addon protocol (Stremio addon SDK, docs/protocol.md): player events are start, pause and
 // stop with currentTime and duration in milliseconds; Stremio sends each once and ignores the
@@ -36,9 +37,10 @@
 
 import { route, json, noContent, ApiError } from '../router.js';
 import { requireAuth, rateLimit, generateSessionToken, sha256 } from '../auth.js';
-import { getSettings } from '../settings.js';
 import { encryptToken, decryptToken, tokenVaultConfigured } from '../tokenVault.js';
 import { storeSyncChanges, liveSyncRecord } from '../syncStore.js';
+import { imdbToTmdb, titleDetails, airedEpisodes, TmdbLater } from '../stremioTitles.js';
+import { manifestCatalogs, parseCatalogPath, catalogMetas } from '../stremioCatalogs.js';
 
 export const STREMIO_RULES = {
   finishedAt: 0.9,
@@ -49,15 +51,14 @@ export const STREMIO_RULES = {
 export const STREMIO_LIMITS = {
   eventsPerDay: 3000,           // per account; a long evening of episodes is a few hundred
   settlePerRun: 50,             // quiet plays judged per hourly run
-  lookupsPerRun: 10,            // TMDB /find requests per hourly run
+  lookupsPerRun: 10,            // TMDB requests per hourly run
   giveUpAfterMs: 3 * 24 * 60 * 60 * 1000,
-  notFoundRetryMs: 7 * 24 * 60 * 60 * 1000,
+  episodesPerTick: 2000,        // a whole show ticked watched
   recentShown: 5,
   keepPlaysDays: 14,
 };
 
-const TMDB_API = 'https://api.themoviedb.org/3';
-const TMDB_TIMEOUT_MS = 8000;
+const CATALOG_CACHE_SECONDS = 60;
 const DAY_SECONDS = 24 * 60 * 60;
 const LINK_TOUCH_EVERY_MS = 10 * 60 * 1000;
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -71,21 +72,6 @@ function addonBase(request) {
 
 export function manifestUrl(request, secret) {
   return `${addonBase(request)}/${secret}/manifest.json`;
-}
-
-export function stremioManifest(request) {
-  return {
-    id: 'com.watchlogtracker.stremio',
-    version: '1.0.0',
-    name: 'Watchlog',
-    description: 'Marks what you watch in Stremio as watched in Watchlog.',
-    logo: `${new URL(request.url).origin}/images/icon-192.png`,
-    resources: ['player', 'library'],
-    types: ['movie', 'series'],
-    idPrefixes: ['tt'],
-    catalogs: [],
-    behaviorHints: { configurable: false },
-  };
 }
 
 // ---------- The link (Settings) ----------
@@ -151,7 +137,7 @@ route('DELETE', '/account/stremio', async ({ request, env }) => {
   return noContent();
 });
 
-// ---------- What Stremio calls ----------
+// ---------- Player events ----------
 
 const NOT_FOUND = () => new ApiError(404, 'not_found', 'There is nothing at this address.');
 
@@ -237,63 +223,45 @@ async function settlePlay(env, play, { now, fetchImpl }) {
   return markPlay(env, { ...play, state: 'finished' }, { now, fetchImpl });
 }
 
-// ---------- IMDb -> TMDB ----------
-
-class TmdbLater extends Error {}
-
-function tmdbSummary(raw, mediaType) {
-  const releaseDate = (mediaType === 'movie' ? raw.release_date : raw.first_air_date) || null;
-  return {
-    title: raw.title || raw.name || raw.original_title || raw.original_name || null,
-    year: releaseDate ? releaseDate.split('-')[0] : null,
-    releaseDate,
-    posterPath: raw.poster_path || null,
-    voteAverage: typeof raw.vote_average === 'number' ? raw.vote_average : null,
-  };
-}
-
-// { tmdbId, data } for an IMDb id, or null when TMDB has none. Throws TmdbLater when TMDB can't be
-// asked right now (paused, no token, the day's cap, TMDB down): the play waits for the next run.
-export async function imdbToTmdb(env, imdbId, mediaType, { now = new Date(), fetchImpl = fetch } = {}) {
-  const stored = await env.DB.prepare('SELECT * FROM imdb_tmdb WHERE imdb_id = ?').bind(imdbId).first();
-  if (stored && stored.media_type === mediaType) {
-    if (stored.tmdb_id) return { tmdbId: stored.tmdb_id, data: stored.data ? JSON.parse(stored.data) : {} };
-    if (now.getTime() - Date.parse(stored.fetched_at) < STREMIO_LIMITS.notFoundRetryMs) return null;
-  }
-  const settings = await getSettings(env);
-  if (String(env.TMDB_PROXY || 'on').toLowerCase() === 'off' || settings.tmdbProxy === 'off' || !env.TMDB_TOKEN) {
-    throw new TmdbLater('TMDB is paused or not set up');
-  }
-  try {
-    await rateLimit(env, 'tmdb:all', settings.tmdbDailyCap, DAY_SECONDS, now);
-  } catch (error) {
-    throw new TmdbLater('the daily TMDB cap is reached');
-  }
-  let found;
-  try {
-    const response = await fetchImpl(`${TMDB_API}/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`, {
-      headers: { accept: 'application/json', Authorization: `Bearer ${env.TMDB_TOKEN}` },
-      signal: AbortSignal.timeout(TMDB_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new TmdbLater(`TMDB answered ${response.status}`);
-    found = await response.json();
-  } catch (error) {
-    if (error instanceof TmdbLater) throw error;
-    throw new TmdbLater("couldn't reach TMDB");
-  }
-  const match = ((mediaType === 'movie' ? found.movie_results : found.tv_results) || [])[0] || null;
-  const data = match ? tmdbSummary(match, mediaType) : null;
-  await env.DB.prepare(
-    `INSERT INTO imdb_tmdb (imdb_id, media_type, tmdb_id, data, fetched_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (imdb_id) DO UPDATE SET media_type = excluded.media_type, tmdb_id = excluded.tmdb_id, data = excluded.data, fetched_at = excluded.fetched_at`
-  ).bind(imdbId, mediaType, match ? match.id : null, data ? JSON.stringify(data) : null, now.toISOString()).run();
-  return match ? { tmdbId: match.id, data } : null;
-}
-
 // ---------- Marking ----------
 
 function change(kind, key, data, updatedAt) {
   return { kind, key, data: data ? JSON.stringify(data) : null, deleted: data ? 0 : 1, updatedAt };
+}
+
+const MAX_CHANGES_PER_WRITE = 200;
+
+async function storeInPieces(env, accountId, changes) {
+  for (let i = 0; i < changes.length; i += MAX_CHANGES_PER_WRITE) {
+    await storeSyncChanges(env, accountId, changes.slice(i, i + MAX_CHANGES_PER_WRITE));
+  }
+}
+
+// The records that mark a movie, or some episodes of a show, watched for the first time: the
+// ones already watched are left alone, and the title leaves the Watchlist (the app's
+// removeFromWatchlist). `episodes`: [[season, episode]] for a show. -> { changes, added }.
+async function firstWatchChanges(env, accountId, { tv, tmdbId, episodes = [], summary = {}, watchedAt, at }) {
+  const changes = [];
+  if (tv) {
+    const { results } = await env.DB.prepare(
+      "SELECT record_key FROM sync_records WHERE account_id = ? AND kind = 'watched_episode' AND deleted = 0 AND record_key LIKE ?"
+    ).bind(accountId, `${tmdbId}:%`).all();
+    const watched = new Set(results.map(r => r.record_key));
+    episodes.forEach(([season, episode]) => {
+      const key = `${tmdbId}:${season}:${episode}`;
+      if (watched.has(key)) return;
+      watched.add(key);
+      changes.push(change('watched_episode', key, { showId: tmdbId, seasonNumber: season, episodeNumber: episode, watchedAt }, at));
+    });
+  } else if (!(await liveSyncRecord(env, accountId, 'watched_movie', String(tmdbId)))) {
+    changes.push(change('watched_movie', String(tmdbId), { tmdbId, watchedAt, ...summary }, at));
+  }
+  const added = changes.length;
+  if (added) {
+    const watchlistKey = `watchlist:${tv ? 'tv' : 'movie'}:${tmdbId}`;
+    if (await liveSyncRecord(env, accountId, 'list_item', watchlistKey)) changes.push(change('list_item', watchlistKey, null, at));
+  }
+  return { changes, added };
 }
 
 // Writes what a finished play means for the account (a first watch, a rewatch, or nothing) and
@@ -313,29 +281,28 @@ async function markPlay(env, play, { now, fetchImpl }) {
 
   const tmdbId = Number(match.tmdbId);
   const watchedAt = play.last_event_at;
-  const summary = tv ? {} : match.data || {};
-  const firstKind = tv ? 'watched_episode' : 'watched_movie';
-  const firstKey = tv ? `${tmdbId}:${play.season}:${play.episode}` : String(tmdbId);
-  const changes = [];
-  let result;
-  if (!(await liveSyncRecord(env, play.account_id, firstKind, firstKey))) {
-    changes.push(change(firstKind, firstKey, tv
-      ? { showId: tmdbId, seasonNumber: play.season, episodeNumber: play.episode, watchedAt }
-      : { tmdbId, watchedAt, ...summary }, at));
-    // Watched titles never stay on the Watchlist (the app's removeFromWatchlist).
-    const watchlistKey = `watchlist:${tv ? 'tv' : 'movie'}:${tmdbId}`;
-    if (await liveSyncRecord(env, play.account_id, 'list_item', watchlistKey)) changes.push(change('list_item', watchlistKey, null, at));
-    result = 'watched';
-  } else if (play.duration > 0 && play.start_position / play.duration < STREMIO_RULES.rewatchStartBefore) {
-    changes.push(change('rewatch', crypto.randomUUID(), tv
-      ? { target: `tv:${tmdbId}:${play.season}:${play.episode}`, mediaType: 'tv', tmdbId, showId: tmdbId, seasonNumber: play.season, episodeNumber: play.episode, watchedAt }
-      : { target: `movie:${tmdbId}`, mediaType: 'movie', tmdbId, watchedAt, ...summary }, at));
-    result = 'rewatch';
-  } else {
-    result = 'already';
+  const summary = tv ? {} : pickSummary(match.data);
+  const first = await firstWatchChanges(env, play.account_id, { tv, tmdbId, episodes: [[play.season, play.episode]], summary, watchedAt, at });
+  let result = 'watched';
+  let changes = first.changes;
+  if (!first.added) {
+    if (play.duration > 0 && play.start_position / play.duration < STREMIO_RULES.rewatchStartBefore) {
+      changes = [change('rewatch', crypto.randomUUID(), tv
+        ? { target: `tv:${tmdbId}:${play.season}:${play.episode}`, mediaType: 'tv', tmdbId, showId: tmdbId, seasonNumber: play.season, episodeNumber: play.episode, watchedAt }
+        : { target: `movie:${tmdbId}`, mediaType: 'movie', tmdbId, watchedAt, ...summary }, at)];
+      result = 'rewatch';
+    } else {
+      result = 'already';
+    }
   }
   await storeSyncChanges(env, play.account_id, changes);
   return finishPlay(env, play, result, at);
+}
+
+// Only the display fields a watched record carries (stored title data may hold more).
+function pickSummary(data = {}) {
+  const { title, year, releaseDate, posterPath, voteAverage } = data || {};
+  return { title: title || null, year: year || null, releaseDate: releaseDate || null, posterPath: posterPath || null, voteAverage: voteAverage ?? null };
 }
 
 async function finishPlay(env, play, result, at) {
@@ -344,34 +311,140 @@ async function finishPlay(env, play, result, at) {
   return { settled: true, state: 'done', result };
 }
 
+// ---------- Library events (decided with the user) ----------
+// - watched: ticked in Stremio. Episodes named in videoId are marked watched; a show ticked as a
+//   whole (no videoId) marks every aired episode, as Stremio does; a movie is marked watched.
+//   Nothing already watched changes, and a tick never adds a rewatch.
+// - libraryAdd: the title goes on the account's "Stremio" list, made the first time it's needed
+//   (a list already called that, whatever the case, is used).
+// - unwatched, libraryRemove: nothing. Watchlog only ever adds; removing is done in the app.
+// An event TMDB can't be asked about yet is kept (stremio_library_events) for the hourly job.
+
+export const STREMIO_LIST_NAME = 'Stremio';
+
+// 'library/series/tt0903747/action=watched&videoId=tt0903747:1:1,tt0903747:1:2.json' -> its
+// parts, or null for anything that isn't a library event about an IMDb title.
+export function parseLibraryEvent(path) {
+  const [resource, type, id, extraText, ...rest] = String(path).replace(/\.json$/, '').split('/');
+  if (resource !== 'library' || rest.length || !['movie', 'series'].includes(type) || !/^tt\d{1,10}$/.test(id || '')) return null;
+  const extra = new URLSearchParams(extraText || '');
+  const action = extra.get('action');
+  if (!['watched', 'unwatched', 'libraryAdd', 'libraryRemove'].includes(action)) return null;
+  const episodes = [];
+  extra.getAll('videoId').flatMap(v => v.split(',')).forEach(videoId => {
+    const video = VIDEO_PATTERN.exec(videoId.trim());
+    if (video && video[1] === id && video[2]) episodes.push([Number(video[2]), Number(video[3])]);
+  });
+  return { type, imdbId: id, action, episodes };
+}
+
+async function stremioListSyncId(env, accountId, at) {
+  const found = await env.DB.prepare(
+    `SELECT record_key FROM sync_records WHERE account_id = ? AND kind = 'list' AND deleted = 0
+        AND lower(json_extract(data, '$.name')) = lower(?) ORDER BY seq LIMIT 1`
+  ).bind(accountId, STREMIO_LIST_NAME).first();
+  if (found) return { syncId: found.record_key, changes: [] };
+  const syncId = crypto.randomUUID();
+  return { syncId, changes: [change('list', syncId, { name: STREMIO_LIST_NAME, createdAt: at }, at)] };
+}
+
+// Applies one library event. Throws TmdbLater when TMDB can't be asked now.
+async function applyLibraryEvent(env, accountId, event, { now, fetchImpl, receivedAt }) {
+  if (event.action !== 'watched' && event.action !== 'libraryAdd') return { result: 'ignored' };
+  const at = now.toISOString();
+  const tv = event.type === 'series';
+  const mediaType = tv ? 'tv' : 'movie';
+  const match = await imdbToTmdb(env, event.imdbId, mediaType, { now, fetchImpl });
+  if (!match) return { result: 'not_found' };
+  const tmdbId = Number(match.tmdbId);
+
+  if (event.action === 'libraryAdd') {
+    const list = await stremioListSyncId(env, accountId, at);
+    const itemKey = `${list.syncId}:${mediaType}:${tmdbId}`;
+    if (await liveSyncRecord(env, accountId, 'list_item', itemKey)) return { result: 'already' };
+    await storeSyncChanges(env, accountId, [
+      ...list.changes,
+      change('list_item', itemKey, { list: list.syncId, mediaType, tmdbId, addedAt: receivedAt }, at),
+    ]);
+    return { result: 'listed' };
+  }
+
+  let episodes = event.episodes;
+  if (tv && !episodes.length) {
+    const details = await titleDetails(env, 'tv', tmdbId, { now, fetchImpl });
+    episodes = airedEpisodes(details && details.data.aired).slice(0, STREMIO_LIMITS.episodesPerTick);
+  }
+  const { changes, added } = await firstWatchChanges(env, accountId, {
+    tv, tmdbId, episodes, summary: tv ? {} : pickSummary(match.data), watchedAt: receivedAt, at,
+  });
+  await storeInPieces(env, accountId, changes);
+  return { result: added ? 'watched' : 'already', added };
+}
+
+// Applies a library event, or keeps it for the hourly job when TMDB can't be asked yet.
+export async function handleLibraryEvent(env, accountId, event, { now = new Date(), fetchImpl = fetch } = {}) {
+  try {
+    return await applyLibraryEvent(env, accountId, event, { now, fetchImpl, receivedAt: now.toISOString() });
+  } catch (error) {
+    if (!(error instanceof TmdbLater)) throw error;
+    await env.DB.prepare(
+      'INSERT INTO stremio_library_events (account_id, media_type, imdb_id, action, video_ids, received_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).bind(accountId, event.type, event.imdbId, event.action,
+      event.episodes.length ? event.episodes.map(([s, e]) => `${s}:${e}`).join(',') : null, now.toISOString()).run();
+    return { result: 'waiting' };
+  }
+}
+
 // ---------- The routes Stremio calls ----------
 
+export async function stremioManifest(env, request, accountId) {
+  return {
+    id: 'com.watchlogtracker.stremio',
+    version: '1.1.0',
+    name: 'Watchlog',
+    description: 'Marks what you watch in Stremio as watched in Watchlog, and shows your Watchlog lists in Stremio.',
+    logo: `${new URL(request.url).origin}/images/icon-192.png`,
+    resources: ['catalog', 'player', 'library'],
+    types: ['movie', 'series'],
+    idPrefixes: ['tt'],
+    catalogs: await manifestCatalogs(env, accountId),
+    behaviorHints: { configurable: false },
+  };
+}
+
 route('GET', '/stremio/:secret/manifest.json', async ({ request, env, params }) => {
-  await accountForSecret(env, params.secret);
-  return json(stremioManifest(request));
+  const link = await accountForSecret(env, params.secret);
+  return json(await stremioManifest(env, request, link.account_id));
 });
 
 route('GET', '/stremio/:secret/*', async ({ request, env, params }) => {
   const link = await accountForSecret(env, params.secret);
   const now = new Date();
   const resource = String(params.path).split('/')[0];
-  if (resource !== 'player' && resource !== 'library') throw NOT_FOUND();
+  if (!['player', 'library', 'catalog'].includes(resource)) throw NOT_FOUND();
   await rateLimit(env, `stremio:account:${link.account_id}`, STREMIO_LIMITS.eventsPerDay, DAY_SECONDS, now);
+  if (resource === 'catalog') {
+    const catalog = parseCatalogPath(params.path);
+    if (!catalog) throw NOT_FOUND();
+    return json({ metas: await catalogMetas(env, link.account_id, catalog, { now }), cacheMaxAge: CATALOG_CACHE_SECONDS });
+  }
   if (!link.last_event_at || now.getTime() - Date.parse(link.last_event_at) >= LINK_TOUCH_EVERY_MS) {
     await env.DB.prepare('UPDATE stremio_links SET last_event_at = ? WHERE account_id = ?').bind(now.toISOString(), link.account_id).run();
   }
-  // Library events (ticks, library adds) come in a later step; Stremio ignores the reply anyway.
   if (resource === 'player') {
     const event = parsePlayerEvent(params.path);
     if (event) await handlePlayerEvent(env, link.account_id, event, { now });
+  } else {
+    const event = parseLibraryEvent(params.path);
+    if (event) await handleLibraryEvent(env, link.account_id, event, { now });
   }
   return json({});
 });
 
 // ---------- The hourly job (index.js) ----------
 
-// Judges plays that went quiet without a stop, and marks finished plays TMDB couldn't be asked
-// about before. Bounded per run, like notifications.js, for the free plan's limits.
+// Judges plays that went quiet without a stop, marks finished plays and library events TMDB
+// couldn't be asked about before. Bounded per run, like notifications.js, for the free plan's limits.
 export async function runStremioJobs(env, { now = new Date(), fetchImpl = fetch } = {}) {
   const quietBefore = new Date(now.getTime() - STREMIO_RULES.quietMs).toISOString();
   const { results: quiet } = await env.DB.prepare(
@@ -390,8 +463,29 @@ export async function runStremioJobs(env, { now = new Date(), fetchImpl = fetch 
   ).bind(Math.max(0, STREMIO_LIMITS.lookupsPerRun - lookups)).all();
   let marked = 0;
   for (const play of waiting) {
+    lookups++;
     const outcome = await markPlay(env, play, { now, fetchImpl });
     if (outcome.result) marked++;
   }
-  return { quiet: quiet.length, settled, retried: waiting.length, marked };
+
+  const giveUpBefore = new Date(now.getTime() - STREMIO_LIMITS.giveUpAfterMs).toISOString();
+  await env.DB.prepare('DELETE FROM stremio_library_events WHERE received_at < ?').bind(giveUpBefore).run();
+  const { results: kept } = await env.DB.prepare('SELECT * FROM stremio_library_events ORDER BY id LIMIT ?')
+    .bind(Math.max(0, STREMIO_LIMITS.lookupsPerRun - lookups)).all();
+  let library = 0;
+  for (const row of kept) {
+    const event = {
+      type: row.media_type, imdbId: row.imdb_id, action: row.action,
+      episodes: row.video_ids ? row.video_ids.split(',').map(pair => pair.split(':').map(Number)) : [],
+    };
+    try {
+      await applyLibraryEvent(env, row.account_id, event, { now, fetchImpl, receivedAt: row.received_at });
+    } catch (error) {
+      if (error instanceof TmdbLater) break;
+      throw error;
+    }
+    await env.DB.prepare('DELETE FROM stremio_library_events WHERE id = ?').bind(row.id).run();
+    library++;
+  }
+  return { quiet: quiet.length, settled, retried: waiting.length, marked, library };
 }
