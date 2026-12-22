@@ -501,6 +501,22 @@ function disconnectStremio(profile) {
   return accountRequest(profile, 'DELETE', '/v1/account/stremio');
 }
 
+// How finished plays and ticks are marked: 'auto', 'check' or 'ask'. Resolves the link's status.
+function setStremioMode(profile, mode) {
+  return accountRequest(profile, 'PUT', '/v1/account/stremio', { mode });
+}
+
+// Home's "From Stremio": { mode, items: [{ id, kind, state, mediaType, tmdbId, title, posterPath,
+// episodes, firstEpisode, lastEpisode, percent, watchedAt }] }.
+function getStremioItems(profile) {
+  return accountRequest(profile, 'GET', '/v1/account/stremio/items');
+}
+
+// action: 'mark' (Always ask), 'undo' (Check only: Mark unwatched) or 'dismiss' (Remove).
+function answerStremioItem(profile, id, action) {
+  return accountRequest(profile, 'POST', `/v1/account/stremio/items/${Number(id)}`, { action });
+}
+
 // The addresses that open Stremio's install screen for the link: the Stremio app, and Stremio Web.
 function stremioInstallLinks(manifestUrl) {
   return {

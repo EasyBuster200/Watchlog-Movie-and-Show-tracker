@@ -410,6 +410,13 @@ img { display: block; }
   cursor: pointer; transition: border-color 150ms ease-out;
 }
 .tt-media:hover { border-color: var(--border-strong); }
+/* Home's "From Stremio" items (app.js's buildStremioItem): a media row with two buttons under it. */
+.stremio-item { display: flex; flex-direction: column; gap: var(--space-2); }
+.stremio-item__actions { display: flex; gap: var(--space-2); }
+.stremio-item__btn { flex: 1; min-height: 36px; padding: 8px 12px; font-size: 13px; }
+/* Settings' "When you finish something": the text, then the three choices under it. */
+.settings-row--choice { flex-wrap: wrap; }
+.settings-row--choice .settings-row__text { flex-basis: 100%; }
 .tt-media .tt-poster__art { width: 56px; box-shadow: none; }
 .tt-media .tt-poster__ph { font-size: 14px; }
 .tt-media__photo { border-radius: var(--radius-pill); aspect-ratio: 1; }
@@ -2038,4 +2045,13 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .has-shell .tl-pill { font-size: 12px; }
   html:not(.is-native) .has-shell .timeline-body .timeline-more { padding-left: 174px; }
   html:not(.is-native) .has-shell .timeline-body .timeline-more .tt-btn { width: auto; }
+}
+
+/* Laptops: Home's "From Stremio" items two across, each with its buttons beside the row. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  html:not(.is-native) #stremio-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  html:not(.is-native) .stremio-item { flex-direction: row; align-items: stretch; }
+  html:not(.is-native) .stremio-item > .tt-media { flex: 1; min-width: 0; }
+  html:not(.is-native) .stremio-item__actions { flex-direction: column; justify-content: center; width: 150px; flex-shrink: 0; }
+  html:not(.is-native) .stremio-item__btn { flex: 0 0 auto; }
 }

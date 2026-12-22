@@ -88,6 +88,82 @@ async function loadFriendsActivity() {
   if (shown === null) section.hidden = true;
 }
 
+// ---------- From Stremio (server/src/routes/stremio.js) ----------
+// Decided with the user: with Stremio set to Check only or Always ask, what was finished or ticked
+// in Stremio is listed here for 7 days. Always ask: Mark watched / Remove. Check only (already
+// marked): Mark unwatched, which removes only what Stremio added, / Remove, which keeps it watched.
+// A whole show ticked is one item. Shown only when there's something.
+
+function stremioItemMeta(item) {
+  const parts = [];
+  const code = ep => `S${ep[0]} · E${ep[1]}`;
+  if (item.mediaType === 'movie') parts.push('Movie');
+  else if (item.episodes === 1 && item.firstEpisode) parts.push(code(item.firstEpisode));
+  else if (item.episodes) parts.push(`${item.episodes} episodes`);
+  parts.push(item.kind === 'tick' ? 'Ticked in Stremio' : `Played to ${item.percent ?? 100}%`);
+  if (item.state === 'marked') parts.push('Marked watched');
+  const ago = timeAgo(item.watchedAt);
+  if (ago) parts.push(ago);
+  return parts.join(' · ');
+}
+
+function stremioItemUrl(item) {
+  if (item.mediaType === 'movie') return `detail.html?type=movie&id=${item.tmdbId}`;
+  if (item.episodes === 1 && item.firstEpisode) return nextEpisodeUrl({ tmdbId: item.tmdbId, mediaType: 'tv', nextUnwatched: { seasonNumber: item.firstEpisode[0], episodeNumber: item.firstEpisode[1] } }, { laptop: isLaptopLayout() });
+  return `detail.html?type=tv&id=${item.tmdbId}`;
+}
+
+function buildStremioItem(item, onAnswered) {
+  const wrap = el('div', 'stremio-item');
+  wrap.appendChild(buildMediaRow({
+    href: stremioItemUrl(item),
+    title: item.title || 'Unknown title',
+    meta: stremioItemMeta(item),
+    imageSrc: item.posterPath ? `${THUMB_BASE_URL}${item.posterPath}` : null,
+  }));
+  const actions = el('div', 'stremio-item__actions');
+  const choices = item.state === 'waiting'
+    ? [['mark', 'Mark watched', 'primary'], ['dismiss', 'Remove', 'secondary']]
+    : [['undo', 'Mark unwatched', 'secondary'], ['dismiss', 'Remove', 'secondary']];
+  choices.forEach(([action, label, variant]) => {
+    const btn = el('button', `tt-btn tt-btn--${variant} stremio-item__btn`, label);
+    btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      actions.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        await answerStremioItem(getActiveProfile(), item.id, action);
+        wrap.remove();
+        onAnswered();
+        // The server wrote the change: fetch it, so this device shows it now.
+        if (action !== 'dismiss' && typeof syncNow === 'function') syncNow().catch(() => {});
+      } catch (err) {
+        actions.querySelectorAll('button').forEach(b => { b.disabled = false; });
+        await confirmDialog({ title: "Couldn't do that", message: err.message || 'Try again.', confirmLabel: 'OK', cancelLabel: null });
+      }
+    });
+    actions.appendChild(btn);
+  });
+  wrap.appendChild(actions);
+  return wrap;
+}
+
+async function loadStremioItems() {
+  const section = document.getElementById('stremio-section');
+  const profile = getActiveProfile();
+  if (!section || !profile || !profile.account || !isSignedIn(profile)) return;
+  let data;
+  try {
+    data = await getStremioItems(profile);
+  } catch (err) {
+    return;
+  }
+  const list = document.getElementById('stremio-items');
+  list.innerHTML = '';
+  const hideWhenEmpty = () => { section.hidden = !list.children.length; };
+  (data.items || []).forEach(item => list.appendChild(buildStremioItem(item, hideWhenEmpty)));
+  hideWhenEmpty();
+}
+
 // ---------- Laptop (the design's browser Home) ----------
 // A full-width "Up next for you" hero (the most recently watched show in progress: its next
 // episode, its overview, the show's progress, Show details), Continue watching as four
@@ -330,6 +406,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (isLaptopLayout()) renderWebHome();
   loadContinueWatching();
   loadAiringSoon();
+  loadStremioItems();
   loadFriendsActivity();
   const context = await fetchStandardActionContext();
   loadTrendingRow('tv', 'trending-shows', context);

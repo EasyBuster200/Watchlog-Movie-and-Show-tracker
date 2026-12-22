@@ -543,3 +543,142 @@ test('the manifest has a row per list and type; list rows are the account\'s own
     globalThis.fetch = original;
   }
 });
+
+// ---------- How plays and ticks are marked: Automatic, Check only, Always ask ----------
+
+async function connect(env, who, mode) {
+  const made = (await call(env, 'POST', '/v1/account/stremio', { token: who.token })).body;
+  if (mode) {
+    const ctx = createCtx();
+    const reply = await worker.fetch(new Request(`${ORIGIN}/v1/account/stremio`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${who.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }),
+    }), env, ctx);
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).mode, mode);
+  }
+  return made;
+}
+const items = (env, who) => call(env, 'GET', '/v1/account/stremio/items', { token: who.token }).then(r => r.body);
+async function answer(env, who, id, action) {
+  const ctx = createCtx();
+  const reply = await worker.fetch(new Request(`${ORIGIN}/v1/account/stremio/items/${id}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${who.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
+  }), env, ctx);
+  return { status: reply.status, body: await reply.json() };
+}
+const finishMovie = (env, who, tmdb, start = Date.parse('2026-12-22T18:00:00Z')) =>
+  feed(env, who, [[0, mv('start', 0, 6843837)], [6000, mv('stop', 6843000, 6843837)]], { start, fetchImpl: tmdb.fetchImpl });
+
+test('modes: new connections start on Check only; a new link keeps the mode; links from before stay Automatic', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  assert.equal((await connect(env, me)).mode, 'check');
+  await connect(env, me, 'ask');
+  assert.equal((await call(env, 'POST', '/v1/account/stremio', { token: me.token })).body.mode, 'ask', 'New link keeps it');
+  const bad = await worker.fetch(new Request(`${ORIGIN}/v1/account/stremio`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${me.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'sometimes' }),
+  }), env, createCtx());
+  assert.equal(bad.status, 400);
+  // A link made before the setting (the column's default).
+  env.DB.sqlite.prepare("UPDATE stremio_links SET mode = 'auto' WHERE account_id = ?").run(me.id);
+  assert.equal((await call(env, 'GET', '/v1/account/stremio', { token: me.token })).body.mode, 'auto');
+});
+
+test('Automatic: marked, nothing listed', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  await connect(env, me, 'auto');
+  await finishMovie(env, me, fakeTmdb());
+  assert.equal(records(env, me, 'watched_movie').length, 1);
+  assert.deepEqual((await items(env, me)).items, []);
+});
+
+test('Check only: marked and listed; Mark unwatched removes only what it wrote; Remove keeps it', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  await connect(env, me, 'check');
+  putRecord(env, me, 'list_item', `watchlist:movie:${MOVIE.tmdbId}`, { list: 'watchlist', mediaType: 'movie', tmdbId: MOVIE.tmdbId });
+  await finishMovie(env, me, tmdb);
+  const { mode, items: [item] } = await items(env, me);
+  assert.equal(mode, 'check');
+  assert.deepEqual({ ...item, id: null, watchedAt: null }, {
+    id: null, kind: 'play', state: 'marked', mediaType: 'movie', tmdbId: MOVIE.tmdbId, title: MOVIE.title, posterPath: '/barbie.jpg', year: '2023',
+    episodes: null, firstEpisode: null, lastEpisode: null, percent: 100, watchedAt: null,
+  });
+  assert.equal((await answer(env, me, item.id, 'mark')).status, 400, 'already marked');
+  assert.deepEqual((await answer(env, me, item.id, 'undo')).body, { result: 'unwatched' });
+  assert.equal(records(env, me, 'watched_movie')[0].deleted, 1);
+  assert.equal(records(env, me, 'list_item')[0].deleted, 1, 'it stays off the Watchlist');
+  assert.deepEqual((await items(env, me)).items, [], 'answered');
+  assert.equal((await answer(env, me, item.id, 'undo')).status, 404, 'only once');
+
+  // A tick in Check only: Remove just clears it.
+  await library(env, me, lib('series', SHOW.imdb, `action=watched&videoId=${SHOW.imdb}:1:1,${SHOW.imdb}:1:2`), { fetchImpl: tmdb.fetchImpl });
+  const tick = (await items(env, me)).items[0];
+  assert.deepEqual([tick.kind, tick.episodes, tick.firstEpisode, tick.lastEpisode], ['tick', 2, [1, 1], [1, 2]]);
+  assert.deepEqual((await answer(env, me, tick.id, 'dismiss')).body, { result: 'dismissed' });
+  assert.equal(records(env, me, 'watched_episode').filter(r => !r.deleted).length, 2);
+});
+
+test('Check only: Mark unwatched on a rewatch removes that rewatch, not the first watch', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  await connect(env, me, 'check');
+  putRecord(env, me, 'watched_movie', String(MOVIE.tmdbId), { tmdbId: MOVIE.tmdbId, watchedAt: '2026-01-01T00:00:00.000Z' });
+  await finishMovie(env, me, fakeTmdb());
+  const [item] = (await items(env, me)).items;
+  await answer(env, me, item.id, 'undo');
+  assert.equal(records(env, me, 'rewatch')[0].deleted, 1);
+  assert.equal(records(env, me, 'watched_movie')[0].deleted, 0);
+});
+
+test('Always ask: plays and ticks wait; Mark watched writes them, dated when watched; Remove drops them', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const tmdb = fakeTmdb();
+  await connect(env, me, 'ask');
+  await finishMovie(env, me, tmdb);
+  assert.equal(records(env, me, 'watched_movie').length, 0, 'nothing written yet');
+  // A whole show ticked: one item for every aired episode not watched yet.
+  putRecord(env, me, 'watched_episode', `${SHOW.tmdbId}:1:1`, { showId: SHOW.tmdbId, seasonNumber: 1, episodeNumber: 1, watchedAt: '2026-12-01T00:00:00.000Z' });
+  await library(env, me, lib('series', SHOW.imdb, 'action=watched'), { fetchImpl: tmdb.fetchImpl });
+  assert.equal(records(env, me, 'watched_episode').length, 1);
+  // Library adds aren't asked about.
+  await library(env, me, lib('movie', MOVIE.imdb, 'action=libraryAdd'), { fetchImpl: tmdb.fetchImpl });
+  assert.equal(records(env, me, 'list_item').length, 1);
+
+  const listed = (await items(env, me)).items;
+  assert.deepEqual(listed.map(i => [i.kind, i.state, i.mediaType, i.episodes]), [['tick', 'waiting', 'tv', SHOW_AIRED - 1], ['play', 'waiting', 'movie', null]]);
+  assert.equal((await answer(env, me, listed[0].id, 'undo')).status, 400, 'nothing to undo yet');
+  assert.deepEqual((await answer(env, me, listed[0].id, 'mark')).body, { result: 'watched' });
+  assert.equal(records(env, me, 'watched_episode').length, SHOW_AIRED);
+  assert.deepEqual((await answer(env, me, listed[1].id, 'mark')).body, { result: 'watched' });
+  const [movie] = records(env, me, 'watched_movie');
+  assert.equal(movie.data.watchedAt, '2026-12-22T19:40:00.000Z', 'when it was watched, not when answered');
+  assert.equal(movie.data.title, MOVIE.title);
+
+  // Played again from the start and answered: a rewatch. Remove on another: nothing written.
+  await finishMovie(env, me, tmdb, Date.parse('2026-12-23T18:00:00Z'));
+  await finishMovie(env, me, tmdb, Date.parse('2026-12-24T18:00:00Z'));
+  const [later, earlier] = (await items(env, me)).items;
+  assert.deepEqual((await answer(env, me, earlier.id, 'mark')).body, { result: 'rewatch' });
+  assert.deepEqual((await answer(env, me, later.id, 'dismiss')).body, { result: 'dismissed' });
+  assert.equal(records(env, me, 'rewatch').length, 1);
+});
+
+test('items: only the account\'s own, for 7 days; cleanup removes them', async () => {
+  const env = makeEnv();
+  const me = await person(env);
+  const stranger = await person(env);
+  await connect(env, me, 'ask');
+  await finishMovie(env, me, fakeTmdb());
+  const [item] = (await items(env, me)).items;
+  assert.deepEqual((await items(env, stranger)).items, []);
+  assert.equal((await answer(env, stranger, item.id, 'mark')).status, 404);
+  env.DB.sqlite.prepare("UPDATE stremio_items SET created_at = '2026-01-01T00:00:00.000Z'").run();
+  assert.deepEqual((await items(env, me)).items, [], 'older than 7 days');
+  assert.equal((await answer(env, me, item.id, 'mark')).status, 404);
+  await runCleanup(env, new Date());
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM stremio_items').get().n, 0);
+});

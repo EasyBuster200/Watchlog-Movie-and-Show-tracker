@@ -9,6 +9,7 @@ const RATE_LIMIT_KEEP_SECONDS = 2 * 24 * 60 * 60; // longer than any rate-limit 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PUSH_LOG_KEEP_DAYS = 14;
 const TITLES_KEEP_DAYS = 30;
+const STREMIO_ITEMS_KEEP_DAYS = 7; // Home's "From Stremio" items (routes/stremio.js)
 const STREMIO_PLAYS_KEEP_DAYS = 14; // routes/stremio.js: what a play marked is kept in sync_records
 
 export async function runCleanup(env, now = new Date()) {
@@ -25,6 +26,7 @@ export async function runCleanup(env, now = new Date()) {
     env.DB.prepare('DELETE FROM email_changes WHERE undo_until <= ?').bind(iso),
     env.DB.prepare('DELETE FROM email_sends WHERE last_sent_at < ?').bind(ago(1)),
     env.DB.prepare("DELETE FROM stremio_plays WHERE state IN ('done', 'in_progress') AND settled_at < ?").bind(ago(STREMIO_PLAYS_KEEP_DAYS)),
+    env.DB.prepare("DELETE FROM stremio_items WHERE state = 'done' OR created_at < ?").bind(ago(STREMIO_ITEMS_KEEP_DAYS)),
   ]);
   const changes = result => (result && result.meta && result.meta.changes) || 0;
   return { sessions: changes(sessions), qrLogins: changes(codes), rateLimits: changes(limits), pushLog: changes(pushLog), titles: changes(titles), emailCodes: changes(emailCodes) };

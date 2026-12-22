@@ -5,7 +5,10 @@
 //
 //   GET    /v1/account/stremio                    Settings: connected?, the link, last heard from, recent marks
 //   POST   /v1/account/stremio                    makes the link (a new one replaces the old)
+//   PUT    /v1/account/stremio { mode }           how finished plays and ticks are marked
 //   DELETE /v1/account/stremio                    disconnects (the link stops working)
+//   GET    /v1/account/stremio/items              Home's "From Stremio" items (Check only / Always ask)
+//   POST   /v1/account/stremio/items/:id { action }  mark, undo or dismiss one
 //   GET    /v1/stremio/<secret>/manifest.json     what Stremio installs
 //   GET    /v1/stremio/<secret>/player/<type>/<videoId>/<extra>.json   a player event
 //   GET    /v1/stremio/<secret>/library/<type>/<id>/<extra>.json      a library event (ticks, library adds)
@@ -32,10 +35,17 @@
 // - Marking writes the same records a device would (routes/sync.js's kinds), with the server's
 //   time, and takes the title off the Watchlist, as the app does.
 //
+// How it's marked (decided with the user), per account (stremio_links.mode):
+// - 'auto': written, nothing else (links made before the setting existed).
+// - 'check' (new connections): written, and listed on Home for 7 days with Mark unwatched, which
+//   removes only what was written, and Remove, which just clears it from the list.
+// - 'ask': plays and ticks wait on Home for 7 days; Mark watched writes them then, Remove drops
+//   them. A whole show ticked is one item. Library adds are written in every mode.
+//
 // Every /v1/stremio/ address answers any origin (api.js's OPEN_PREFIXES): Stremio calls addons
 // from its apps (no Origin) and from web.stremio.com.
 
-import { route, json, noContent, ApiError } from '../router.js';
+import { route, json, noContent, readJson, ApiError } from '../router.js';
 import { requireAuth, rateLimit, generateSessionToken, sha256 } from '../auth.js';
 import { encryptToken, decryptToken, tokenVaultConfigured } from '../tokenVault.js';
 import { storeSyncChanges, liveSyncRecord } from '../syncStore.js';
@@ -48,6 +58,10 @@ export const STREMIO_RULES = {
   quietMs: 6 * 60 * 60 * 1000,
   writeEveryMs: 30 * 1000,
 };
+export const STREMIO_MODES = ['auto', 'check', 'ask'];
+export const NEW_LINK_MODE = 'check';
+export const STREMIO_ITEMS_DAYS = 7;
+
 export const STREMIO_LIMITS = {
   eventsPerDay: 3000,           // per account; a long evening of episodes is a few hundred
   settlePerRun: 50,             // quiet plays judged per hourly run
@@ -95,6 +109,7 @@ async function linkStatus(env, request, account) {
   ).bind(account.id, STREMIO_LIMITS.recentShown).all();
   return {
     connected: true,
+    mode: STREMIO_MODES.includes(link.mode) ? link.mode : 'auto',
     createdAt: link.created_at,
     lastEventAt: link.last_event_at,
     manifestUrl: secret ? manifestUrl(request, secret) : null,
@@ -123,12 +138,22 @@ route('POST', '/account/stremio', async ({ request, env }) => {
   const secret = generateSessionToken();
   const encrypted = tokenVaultConfigured(env) ? await encryptToken(env, account.id, secret) : null;
   await env.DB.prepare(
-    `INSERT INTO stremio_links (account_id, secret_hash, secret_encrypted, created_at, last_event_at) VALUES (?, ?, ?, ?, NULL)
+    `INSERT INTO stremio_links (account_id, secret_hash, secret_encrypted, created_at, last_event_at, mode) VALUES (?, ?, ?, ?, NULL, ?)
      ON CONFLICT (account_id) DO UPDATE SET secret_hash = excluded.secret_hash, secret_encrypted = excluded.secret_encrypted,
        created_at = excluded.created_at, last_event_at = NULL`
-  ).bind(account.id, await hashStremioSecret(secret), encrypted, new Date().toISOString()).run();
+  ).bind(account.id, await hashStremioSecret(secret), encrypted, new Date().toISOString(), NEW_LINK_MODE).run();
   // The link is always in this reply, even when the server can't keep a copy to show it again.
   return json({ ...(await linkStatus(env, request, account)), manifestUrl: manifestUrl(request, secret) });
+});
+
+// Changes how finished plays and ticks are marked. Items already listed keep their state.
+route('PUT', '/account/stremio', async ({ request, env }) => {
+  const { account } = await requireAuth(request, env);
+  const body = await readJson(request);
+  if (!STREMIO_MODES.includes(body.mode)) throw new ApiError(400, 'invalid_mode', 'Choose automatic, check only or always ask.');
+  const changed = await env.DB.prepare('UPDATE stremio_links SET mode = ? WHERE account_id = ? RETURNING account_id').bind(body.mode, account.id).first();
+  if (!changed) throw new ApiError(404, 'not_connected', 'Stremio isn\'t connected.');
+  return json(await linkStatus(env, request, account));
 });
 
 route('DELETE', '/account/stremio', async ({ request, env }) => {
@@ -280,23 +305,60 @@ async function markPlay(env, play, { now, fetchImpl }) {
   if (!match) return finishPlay(env, play, 'not_found', at);
 
   const tmdbId = Number(match.tmdbId);
-  const watchedAt = play.last_event_at;
-  const summary = tv ? {} : pickSummary(match.data);
-  const first = await firstWatchChanges(env, play.account_id, { tv, tmdbId, episodes: [[play.season, play.episode]], summary, watchedAt, at });
-  let result = 'watched';
-  let changes = first.changes;
-  if (!first.added) {
-    if (play.duration > 0 && play.start_position / play.duration < STREMIO_RULES.rewatchStartBefore) {
-      changes = [change('rewatch', crypto.randomUUID(), tv
-        ? { target: `tv:${tmdbId}:${play.season}:${play.episode}`, mediaType: 'tv', tmdbId, showId: tmdbId, seasonNumber: play.season, episodeNumber: play.episode, watchedAt }
-        : { target: `movie:${tmdbId}`, mediaType: 'movie', tmdbId, watchedAt, ...summary }, at)];
-      result = 'rewatch';
-    } else {
-      result = 'already';
-    }
+  const startEarly = play.duration > 0 && play.start_position / play.duration < STREMIO_RULES.rewatchStartBefore;
+  const what = {
+    kind: 'play', tv, tmdbId, imdbId: play.imdb_id, episodes: tv ? [[play.season, play.episode]] : null,
+    percent: play.duration > 0 ? Math.min(100, Math.round((play.last_position / play.duration) * 100)) : null,
+    startEarly, watchedAt: play.last_event_at, summary: tv ? {} : pickSummary(match.data),
+  };
+  const { changes, result } = await watchChanges(env, play.account_id, what, at);
+  if (result === 'already') return finishPlay(env, play, result, at);
+  const mode = await accountMode(env, play.account_id);
+  if (mode === 'ask') {
+    await addItem(env, play.account_id, what, 'waiting', null, at);
+    return finishPlay(env, play, 'asked', at);
   }
   await storeSyncChanges(env, play.account_id, changes);
+  if (mode === 'check') await addItem(env, play.account_id, what, 'marked', writtenKeys(changes), at);
   return finishPlay(env, play, result, at);
+}
+
+// The records marking `what` watched would write now: a first watch, a rewatch (a play that
+// started in the first 10% of something already watched; never a tick), or nothing ('already').
+async function watchChanges(env, accountId, what, at) {
+  const first = await firstWatchChanges(env, accountId, {
+    tv: what.tv, tmdbId: what.tmdbId, episodes: what.episodes || [], summary: what.summary || {}, watchedAt: what.watchedAt, at,
+  });
+  if (first.added) return { changes: first.changes, result: 'watched', added: first.added };
+  if (what.kind === 'play' && what.startEarly) {
+    const [season, episode] = what.tv ? what.episodes[0] : [];
+    return {
+      changes: [change('rewatch', crypto.randomUUID(), what.tv
+        ? { target: `tv:${what.tmdbId}:${season}:${episode}`, mediaType: 'tv', tmdbId: what.tmdbId, showId: what.tmdbId, seasonNumber: season, episodeNumber: episode, watchedAt: what.watchedAt }
+        : { target: `movie:${what.tmdbId}`, mediaType: 'movie', tmdbId: what.tmdbId, watchedAt: what.watchedAt, ...(what.summary || {}) }, at)],
+      result: 'rewatch',
+      added: 1,
+    };
+  }
+  return { changes: [], result: 'already', added: 0 };
+}
+
+// The watches a change list writes, which Mark unwatched may later remove (not the Watchlist removal).
+function writtenKeys(changes) {
+  return changes.filter(c => !c.deleted && ['watched_movie', 'watched_episode', 'rewatch'].includes(c.kind)).map(c => ({ kind: c.kind, key: c.key }));
+}
+
+async function accountMode(env, accountId) {
+  const row = await env.DB.prepare('SELECT mode FROM stremio_links WHERE account_id = ?').bind(accountId).first();
+  return row && STREMIO_MODES.includes(row.mode) ? row.mode : 'auto';
+}
+
+async function addItem(env, accountId, what, state, written, at) {
+  await env.DB.prepare(
+    `INSERT INTO stremio_items (account_id, kind, media_type, tmdb_id, imdb_id, episodes, percent, start_early, watched_at, state, written, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(accountId, what.kind, what.tv ? 'tv' : 'movie', what.tmdbId, what.imdbId, what.episodes ? JSON.stringify(what.episodes) : null,
+    what.percent ?? null, what.startEarly ? 1 : 0, what.watchedAt, state, written ? JSON.stringify(written) : null, at).run();
 }
 
 // Only the display fields a watched record carries (stored title data may hold more).
@@ -374,11 +436,19 @@ async function applyLibraryEvent(env, accountId, event, { now, fetchImpl, receiv
     const details = await titleDetails(env, 'tv', tmdbId, { now, fetchImpl });
     episodes = airedEpisodes(details && details.data.aired).slice(0, STREMIO_LIMITS.episodesPerTick);
   }
-  const { changes, added } = await firstWatchChanges(env, accountId, {
-    tv, tmdbId, episodes, summary: tv ? {} : pickSummary(match.data), watchedAt: receivedAt, at,
-  });
+  const what = { kind: 'tick', tv, tmdbId, imdbId: event.imdbId, episodes: tv ? episodes : null, watchedAt: receivedAt, summary: tv ? {} : pickSummary(match.data) };
+  const { changes, added } = await watchChanges(env, accountId, what, at);
+  if (!added) return { result: 'already', added: 0 };
+  const mode = await accountMode(env, accountId);
+  // The item lists only what wasn't watched yet.
+  const listed = { ...what, episodes: tv ? changes.filter(c => c.kind === 'watched_episode').map(c => c.key.split(':').slice(1).map(Number)) : null };
+  if (mode === 'ask') {
+    await addItem(env, accountId, listed, 'waiting', null, at);
+    return { result: 'asked', added };
+  }
   await storeInPieces(env, accountId, changes);
-  return { result: added ? 'watched' : 'already', added };
+  if (mode === 'check') await addItem(env, accountId, listed, 'marked', writtenKeys(changes), at);
+  return { result: 'watched', added };
 }
 
 // Applies a library event, or keeps it for the hourly job when TMDB can't be asked yet.
@@ -394,6 +464,86 @@ export async function handleLibraryEvent(env, accountId, event, { now = new Date
     return { result: 'waiting' };
   }
 }
+
+// ---------- Home's "From Stremio" items (Check only, Always ask) ----------
+
+function itemJson(row) {
+  const data = row.data ? JSON.parse(row.data) : {};
+  const episodes = row.episodes ? JSON.parse(row.episodes) : null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    state: row.state,
+    mediaType: row.media_type,
+    tmdbId: row.tmdb_id,
+    title: data.title || null,
+    posterPath: data.posterPath || null,
+    year: data.year || null,
+    episodes: episodes ? episodes.length : null,
+    firstEpisode: episodes && episodes.length ? episodes[0] : null,
+    lastEpisode: episodes && episodes.length ? episodes[episodes.length - 1] : null,
+    percent: row.percent,
+    watchedAt: row.watched_at,
+  };
+}
+
+const itemsSince = now => new Date(now.getTime() - STREMIO_ITEMS_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+route('GET', '/account/stremio/items', async ({ request, env }) => {
+  const { account } = await requireAuth(request, env);
+  const { results } = await env.DB.prepare(
+    `SELECT i.*, t.data FROM stremio_items i LEFT JOIN imdb_tmdb t ON t.imdb_id = i.imdb_id
+      WHERE i.account_id = ? AND i.state IN ('waiting', 'marked') AND i.created_at >= ?
+      ORDER BY i.created_at DESC, i.id DESC LIMIT 50`
+  ).bind(account.id, itemsSince(new Date())).all();
+  return json({ mode: await accountMode(env, account.id), items: results.map(itemJson) });
+});
+
+// action: 'mark' (an Always ask item: write it now), 'undo' (a Check only item: remove only the
+// watches it wrote) or 'dismiss' (Remove: just clear it from the list).
+route('POST', '/account/stremio/items/:id', async ({ request, env, params }) => {
+  const { account } = await requireAuth(request, env);
+  const body = await readJson(request);
+  const now = new Date();
+  const at = now.toISOString();
+  const item = await env.DB.prepare(
+    "SELECT * FROM stremio_items WHERE id = ? AND account_id = ? AND state IN ('waiting', 'marked') AND created_at >= ?"
+  ).bind(Number(params.id), account.id, itemsSince(now)).first();
+  if (!item) throw new ApiError(404, 'not_found', 'That is no longer waiting.');
+  const action = body.action;
+  if (!(action === 'dismiss' || (action === 'mark' && item.state === 'waiting') || (action === 'undo' && item.state === 'marked'))) {
+    throw new ApiError(400, 'invalid_action', 'That can\'t be done to this item.');
+  }
+  // Claimed first, so two taps (or two devices) can't apply it twice.
+  const claimed = await env.DB.prepare("UPDATE stremio_items SET state = 'done', answered_at = ? WHERE id = ? AND state = ? RETURNING id")
+    .bind(at, item.id, item.state).first();
+  if (!claimed) throw new ApiError(404, 'not_found', 'That is no longer waiting.');
+  let result = 'dismissed';
+  if (action === 'mark') {
+    const stored = await env.DB.prepare('SELECT data FROM imdb_tmdb WHERE imdb_id = ?').bind(item.imdb_id).first();
+    const what = {
+      kind: item.kind, tv: item.media_type === 'tv', tmdbId: item.tmdb_id, imdbId: item.imdb_id,
+      episodes: item.episodes ? JSON.parse(item.episodes) : null, startEarly: Boolean(item.start_early), watchedAt: item.watched_at,
+      summary: item.media_type === 'tv' ? {} : pickSummary(stored && stored.data ? JSON.parse(stored.data) : {}),
+    };
+    const { changes, result: marked } = await watchChanges(env, account.id, what, at);
+    await storeInPieces(env, account.id, changes);
+    result = marked;
+  } else if (action === 'undo') {
+    const changes = [];
+    for (const { kind, key } of JSON.parse(item.written || '[]')) {
+      const row = await env.DB.prepare('SELECT updated_at FROM sync_records WHERE account_id = ? AND kind = ? AND record_key = ? AND deleted = 0')
+        .bind(account.id, kind, key).first();
+      if (!row) continue;
+      // Newest wins in sync: the removal is dated after the record, so it always takes effect.
+      const when = new Date(Math.max(now.getTime(), Date.parse(row.updated_at) + 1)).toISOString();
+      changes.push(change(kind, key, null, when));
+    }
+    await storeInPieces(env, account.id, changes);
+    result = 'unwatched';
+  }
+  return json({ result });
+});
 
 // ---------- The routes Stremio calls ----------
 
