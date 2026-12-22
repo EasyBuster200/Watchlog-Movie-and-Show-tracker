@@ -34,9 +34,9 @@
   <script type="text/javascript" src="scripts/airing-soon.js" defer></script>
 </head>
 <body>
-  <header class="page-header">
+  <header class="page-header phone-only">
     <div class="page-header__row">
-      <button type="button" class="tt-back" data-back="main.html" aria-label="Back to Home">
+      <button type="button" class="tt-back" data-back="main.html" data-crumb="Home" aria-label="Back to Home">
         <svg class="tt-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg>
       </button>
       <div class="page-header__titles">
@@ -47,8 +47,35 @@
     <div class="week-strip" id="week-strip" role="group" aria-label="Upcoming days"></div>
   </header>
   <main class="page-body">
-    <p class="empty-note" id="schedule-empty" hidden></p>
-    <div class="media-rows" id="schedule-list"></div>
+    <div class="phone-only">
+      <p class="empty-note" id="schedule-empty" hidden></p>
+      <div class="media-rows" id="schedule-list"></div>
+    </div>
+    <!-- Laptops: the airing calendar (airing-soon.js's initCalendar). -->
+    <section class="cal web-only" aria-labelledby="cal-title">
+      <header class="cal-head">
+        <div class="cal-head__titles">
+          <div data-crumbs-slot></div>
+          <h1 class="cal-title" id="cal-title">Airing calendar</h1>
+          <span class="cal-lead" id="cal-lead">&nbsp;</span>
+        </div>
+        <div class="cal-controls" id="cal-controls"></div>
+      </header>
+      <div class="cal-layout">
+        <div class="cal-main">
+          <div class="cal-grid" id="cal-grid"></div>
+          <div class="cal-legend" aria-hidden="true">
+            <span><i class="cal-legend__todo"></i>Aired, not watched</span>
+            <span><i class="cal-legend__tag"></i>Premiere or finale</span>
+            <span><i class="cal-legend__done"></i>Watched</span>
+          </div>
+        </div>
+        <aside class="cal-side" aria-live="polite">
+          <section class="cal-card" id="cal-day"></section>
+          <section class="cal-next" id="cal-next"></section>
+        </aside>
+      </div>
+    </section>
   </main>
   <nav class="tt-nav" data-active="home"></nav>
 </body>

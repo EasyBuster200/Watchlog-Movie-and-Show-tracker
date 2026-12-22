@@ -426,6 +426,7 @@ test("a friend's timeline: every watch and rewatch newest first, paged, only whe
   ], 'watches only (no favourites), newest first');
   assert.equal(all.body.entries[2].title, 'Fight Club');
   assert.equal(all.body.next, null);
+  assert.deepEqual(all.body.entries.map(e => e.watch), [2, 2, undefined, undefined, undefined], 'a rewatch says which watch it is');
 
   const first = await timeline('?limit=2');
   assert.equal(first.body.entries.length, 2);
@@ -433,6 +434,8 @@ test("a friend's timeline: every watch and rewatch newest first, paged, only whe
   const second = await timeline('?offset=2&limit=2');
   assert.deepEqual(second.body.entries.map(e => e.watchedAt), ['2026-12-03T20:00:00.000Z', '2026-12-01T21:00:00.000Z']);
   assert.equal(second.body.next, 4);
+  recent(env, ana, 'rewatch', 'r3', { mediaType: 'movie', tmdbId: 550, watchedAt: '2026-12-07T20:00:00.000Z', title: 'Fight Club' });
+  assert.deepEqual((await timeline('?limit=2')).body.entries.map(e => e.watch), [3, 2]);
 
   for (const off of [{ activity: false }, { watched: false }]) {
     await api(env, 'PUT', '/v1/friends/settings', { token: ana.token, body: { share: { activity: true, watched: true, ...off } } });

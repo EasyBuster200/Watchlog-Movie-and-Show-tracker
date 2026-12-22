@@ -343,7 +343,9 @@ list is at the top of that file.
   (`TIMELINE_LIMIT` 200 a page; `next` is the next offset or null) lists their first watches and
   rewatches (`watched_movie`, `watched_episode`, `rewatch`) newest first, only when they have both
   `share_activity` and `share_watched` on (else `403 not_shared`, and the friend page hides the
-  section). The app groups it per day like your own (`watchTimeline.js`).
+  section). A rewatch carries `watch`, which watch of that movie or episode it is (2 for the first
+  rewatch, counted from their other rewatch records), for the "Rewatch · 2×" pill. The app groups
+  it per day like your own (`watchTimeline.js`) and shows their week card on the friend page.
 - **Hearing about requests:** sync replies carry `friends: { incoming }` (banner on every device,
   `sync.js`'s `noteFriendRequests`), and the recipient's devices get a push of kind `friends`
   (`push_subscriptions.notify_friends`, Settings → Notifications → Friend requests, web only).

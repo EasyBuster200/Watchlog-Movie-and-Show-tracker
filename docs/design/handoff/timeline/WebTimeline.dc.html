@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timeline (browser)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tvtracker/tokens.css">
+<link rel="stylesheet" href="ds/tvtracker/components/bundle.css">
+<script src="ds/tvtracker/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0d0e13}
+a{color:var(--accent-text)}a:hover{color:var(--text-primary)}
+.wrap{width:100%;max-width:1360px;margin:0 auto;padding:0 40px;box-sizing:border-box}
+.sec-h h2 + .arrows{margin-left:auto}
+.sec{display:flex;flex-direction:column;gap:16px}
+.sec-h{display:flex;align-items:center;gap:16px}
+.sec-h h2{margin:0;font-size:22px;line-height:30px;font-weight:600}
+.sec-h .more{margin-left:auto;font-size:14px;font-weight:500;text-decoration:none;color:var(--text-secondary)}
+.sec-h .more:hover{color:var(--text-primary)}
+.arrows{display:flex;gap:8px}
+.arrow{width:36px;height:36px;border-radius:999px;border:1px solid var(--border-subtle);background:transparent;color:var(--text-primary);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.arrow:hover{border-color:var(--border-strong)}
+.arrow[aria-disabled="true"]{color:var(--text-muted);opacity:.5;cursor:default}
+.prow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:20px}
+.prow > *{min-width:0}
+.hero-bd{position:absolute;inset:0;background:radial-gradient(120% 90% at 78% 20%, #3a2a3a 0%, #1f1c28 45%, #13141b 75%)}
+.hero-bd::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg, var(--bg-page) 0%, rgba(13,14,19,.85) 38%, rgba(13,14,19,.2) 70%, rgba(13,14,19,.35) 100%),linear-gradient(0deg, var(--bg-page) 0%, rgba(13,14,19,0) 45%)}
+.bd-label{position:absolute;right:40px;top:24px;font-size:12px;color:var(--text-muted);z-index:1}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text)}
+a.tt-btn{text-decoration:none}
+a.tt-btn--primary,a.tt-btn--primary:hover{color:var(--on-accent)}
+a.tt-btn--secondary,a.tt-btn--secondary:hover{color:var(--text-primary)}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--border-subtle)}
+.tab{position:relative;padding:14px 12px;font-family:var(--font-sans);font-size:14px;font-weight:500;color:var(--text-secondary);text-decoration:none;background:none;border:0;cursor:pointer}
+.tab:hover{color:var(--text-primary)}
+.tab--on{color:var(--text-primary)}
+.tab--on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent-mark)}
+.card{background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg)}
+.star{display:inline-flex;align-items:center;gap:4px;color:var(--text-primary);font-weight:500}
+.trow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--border-subtle);text-decoration:none;color:var(--text-primary)}
+.trow__t{font-size:14px;font-weight:600;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow__m{font-size:12px;color:var(--text-secondary)}
+.dayh{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.dayh b{font-size:14px;font-weight:600}
+.dayh span{font-size:12px;color:var(--text-muted)}
+.month{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
+.rw{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:12px;font-weight:600;white-space:nowrap}
+.wday{display:grid;grid-template-columns:150px minmax(0,1fr);gap:24px;align-items:start}
+.wday__l{position:sticky;top:88px;display:flex;flex-direction:column;gap:2px;padding-top:12px}
+.wday__l b{font-size:15px;font-weight:600}
+.wday__l span{font-size:13px;color:var(--text-muted)}
+.wday__c{padding:2px 20px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg)}
+.wday__c .trow{padding:12px 0}
+.wday__c .trow__t{font-size:15px}
+
+</style>
+</helmet>
+<div class="tt-root" style="min-height: 100vh; background: var(--bg-page); color: var(--text-primary); font-family: var(--font-sans); display: flex; flex-direction: column">
+  <x-import component-from-global-scope="TVTracker.TopNav" active="profile" hrefs="{{hrefs}}"></x-import>
+  <main style="flex-grow: 1; display: flex; flex-direction: column; gap: 56px; padding-bottom: 72px">
+    <div class="wrap" style="padding-top: 32px; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <nav aria-label="Breadcrumb" style="font-size: 13px; color: var(--text-secondary)"><a href="WebProfile.dc.html" style="color: var(--text-secondary); text-decoration: none">Profile</a> <span style="color: var(--text-muted)">/</span> <span style="color: var(--text-primary)">Timeline</span></nav>
+        <h1 style="margin: 0; font-size: 36px; line-height: 44px; font-weight: 600">Timeline</h1>
+        <span style="font-size: 14px; color: var(--text-secondary)">Everything you watched, newest first. Episodes of a show on the same day are grouped.</span>
+      </div>
+      <div style="max-width: 900px; display: flex; flex-direction: column; gap: 20px">
+          <h2 class="month" style="padding-top: 8px">December 2026</h2>
+          <section class="wday"><div class="wday__l"><b style="color: var(--accent-text)">Today</b><span>Mon 21 Dec</span><span>2 episodes · 1 movie</span></div>
+            <div class="wday__c"><a href="WebShow.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Harbour Lights" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Harbour Lights</span><span class="trow__m">S2 · E5–E6 · 2 episodes</span></span></a><a href="WebMovie.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="The Odyssey" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">The Odyssey</span><span class="trow__m">Movie · 2h 52m</span></span><span class="rw">Rewatch · 2×</span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Yesterday</b><span>Sun 20 Dec</span><span>1 episode</span></div>
+            <div class="wday__c"><a href="WebShow.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Night Shift</span><span class="trow__m">S2 · E4</span></span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Sat</b><span>19 Dec</span><span>3 episodes · 1 movie</span></div>
+            <div class="wday__c"><a href="WebShow.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Lupin" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Lupin</span><span class="trow__m">S3 · E7–E9 · 3 episodes</span></span></a><a href="WebMovie.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Mercy" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Mercy</span><span class="trow__m">Movie · 1h 41m</span></span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Thu</b><span>17 Dec</span><span>1 movie</span></div>
+            <div class="wday__c"><a href="WebMovie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Interstellar" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Interstellar</span><span class="trow__m">Movie · 2h 49m</span></span><span class="rw">Rewatch · 3×</span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Wed</b><span>16 Dec</span><span>4 episodes</span></div>
+            <div class="wday__c"><a href="WebShow.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Doctor Who" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Doctor Who</span><span class="trow__m">S1 · E2–E4 · 3 episodes</span></span><span class="rw">Rewatching · 2×</span></a><a href="WebShow.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Night Shift</span><span class="trow__m">S2 · E3</span></span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Mon</b><span>14 Dec</span><span>1 movie</span></div>
+            <div class="wday__c"><a href="WebMovie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Paper Moons" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Paper Moons</span><span class="trow__m">Movie · 1h 47m</span></span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Sat</b><span>12 Dec</span><span>3 episodes</span></div>
+            <div class="wday__c"><a href="WebShow.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Harbour Lights" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Harbour Lights</span><span class="trow__m">S2 · E3–E4 · 2 episodes</span></span></a><a href="WebShow.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Saltwater" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Saltwater</span><span class="trow__m">S1 · E9</span></span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Wed</b><span>9 Dec</span><span>1 episode · 1 movie</span></div>
+            <div class="wday__c"><a href="WebMovie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Red Meridian" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Red Meridian</span><span class="trow__m">Movie · 2h 01m</span></span></a><a href="WebShow.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Night Shift</span><span class="trow__m">S2 · E2</span></span></a></div></section>
+          <h2 class="month" style="padding-top: 8px">November 2026</h2>
+          <section class="wday"><div class="wday__l"><b>Mon</b><span>30 Nov</span><span>2 episodes</span></div>
+            <div class="wday__c"><a href="WebShow.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Lupin" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Lupin</span><span class="trow__m">S3 · E5–E6 · 2 episodes</span></span></a></div></section>
+          <section class="wday"><div class="wday__l"><b>Sat</b><span>28 Nov</span><span>1 episode · 1 movie</span></div>
+            <div class="wday__c"><a href="WebMovie.dc.html" class="trow" style="border-top: 0"><x-import component-from-global-scope="TVTracker.PosterArt" title="Arrival" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">Arrival</span><span class="trow__m">Movie · 1h 56m</span></span><span class="rw">Rewatch · 2×</span></a><a href="WebShow.dc.html" class="trow"><x-import component-from-global-scope="TVTracker.PosterArt" title="The Long Winter" width="{{48}}"></x-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span class="trow__t">The Long Winter</span><span class="trow__m">S3 · E1</span></span></a></div></section>
+          <button type="button" class="tt-btn tt-btn--secondary" style="align-self: flex-start; margin-left: 174px; font-family: var(--font-sans)">Show older</button>
+      </div>
+    </div>
+  </main>
+  <x-import component-from-global-scope="TVTracker.SiteFooter" hrefs="{{hrefs}}"></x-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { hrefs: { home: 'WebHome.dc.html', movies: 'WebMovies.dc.html', shows: 'WebShows.dc.html', watchlist: 'WebWatchlist.dc.html', lists: 'WebLists.dc.html', profile: 'WebProfile.dc.html', settings: 'WebSettings.dc.html', profiles: 'WebAuth.dc.html', friends: '#', about: '#', news: '#', feedback: '#', licences: '#' } };
+  }
+}
+</script>
+</body>
+</html>

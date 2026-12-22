@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Profile timeline</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/tvtracker/tokens.css">
+<link rel="stylesheet" href="ds/tvtracker/components/bundle.css">
+<script src="ds/tvtracker/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#0d0e13}
+a{color:var(--accent-text)}a:hover{color:var(--text-primary)}
+.rw{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--accent-subtle);color:var(--accent-text);font-size:11px;font-weight:600;white-space:nowrap}
+.sech{display:flex;align-items:baseline;justify-content:space-between}
+.sech h2{margin:0;font-size:20px;line-height:28px;font-weight:600}
+.sech a{font-size:13px;font-weight:500;text-decoration:none;color:var(--accent-text)}
+.stack{display:flex}
+.stack > *{position:relative}
+.stack > * + *{margin-left:-14px}
+.dim{opacity:.35}
+
+</style>
+</helmet>
+<div class="tt-root" style="width: 1820px; box-sizing: border-box; padding: 40px; background: var(--bg-surface); color: var(--text-primary); font-family: var(--font-sans); display: flex; flex-direction: column; gap: 24px">
+  <div style="display: flex; flex-direction: column; gap: 6px"><h1 style="margin: 0; font-size: 28px; font-weight: 600">Profile timeline: week summary (idea 5)</h1><span style="font-size: 14px; color: var(--text-secondary)">Phone: between Stats and the rows below. Laptop: under the Watch time and Top genres cards, full width. The whole card opens the full timeline, as does See all.</span></div>
+  <div style="display: flex; gap: 40px; align-items: flex-start">
+    <div style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; font-weight: 600; color: var(--text-muted)">PHONE</span><div style="width: 390px; box-sizing: border-box; padding: 20px 16px; border-radius: 28px; border: 1px solid var(--border-subtle); background: var(--bg-page); display: flex; flex-direction: column; gap: 24px">
+      <div class="dim" style="display: flex; flex-direction: column; gap: 10px"><div class="sech"><h2>Stats</h2><a href="#">See all</a></div><div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px"><x-import component-from-global-scope="TVTracker.StatTile" value="390" label="Movies"></x-import><x-import component-from-global-scope="TVTracker.StatTile" value="23" label="Shows"></x-import><x-import component-from-global-scope="TVTracker.StatTile" value="2,369" label="Episodes"></x-import></div></div>
+      <section style="display: flex; flex-direction: column; gap: 12px"><div class="sech"><h2>Timeline</h2><a href="Timeline.dc.html">See all</a></div>
+      <a href="Timeline.dc.html" style="display: flex; flex-direction: column; gap: 12px; padding: 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; color: var(--text-primary)">
+          <span style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px"><span style="font-size: 14px; font-weight: 600">This week</span><span style="font-size: 12px; color: var(--text-secondary)">9 episodes · 4 movies · 14h 20m</span></span>
+          <span style="display: flex; gap: 6px; overflow: hidden"><x-import component-from-global-scope="TVTracker.PosterArt" title="Harbour Lights" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="The Odyssey" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Lupin" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Mercy" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Interstellar" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Doctor Who" width="{{36}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Paper Moons" width="{{36}}"></x-import></span>
+          <span style="font-size: 12px; color: var(--text-muted)">Last watched today: Harbour Lights S2 · E6</span></a></section>
+      <div class="dim" style="display: flex; flex-direction: column; gap: 10px"><div class="sech"><h2>Watched Movies</h2><a href="#">See all</a></div><div style="display: flex; gap: 12px; overflow: hidden; margin-right: -16px"><x-import component-from-global-scope="TVTracker.PosterCard" title="Bastille Day" meta="2016 • 6.3/10" watched="{{true}}"></x-import><x-import component-from-global-scope="TVTracker.PosterCard" title="Tag" meta="2018 • 6.7/10" watched="{{true}}"></x-import><x-import component-from-global-scope="TVTracker.PosterCard" title="Mercy" meta="2026 • 7.1/10" watched="{{true}}"></x-import></div></div>
+    </div></div>
+    <div style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 13px; font-weight: 600; color: var(--text-muted)">LAPTOP</span><div style="width: 1280px; box-sizing: border-box; padding: 24px; border-radius: 16px; border: 1px solid var(--border-subtle); background: var(--bg-page); display: flex; flex-direction: column; gap: 32px">
+      <div class="dim" style="display: grid; grid-template-columns: 2fr 1fr; gap: 24px"><div style="height: 120px; border-radius: var(--radius-lg); background: var(--bg-card); border: 1px solid var(--border-subtle); padding: 20px; box-sizing: border-box; font-size: 18px; font-weight: 600">Watch time per month</div><div style="height: 120px; border-radius: var(--radius-lg); background: var(--bg-card); border: 1px solid var(--border-subtle); padding: 20px; box-sizing: border-box; font-size: 18px; font-weight: 600">Top genres</div></div>
+      <section style="display: flex; flex-direction: column; gap: 16px"><div class="sech"><h2 style="font-size: 22px">Timeline</h2><a href="WebTimeline.dc.html" style="font-size: 14px; color: var(--text-secondary)">See all</a></div>
+      <a href="WebTimeline.dc.html" style="display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); text-decoration: none; color: var(--text-primary)">
+          <span style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px"><span style="font-size: 14px; font-weight: 600">This week</span><span style="font-size: 12px; color: var(--text-secondary)">9 episodes · 4 movies · 14h 20m</span></span>
+          <span style="display: flex; gap: 6px; overflow: hidden"><x-import component-from-global-scope="TVTracker.PosterArt" title="Harbour Lights" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="The Odyssey" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Night Shift" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Lupin" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Mercy" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Interstellar" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Doctor Who" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Paper Moons" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Arrival" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Saltwater" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="Red Meridian" width="{{56}}"></x-import><x-import component-from-global-scope="TVTracker.PosterArt" title="The Long Winter" width="{{56}}"></x-import></span>
+          <span style="font-size: 12px; color: var(--text-muted)">Last watched today: Harbour Lights S2 · E6</span></a></section>
+      <div class="dim sech"><h2 style="font-size: 22px">Favourites</h2><a href="#">See all</a></div>
+    </div></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1820,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

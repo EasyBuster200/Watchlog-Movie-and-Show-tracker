@@ -27,6 +27,8 @@
     lock: ['M5.5 11h13v9.5h-13z', 'M8.5 11V8a3.5 3.5 0 0 1 7 0v3'],
     plus: ['M12 5v14', 'M5 12h14'],
     more: ['M10.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z', 'M3.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z', 'M17.5 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0z'],
+    users: ['M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M2.5 20a6.5 6.5 0 0 1 13 0', 'M16 4.3a3.5 3.5 0 0 1 0 6.4', 'M18 14.2a6.5 6.5 0 0 1 3.5 5.8'],
+    clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
     cloud: ['M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z', 'M9.5 13.5l2 2 3.5-3.5']
   };
 
@@ -314,6 +316,7 @@
           'aria-label': (watched ? 'Unmark ' : 'Mark ') + title + ' as watched',
           onClick: function () { _w[1](!watched); if (props.onToggleWatched) props.onToggleWatched(!watched); }
         }, h(Icon, { name: 'eye', size: 18, filled: watched })),
+        props.watchCount > 1 ? h('span', { className: 'tt-count', 'aria-label': 'Watched ' + props.watchCount + ' times' }, props.watchCount + '\u00d7') : null,
         h('button', {
           type: 'button', className: cx('tt-toggle', 'tt-toggle--fav', fav && 'tt-toggle--on'),
           style: { bottom: 8, left: 8 }, 'aria-pressed': fav,
@@ -400,11 +403,11 @@
     { id: 'lists', icon: 'folder', label: 'Lists' },
     { id: 'movies', icon: 'film', label: 'Movies' },
     { id: 'shows', icon: 'tv', label: 'Shows' },
-    { id: 'profile', icon: 'user', label: 'Profile' }
+    { id: 'friends', icon: 'users', label: 'Friends' }
   ];
 
   function BottomNav(props) {
-    var _a = React.useState(props.active || 'home');
+    var _a = React.useState(props.active != null ? props.active : 'home');
     var active = _a[0];
     return h('nav', { className: 'tt-nav', 'aria-label': 'Main' },
       NAV.map(function (it) {
@@ -445,7 +448,7 @@
 
   function TopNav(props) {
     var hrefs = props.hrefs || {};
-    var links = NAV.filter(function (n) { return n.id !== 'profile'; });
+    var links = NAV;
     var name = props.userName || 'Duarte';
     return h('header', { className: 'tt-topnav' },
       h('div', { className: 'tt-topnav__in', style: props.maxWidth ? { maxWidth: props.maxWidth } : undefined },
@@ -488,7 +491,7 @@
             h('p', null, 'Track every show and movie you watch, on your phone and in the browser.')),
           col('Browse', [['Movies', hrefs.movies], ['Shows', hrefs.shows], ['Watchlist', hrefs.watchlist], ['Lists', hrefs.lists]]),
           col('Account', [['Profile', hrefs.profile], ['Settings', hrefs.settings], ['Export data', hrefs.settings], ['Switch profile', hrefs.profiles]]),
-          col('About', [['Privacy', '#'], ['Terms', '#'], ['Contact', '#']])),
+          col('About', [['About Watchlog', hrefs.about], ["What's new", hrefs.news], ['Send feedback', hrefs.feedback], ['Licences', hrefs.licences]])),
         h('div', { className: 'tt-footer__tmdb' },
           h('span', { className: 'tt-footer__logo', role: 'img', 'aria-label': 'TMDB logo placeholder' }, 'TMDB logo'),
           h('p', null, 'This app uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. Each profile uses its own TMDB API key. Get a free one at ',

@@ -276,3 +276,35 @@ test('schedule ?from= also lists a season that ended this week, with watched and
   const plain = (await app.api('GET', '/api/watched/shows/schedule')).body;
   assert.deepEqual(plain.map(e => [e.tmdbId, e.episodeNumber]), [[2, 3]], 'without ?from= an ended show stays out');
 });
+
+test('schedule ?to= lists a whole range, past months included, reading only the seasons airing in it', async () => {
+  const day = n => dateOnly(daysFromNow(n));
+  const app = createApp({
+    tmdb: {
+      '/tv/1': {
+        ...show(1, { counts: [2, 2, 2], status: 'Returning Series', next: { season_number: 3, episode_number: 2, air_date: day(5) } }),
+        seasons: [
+          { season_number: 0, episode_count: 1, air_date: day(-400) },
+          { season_number: 1, episode_count: 2, air_date: day(-300) },
+          { season_number: 2, episode_count: 2, air_date: day(-60) },
+          { season_number: 3, episode_count: 2, air_date: day(-2) },
+        ],
+      },
+      '/tv/1/season/1': { episodes: [{ episode_number: 1, air_date: day(-300) }, { episode_number: 2, air_date: day(-293) }] },
+      '/tv/1/season/2': { episodes: [{ episode_number: 1, air_date: day(-60) }, { episode_number: 2, air_date: day(-53), episode_type: 'finale' }] },
+      '/tv/1/season/3': { episodes: [{ episode_number: 1, air_date: day(-2) }, { episode_number: 2, air_date: day(5) }] },
+    },
+  });
+  await watch(app, 1, [[2, 1]], daysFromNow(-50));
+
+  app.resetTmdbCalls();
+  const past = (await app.api('GET', `/api/watched/shows/schedule?from=${day(-60)}&to=${day(-40)}`)).body;
+  assert.deepEqual(past.map(e => [e.seasonNumber, e.episodeNumber, e.watched, e.episodeType]), [[2, 1, true, null], [2, 2, false, 'finale']]);
+  assert.deepEqual(app.tmdbCalls.filter(p => p.includes('/season/')), ['/tv/1/season/2'], 'only the season airing then is read');
+
+  const month = (await app.api('GET', `/api/watched/shows/schedule?from=${day(-10)}&to=${day(3)}`)).body;
+  assert.deepEqual(month.map(e => [e.seasonNumber, e.episodeNumber]), [[3, 1]], 'nothing after ?to=');
+
+  const plain = (await app.api('GET', '/api/watched/shows/schedule')).body;
+  assert.deepEqual(plain.map(e => [e.seasonNumber, e.episodeNumber]), [[3, 2]], 'without ?to= it is as before');
+});
