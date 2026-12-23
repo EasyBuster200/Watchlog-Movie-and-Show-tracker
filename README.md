@@ -61,8 +61,9 @@ ideas:
   episodes for you.
 - **Continue Watching.** The shows you're in the middle of, right on the Home screen, with your
   progress and the next episode to watch.
-- **Airing Soon, with a calendar.** Every announced upcoming episode of the shows you follow,
-  day by day, with a strip of upcoming days on top so you can see what's coming at a glance.
+- **Airing Soon, with a calendar.** Every announced upcoming episode of the shows you follow:
+  what's next in large pictures, what aired this week and you haven't watched, then this week,
+  next week and later. On a computer it's a month calendar.
 - **Notifications** (Android app, and the web app with an online account). A notification at 6 pm on the day a new episode of one of your shows comes
   out (it works even if you don't open the app for a while), a reminder when a movie on your
   Watchlist is released in your country, and an optional weekly recap every Sunday evening.
@@ -289,8 +290,9 @@ and your friends see "rewatched" in their activity.
   and the next episode to watch. Tap one to go straight to that episode, ready to tick. **Keep Watching** on the **Shows** tab shows the same shows as
   posters; a *New* label means a new episode has come out since you last watched.
 - **Airing Soon** (on **Home**) shows the next episodes of the shows you follow. Tap **See all**
-  for the full schedule: a strip of upcoming days on top (days with new episodes show how many;
-  tap one to jump to it) and every announced episode listed below.
+  for the full schedule: the next episodes on top (swipe when there are several that day), then
+  **To catch up** (aired this week, not watched yet), this week, next week and later. Tap the eye to
+  mark an episode that's out as watched, or tap the episode to open it in its season.
 - **Notifications:** on the day a new episode airs, you get a notification at 6 pm (in the web
   app, with an online account).
   Tap it to open the show. Turn them on or off in [Settings](#settings).

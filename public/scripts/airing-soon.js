@@ -1,89 +1,241 @@
-// Airing Soon (opened from Home): a strip of upcoming days in the header (days with episodes
-// show how many; tap one to jump to it), then every announced upcoming episode of every tracked
-// show, in date order. Data: GET /api/watched/shows/schedule (localApi.js).
+// Airing Soon (opened from Home). Phones (decided with the user): the next day with episodes as
+// large cards to swipe through, then what aired this week and isn't watched, then the rest by week
+// (loadAiringSoonPage; what goes where is airingGroups.js). Data: GET /api/watched/shows/schedule
+// (localApi.js), from this week's Monday.
 // On laptops (isLaptopLayout) the page is the airing calendar instead (initCalendar, below);
 // ?date=YYYY-MM-DD opens it on that day (Home's "+N more").
 
-const STRIP_MIN_DAYS = 14; // always show at least two weeks
-const STRIP_MAX_DAYS = 120; // episodes further out are still listed, just not in the strip
+// Between a card's 300px still and the 1280px backdrop.
+const NEXT_UP_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w780';
 
 function addDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
-function countByDay(schedule) {
+// ---------- The eye on an episode that's out (both layouts) ----------
+
+// The show's watched episodes ({ 'season:episode': count }), asked when an eye is tapped.
+async function airingWatchCounts(showId) {
+  const res = await fetchJson(`/api/watched/shows/${showId}/episodes`).catch(() => null);
   const counts = new Map();
-  schedule.forEach(ep => counts.set(ep.airDate, (counts.get(ep.airDate) || 0) + 1));
+  ((res && res.episodes) || []).forEach(e => counts.set(`${e.seasonNumber}:${e.episodeNumber}`, e.count || 1));
   return counts;
 }
 
-function selectStripDay(dateStr) {
-  document.querySelectorAll('.week-day').forEach(btn => btn.classList.toggle('is-active', btn.dataset.date === dateStr));
+// Marking an episode watched offers to mark every earlier one too (first watches only), as on a
+// show's episodes page. `episodes` is the page's schedule, updated to match.
+async function offerAiringCatchUp(ep, counts, episodes) {
+  const show = await fetchJson(`/api/tmdb/tv/${ep.tmdbId}?language=en-US`).catch(() => null);
+  if (!show) return;
+  const before = [];
+  (show.seasons || []).filter(s => s.season_number > 0).forEach(s => {
+    const last = s.season_number < ep.seasonNumber ? s.episode_count : s.season_number === ep.seasonNumber ? ep.episodeNumber - 1 : 0;
+    for (let n = 1; n <= last; n++) if (!counts.has(`${s.season_number}:${n}`)) before.push([s.season_number, n]);
+  });
+  if (!before.length) return;
+  const ok = await confirmDialog({
+    title: 'Catch up?',
+    message: `You have ${calPlural(before.length, 'unwatched episode')} before this one. Mark ${before.length === 1 ? 'it' : 'them'} as watched too?`,
+    confirmLabel: 'Mark watched',
+    cancelLabel: 'No',
+  });
+  if (!ok) return;
+  await Promise.all(before.map(([s, n]) => watchRequest(`/api/watched/shows/${ep.tmdbId}/season/${s}/episode/${n}`, 'POST')));
+  const marked = new Set(before.map(([s, n]) => `${s}:${n}`));
+  episodes.forEach(other => {
+    if (other.tmdbId === ep.tmdbId && marked.has(`${other.seasonNumber}:${other.episodeNumber}`)) other.watched = true;
+  });
 }
 
-function renderWeekStrip(counts, todayStr) {
-  const strip = document.getElementById('week-strip');
-  strip.innerHTML = '';
-  const today = parseLocalDate(todayStr);
-  const lastDate = [...counts.keys()].sort().pop();
-  const span = lastDate ? Math.round((parseLocalDate(lastDate) - today) / 86400000) + 1 : 0;
-  const days = Math.min(Math.max(span, STRIP_MIN_DAYS), STRIP_MAX_DAYS);
-
-  for (let i = 0; i < days; i++) {
-    const date = addDays(today, i);
-    const dateStr = localDateString(date);
-    const count = counts.get(dateStr) || 0;
-
-    const btn = el('button', `week-day${i === 0 ? ' is-today' : ''}`);
-    btn.type = 'button';
-    btn.dataset.date = dateStr;
-    btn.disabled = count === 0;
-    btn.setAttribute('aria-label', `${date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}: ${count} episode${count === 1 ? '' : 's'}`);
-    // Month label on the first day and on each 1st, so the strip reads across months.
-    btn.appendChild(el('span', 'week-day__month', i === 0 || date.getDate() === 1 ? date.toLocaleDateString(undefined, { month: 'short' }) : ''));
-    btn.appendChild(el('span', 'week-day__dow', date.toLocaleDateString(undefined, { weekday: 'short' })));
-    btn.appendChild(el('span', 'week-day__num', String(date.getDate())));
-    btn.appendChild(el('span', 'week-day__count', count ? String(count) : ''));
-    btn.addEventListener('click', () => {
-      selectStripDay(dateStr);
-      const target = document.querySelector(`#schedule-list [data-date="${dateStr}"]`);
-      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-    strip.appendChild(btn);
-  }
-}
-
-async function loadSchedule() {
-  const emptyEl = document.getElementById('schedule-empty');
-  const list = document.getElementById('schedule-list');
-  const todayStr = localDateString(new Date());
-  renderWeekStrip(new Map(), todayStr);
-  for (let i = 0; i < 5; i++) list.appendChild(buildSkeletonMediaRow());
-
-  try {
-    const response = await fetch('/api/watched/shows/schedule', { credentials: 'same-origin' });
-    const schedule = response.ok ? await response.json() : [];
-    renderWeekStrip(countByDay(schedule), todayStr);
-    list.innerHTML = '';
-    document.getElementById('schedule-count').textContent =
-      schedule.length ? `${schedule.length} upcoming episode${schedule.length === 1 ? '' : 's'}` : '';
-    schedule.forEach(ep => list.appendChild(buildAiringRow({
-      href: `detail.html?type=tv&id=${encodeURIComponent(ep.tmdbId)}`,
-      title: ep.title,
-      airDate: ep.airDate,
-      seasonNumber: ep.seasonNumber,
-      episodeNumber: ep.episodeNumber,
-      episodeName: ep.name,
-    })));
-    if (schedule.length === 0) {
-      emptyEl.textContent = "Nothing announced yet for the shows you're tracking.";
-      emptyEl.hidden = false;
-    } else {
-      selectStripDay(schedule[0].airDate);
+// The eye: marks the episode (asking "Watched it again?" when it's already watched), then the
+// catch-up question. onChange runs once `episodes` is up to date. eye.sync() redraws it.
+function buildAiringEye(ep, episodes, onChange, extraClass = '') {
+  const eye = buildToggle('eye', 'tr', `tt-toggle--watch ${extraClass}`);
+  const name = `${ep.title} S${ep.seasonNumber} E${ep.episodeNumber}`;
+  eye.sync = () => {
+    eye.setOn(Boolean(ep.watched));
+    eye.setAttribute('aria-label', `${ep.watched ? 'Unmark' : 'Mark'} ${name} as watched`);
+  };
+  eye.sync();
+  eye.addEventListener('click', async () => {
+    eye.disabled = true;
+    try {
+      const key = `${ep.seasonNumber}:${ep.episodeNumber}`;
+      const counts = await airingWatchCounts(ep.tmdbId);
+      const result = await toggleEpisodeWatch(ep.tmdbId, ep.seasonNumber, ep.episodeNumber, { count: counts.get(key) || 0, name });
+      if (result) {
+        ep.watched = result.count > 0;
+        eye.sync();
+        if (result.added) {
+          counts.set(key, 1);
+          await offerAiringCatchUp(ep, counts, episodes);
+        }
+        onChange();
+      }
+    } catch (error) {
+      console.error('Could not change the episode:', error);
     }
+    eye.disabled = false;
+  });
+  return eye;
+}
+
+// ---------- Phones ----------
+
+// "Today", "Tomorrow", then "Fri 25 Dec" (with the year when it's most of a year away).
+function airingDayLabel(airDate) {
+  const days = daysUntil(airDate);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  const options = { weekday: 'short', day: 'numeric', month: 'short' };
+  if (days > 300) options.year = 'numeric';
+  return parseLocalDate(airDate).toLocaleDateString(undefined, options);
+}
+
+// The episode in its season's list, highlighted (episodes.html); for several, the first unwatched.
+function airingGroupUrl(group) {
+  const target = group.episodes.find(ep => !ep.watched) || group.episodes[0];
+  return `episodes.html?id=${encodeURIComponent(group.tmdbId)}&season=${group.seasonNumber}&episode=${target.episodeNumber}`;
+}
+
+// The "S2 · E7 · Low tide" line. In rows, a premiere or finale says so instead of its name.
+function buildAiringEpisodeLine(group, className, { tag = false } = {}) {
+  const line = el('span', className);
+  const [ep] = group.episodes;
+  if (group.episodes.length > 1) {
+    line.textContent = airingRangeLabel(group);
+  } else if (tag && airingTag(ep)) {
+    line.append(`${episodeCode(ep.seasonNumber, ep.episodeNumber)} · `, el('span', 'air-tag', airingTag(ep)));
+  } else {
+    line.textContent = episodeCode(ep.seasonNumber, ep.episodeNumber, ep.name);
+  }
+  return line;
+}
+
+// The control for a group that's out: the eye for one episode; several have none (decided with the
+// user: the season page marks those), just "Watched" once they all are.
+function buildAiringControl(group, page, eyeClass, pillClass) {
+  if (daysUntil(group.airDate) > 0) return null;
+  let control;
+  if (group.episodes.length === 1) {
+    control = buildAiringEye(group.episodes[0], page.episodes, () => page.controls.forEach(c => c.sync()), eyeClass);
+  } else {
+    control = el('span', `tl-pill ${pillClass}`, 'Watched');
+    control.sync = () => { control.hidden = !group.episodes.every(ep => ep.watched); };
+    control.sync();
+  }
+  page.controls.push(control);
+  return control;
+}
+
+// One large card of the next day with episodes.
+function buildNextUpCard(group, page) {
+  const card = el('article', 'air-next');
+  const link = el('a', 'air-next__link');
+  link.href = airingGroupUrl(group);
+  const media = el('span', 'air-next__media');
+  const [first] = group.episodes;
+  const image = group.episodes.length === 1 && first.stillPath ? first.stillPath : first.backdropPath || first.stillPath;
+  if (image) {
+    const img = document.createElement('img');
+    img.src = `${NEXT_UP_IMAGE_BASE_URL}${image}`;
+    img.alt = '';
+    media.appendChild(img);
+  } else {
+    media.appendChild(el('span', 'tt-poster__ph', titleInitials(group.title)));
+  }
+  const badges = el('span', 'air-next__badges');
+  const day = airingDayLabel(group.airDate);
+  badges.appendChild(el('span', 'air-next__badge air-next__badge--accent', day));
+  const tag = group.episodes.length === 1 && airingTag(first);
+  if (tag) badges.appendChild(el('span', 'air-next__badge', tag));
+  media.appendChild(badges);
+  link.appendChild(media);
+  const text = el('span', 'air-next__text');
+  text.appendChild(el('span', 'air-next__title', group.title));
+  text.appendChild(buildAiringEpisodeLine(group, 'air-next__ep'));
+  link.appendChild(text);
+  card.appendChild(link);
+  const control = buildAiringControl(group, page, '', 'air-next__watched');
+  if (control) card.appendChild(control);
+  return card;
+}
+
+function buildAiringSoonRow(group, page, { caughtUp = false } = {}) {
+  const row = el('div', 'tl-row');
+  const link = el('a', 'air-row__link');
+  link.href = airingGroupUrl(group);
+  const poster = el('span', 'tl-row__poster');
+  poster.setAttribute('aria-hidden', 'true');
+  poster.appendChild(buildPosterArt(group.title, thumbUrl(group.episodes[0].posterPath)));
+  link.appendChild(poster);
+  const text = el('span', 'tl-row__text');
+  text.appendChild(el('span', 'tl-row__title', group.title));
+  text.appendChild(buildAiringEpisodeLine(group, 'tl-row__meta air-row__ep', { tag: true }));
+  link.appendChild(text);
+  const weekday = parseLocalDate(group.airDate).toLocaleDateString(undefined, { weekday: 'short' });
+  link.appendChild(el('span', 'air-row__when', caughtUp ? weekday : airingDayLabel(group.airDate)));
+  row.appendChild(link);
+  const control = buildAiringControl(group, page, 'air-row__eye', '');
+  if (control) row.appendChild(control);
+  return row;
+}
+
+function buildAiringSection(title, groups, page, options) {
+  const section = el('section', 'air-section');
+  const head = el('div', 'tl-day__label');
+  head.appendChild(el('h2', 'tl-day__when', title));
+  head.appendChild(el('span', 'tl-day__count', calPlural(groups.reduce((n, g) => n + g.episodes.length, 0), 'episode')));
+  section.appendChild(head);
+  const card = el('div', 'tl-card');
+  groups.forEach(group => card.appendChild(buildAiringSoonRow(group, page, options)));
+  section.appendChild(card);
+  return section;
+}
+
+function renderAiringSoon(box, episodes) {
+  const sections = airingSections(episodes);
+  const page = { episodes, controls: [] }; // controls: redrawn together, since a catch-up marks several
+  box.replaceChildren();
+  if (sections.nextUp.length) {
+    const next = el('section', 'air-nextup');
+    next.appendChild(el('h2', 'tt-sr', 'Next up'));
+    const strip = el('div', `air-strip${sections.nextUp.length === 1 ? ' air-strip--one' : ''}`);
+    sections.nextUp.forEach(group => strip.appendChild(buildNextUpCard(group, page)));
+    next.appendChild(strip);
+    box.appendChild(next);
+  }
+  if (sections.catchUp.length) box.appendChild(buildAiringSection('To catch up', sections.catchUp, page, { caughtUp: true }));
+  if (sections.thisWeek.length) box.appendChild(buildAiringSection('This week', sections.thisWeek, page));
+  if (sections.nextWeek.length) box.appendChild(buildAiringSection('Next week', sections.nextWeek, page));
+  if (sections.later.length) box.appendChild(buildAiringSection('Later', sections.later, page));
+  return sections;
+}
+
+function renderAiringSkeleton(box) {
+  const card = el('div', 'air-next skeleton');
+  card.setAttribute('aria-hidden', 'true');
+  card.appendChild(el('div', 'air-next__media skeleton-shimmer'));
+  const text = el('div', 'air-next__text');
+  text.append(el('div', 'skeleton-line skeleton-shimmer'), el('div', 'skeleton-line short skeleton-shimmer'));
+  card.appendChild(text);
+  box.replaceChildren(card);
+  for (let i = 0; i < 3; i++) box.appendChild(buildSkeletonMediaRow());
+}
+
+async function loadAiringSoonPage() {
+  const box = document.getElementById('airing-list');
+  const emptyEl = document.getElementById('airing-empty');
+  renderAiringSkeleton(box);
+  try {
+    const episodes = await fetchJson(`/api/watched/shows/schedule?from=${airingWeekStart()}`);
+    const { upcoming } = renderAiringSoon(box, episodes || []);
+    document.getElementById('airing-count').textContent = upcoming ? `${upcoming} upcoming episode${upcoming === 1 ? '' : 's'}` : '';
+    emptyEl.textContent = "Nothing announced yet for the shows you're tracking.";
+    emptyEl.hidden = upcoming > 0;
   } catch (error) {
     console.error('Failed to load the schedule:', error);
-    list.innerHTML = '';
+    box.replaceChildren();
     emptyEl.textContent = "Couldn't load upcoming episodes. Check your connection and try again.";
     emptyEl.hidden = false;
   }
@@ -133,15 +285,9 @@ function calEpisodesOn(day) {
   return cal.episodes.filter(ep => ep.airDate === day && calVisible(ep));
 }
 
-function calTag(ep) {
-  if (ep.episodeNumber === 1) return 'Premiere';
-  if (ep.episodeType === 'finale') return 'Finale';
-  return null;
-}
-
 // "Premiere", "Finale", "Today", "Aired", or "In 3 days".
 function calWhen(ep, today) {
-  const tag = calTag(ep);
+  const tag = airingTag(ep);
   if (ep.airDate === today) return tag ? `${tag} · Today` : 'Today';
   if (tag) return tag;
   return ep.airDate < today ? 'Aired' : relativeAirLabel(ep.airDate);
@@ -241,7 +387,7 @@ function renderCalGrid() {
     day.appendChild(el('span', `cal-day__num${key === today ? ' cal-day__num--today' : ''}`, String(date.getDate())));
     const busy = eps.length > CAL_DAY_CHIPS;
     (busy ? eps.slice(0, CAL_DAY_CHIPS - 1) : eps).forEach(ep => {
-      const state = ep.watched ? ' cal-chip--done' : ep.airDate < today ? ' cal-chip--todo' : calTag(ep) ? ' cal-chip--tag' : '';
+      const state = ep.watched ? ' cal-chip--done' : ep.airDate < today ? ' cal-chip--todo' : airingTag(ep) ? ' cal-chip--tag' : '';
       const chip = el('span', `cal-chip${state}`);
       chip.title = `${ep.title} · S${ep.seasonNumber} · E${ep.episodeNumber}`;
       chip.appendChild(el('span', null, ep.title));
@@ -261,39 +407,6 @@ function renderCalGrid() {
   });
 }
 
-// The show's watched episodes ({ 'season:episode': count }), asked when an eye is tapped.
-async function calWatchCounts(showId) {
-  const res = await fetchJson(`/api/watched/shows/${showId}/episodes`).catch(() => null);
-  const counts = new Map();
-  ((res && res.episodes) || []).forEach(e => counts.set(`${e.seasonNumber}:${e.episodeNumber}`, e.count || 1));
-  return counts;
-}
-
-// Marking an episode watched offers to mark every earlier one too (first watches only), as on a
-// show's episodes page.
-async function calOfferCatchUp(ep, counts) {
-  const show = await fetchJson(`/api/tmdb/tv/${ep.tmdbId}?language=en-US`).catch(() => null);
-  if (!show) return;
-  const before = [];
-  (show.seasons || []).filter(s => s.season_number > 0).forEach(s => {
-    const last = s.season_number < ep.seasonNumber ? s.episode_count : s.season_number === ep.seasonNumber ? ep.episodeNumber - 1 : 0;
-    for (let n = 1; n <= last; n++) if (!counts.has(`${s.season_number}:${n}`)) before.push([s.season_number, n]);
-  });
-  if (!before.length) return;
-  const ok = await confirmDialog({
-    title: 'Catch up?',
-    message: `You have ${calPlural(before.length, 'unwatched episode')} before this one. Mark ${before.length === 1 ? 'it' : 'them'} as watched too?`,
-    confirmLabel: 'Mark watched',
-    cancelLabel: 'No',
-  });
-  if (!ok) return;
-  await Promise.all(before.map(([s, n]) => watchRequest(`/api/watched/shows/${ep.tmdbId}/season/${s}/episode/${n}`, 'POST')));
-  const marked = new Set(before.map(([s, n]) => `${s}:${n}`));
-  cal.episodes.forEach(other => {
-    if (other.tmdbId === ep.tmdbId && marked.has(`${other.seasonNumber}:${other.episodeNumber}`)) other.watched = true;
-  });
-}
-
 function buildCalRow(ep, today) {
   const row = el('div', `cal-row${ep.airDate < today && !ep.watched ? ' cal-row--todo' : ''}`);
   const href = `detail.html?type=tv&id=${encodeURIComponent(ep.tmdbId)}&season=${ep.seasonNumber}&episode=${ep.episodeNumber}`;
@@ -310,35 +423,7 @@ function buildCalRow(ep, today) {
   text.appendChild(el('span', 'cal-row__ep', episodeCode(ep.seasonNumber, ep.episodeNumber, ep.name)));
   text.appendChild(el('span', 'cal-row__when', calWhen(ep, today)));
   row.appendChild(text);
-  if (ep.airDate <= today) {
-    const eye = buildToggle('eye', 'tr', 'tt-toggle--watch cal-row__eye');
-    const name = `${ep.title} S${ep.seasonNumber} E${ep.episodeNumber}`;
-    eye.setOn(Boolean(ep.watched));
-    eye.setAttribute('aria-label', `${ep.watched ? 'Unmark' : 'Mark'} ${name} as watched`);
-    eye.addEventListener('click', async () => {
-      eye.disabled = true;
-      try {
-        const counts = await calWatchCounts(ep.tmdbId);
-        const result = await toggleEpisodeWatch(ep.tmdbId, ep.seasonNumber, ep.episodeNumber, {
-          count: counts.get(`${ep.seasonNumber}:${ep.episodeNumber}`) || 0,
-          name,
-        });
-        if (result) {
-          ep.watched = result.count > 0;
-          if (result.added) {
-            counts.set(`${ep.seasonNumber}:${ep.episodeNumber}`, 1);
-            await calOfferCatchUp(ep, counts);
-          }
-          renderCalendar();
-          return;
-        }
-      } catch (error) {
-        console.error('Could not change the episode:', error);
-      }
-      eye.disabled = false;
-    });
-    row.appendChild(eye);
-  }
+  if (ep.airDate <= today) row.appendChild(buildAiringEye(ep, cal.episodes, renderCalendar, 'cal-row__eye'));
   return row;
 }
 
@@ -420,5 +505,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireLogin();
   if (!user) return;
   if (isLaptopLayout()) initCalendar();
-  else loadSchedule();
+  else loadAiringSoonPage();
 });
