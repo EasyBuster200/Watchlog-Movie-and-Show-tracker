@@ -86,6 +86,7 @@ const PRECACHE = [
   'scripts/person.js',
   'scripts/search-results.js',
   'scripts/media-list.js',
+  'scripts/airingGroups.js',
   'scripts/airing-soon.js',
   'scripts/stats.js',
   'scripts/friends.js',
