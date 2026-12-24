@@ -276,7 +276,7 @@ key and dropped recovery). There are no passwords or keys (`server/src/auth.js`,
 | `POST /v1/account/email-code` `{ email, currentEmailCode }`, `PUT /v1/account/email` `{ email, code }` | yes, pending too | Changes the email: proof it's the owner (the `confirm` code; `403 proof_required` without), a code to the new address, then the change. The old address gets a link (`/email-undo#<token>`, `EMAIL_UNDO_DAYS` 7; table `email_changes`, migration 0012; while one is open a later change keeps it) |
 | `POST /v1/email-undo` `{ token }` | no | The old address's link (`email-undo.html`): the email goes back, and every session, QR sign-in and email code of the account is deleted, so the owner signs in again with a code to that address; `404 undo_expired`, `409 email_taken` |
 | `PATCH /v1/account` `{ displayName }` | yes | Renames the account |
-| `DELETE /v1/account` | yes, pending too | Deletes the account and all its sessions and codes (withdraws a request) |
+| `DELETE /v1/account` | yes, pending too | Deletes the account and all its sessions and codes (withdraws a request, and tells the owner) |
 | `GET /v1/sessions` | yes | The account's devices, `current` marking this one |
 | `DELETE /v1/sessions/:id` | yes | Signs one of the account's devices out |
 | `DELETE /v1/session` | yes | Signs this device out |
@@ -524,11 +524,15 @@ The owner's **admin page** (`public/admin.html`, `admin.js`; roadmap Phase 8 par
   never anyone's library. Approving or declining a request emails the person the answer
   (`requestApprovedEmail`/`requestDeclinedEmail`, sent in the background after the change, so a
   failed email doesn't undo it); deleting an account that was already in sends nothing.
+- **Withdrawn requests** (decided with the user): someone waiting who withdraws (`DELETE
+  /v1/account`) is deleted, and the owner gets a push and an email (`requestWithdrawnEmail`, kind
+  `owner`). Asking to join lists them as "Withdrawn" for 7 days (`withdrawn` in `GET
+  /v1/admin/users`), and Activity has it too, both from the audit log, which keeps only the name.
 - **TMDB proxy:** an on/off switch and the daily cap (settings `tmdb_proxy`, `tmdb_daily_cap`),
   on top of the `TMDB_PROXY` var.
 - **Audit log:** every admin action, shown under Activity.
 - **Quick-access list** (`admin.js`'s `drawAdminNav`, decided with the user): every section
-  in the page's order, a sticky column on laptops (below 1280px the side column moves under the
+  in the page's order, a sticky column on laptops (below 1360px the side column moves under the
   main one, so the main column keeps room) and a sticky sideways row on phones, the section in
   view marked. `adminAlerts` puts a count on Asking to join, Feedback (new) and Server errors,
   and a mark on Usage (anything at 80%+), Emails (70+ today, or not set up), TMDB (paused or 80%

@@ -886,7 +886,6 @@ button.profile-about:focus-visible { outline: 2px solid var(--accent-text); outl
 .tmdb-howto__steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .tmdb-howto a { color: var(--accent-text); }
 .tmdb-token__lead { text-align: left; }
-.admin-token-pill { margin-left: 8px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* The admin page's quick-access list (admin.js's drawAdminNav). Phones: a sticky row of links
@@ -1780,31 +1779,36 @@ a.tt-btn { text-decoration: none; }
   html:not(.is-native) .admin-stat span { font-size: 13px; color: var(--text-secondary); }
   html:not(.is-native) .admin-stat__bar { margin-top: 8px; }
   html:not(.is-native) .admin-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
-  /* The quick-access column beside it; below 1280px the side column moves under the main one, so
-     the main column keeps room for its tables. */
+  /* The quick-access column beside it; below 1360px (where the content column stops
+     being its full 1280px) the side column moves under the main one, so the main column keeps
+     room for its tables. */
   html:not(.is-native) .has-shell .admin-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 40px; align-items: start; }
   html:not(.is-native) .has-shell .admin-nav { top: 96px; flex-direction: column; gap: 2px; margin: 0; padding: 0; overflow: visible; background: none; }
   html:not(.is-native) .has-shell .admin-nav__link { justify-content: space-between; padding: 8px 12px; border: 0; border-radius: var(--radius-md); background: none; font-size: 14px; }
   html:not(.is-native) .has-shell .admin-nav__link:hover { background: var(--bg-card); color: var(--text-primary); }
   html:not(.is-native) .has-shell .admin-nav__link.is-on { background: var(--accent-subtle); color: var(--accent-text); }
   html:not(.is-native) .has-shell .admin section[id] { scroll-margin-top: 88px; }
-  @media (max-width: 1279px) {
+  @media (max-width: 1359px) {
     html:not(.is-native) .admin-grid { grid-template-columns: minmax(0, 1fr); }
   }
   html:not(.is-native) .admin-main, html:not(.is-native) .admin-aside { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
   html:not(.is-native) .admin .admin-btn { padding: 0 16px; }
   html:not(.is-native) .admin-row__actions { gap: 12px; }
-  html:not(.is-native) .admin-request { flex-wrap: nowrap; padding: 12px 20px; }
+  html:not(.is-native) .admin-request { padding: 16px 20px; gap: 12px 16px; }
+  /* The three buttons go under the text when both don't fit on one line. */
+  html:not(.is-native) .admin-request .settings-row__text { flex: 1 1 220px; }
+  html:not(.is-native) .admin-request .admin-row__actions { flex-shrink: 0; max-width: 100%; margin-left: auto; }
   html:not(.is-native) .has-shell .admin-request__avatar.web-only { width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--radius-pill); background: var(--bg-raised); color: var(--text-secondary); display: flex; align-items: center; justify-content: center; font-weight: 600; }
   html:not(.is-native) .admin-trow { display: grid; align-items: center; gap: 16px; min-height: 56px; padding: 8px 20px; box-sizing: border-box; font-size: 14px; color: var(--text-secondary); }
   html:not(.is-native) .admin-trow > * { min-width: 0; overflow-wrap: anywhere; }
   html:not(.is-native) .admin-trow .num { text-align: right; }
   html:not(.is-native) .admin-trow--head { min-height: 44px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
-  html:not(.is-native) .admin-table--users .admin-trow { grid-template-columns: minmax(0, 2fr) 120px 140px 80px 90px 110px; }
-  html:not(.is-native) .admin-table--activity .admin-trow { grid-template-columns: 220px minmax(0, 1fr) 160px; }
+  html:not(.is-native) .admin-table--users .admin-trow { grid-template-columns: minmax(120px, 1fr) 92px 96px 56px 60px 86px; gap: 12px; }
+  html:not(.is-native) .admin-trow__status { display: flex; flex-wrap: wrap; gap: 4px; }
+  html:not(.is-native) .admin-table--activity .admin-trow { grid-template-columns: 180px minmax(0, 1fr) 100px; }
   html:not(.is-native) .admin-table .admin-user { border-top: 1px solid var(--border-subtle); }
   html:not(.is-native) .admin-trow__name { color: var(--text-primary); font-weight: 500; }
-  html:not(.is-native) .admin-trow__you { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
+  html:not(.is-native) .admin-trow__you { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); }
   html:not(.is-native) .admin-table .admin-user__actions { justify-content: flex-end; padding: 12px 20px; background: var(--bg-surface); border-top: 1px solid var(--border-subtle); }
   html:not(.is-native) .admin-aside .settings-row { padding: 16px 16px; gap: 12px; }
   html:not(.is-native) .admin-aside .settings-row__sub { font-size: 12px; line-height: 17px; }

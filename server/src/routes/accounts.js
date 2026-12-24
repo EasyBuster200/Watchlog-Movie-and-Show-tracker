@@ -32,11 +32,12 @@ import {
 } from '../auth.js';
 import { getSettings } from '../settings.js';
 import { usernameAvailability, INVALID_USERNAME, USERNAME_TAKEN } from '../usernames.js';
-import { isAdmin, adminIds } from '../admin.js';
+import { isAdmin, adminIds, audit } from '../admin.js';
 import { notifyAdmins } from '../push.js';
 import {
   normalizeEmail, hashEmail, sendEmail, sendNotice, issueEmailCode, useEmailCode, checkCodeWait, recordCodeSend,
   codeEmail, alreadyHaveAccountEmail, noAccountEmail, emailChangedEmail, emailRestoredEmail, joinRequestEmail,
+  requestWithdrawnEmail,
 } from '../email.js';
 
 const NAME_MAX = 40;
@@ -86,12 +87,13 @@ async function accountIdByEmail(env, email) {
 }
 
 // The owner's email alert about a request to join (on top of the push notification).
-async function emailAdminsAboutRequest(env, request, { displayName, note, email }) {
+// `build(adminUrl)` makes the email: someone asked to join, or withdrew their request.
+async function emailAdmins(env, request, build) {
   const ids = adminIds(env);
   if (!ids.length) return;
   const { results } = await env.DB.prepare(`SELECT email FROM accounts WHERE email IS NOT NULL AND id IN (${ids.map(() => '?').join(', ')})`).bind(...ids).all();
   const adminUrl = `${new URL(request.url).origin}/admin.html#requests`;
-  for (const row of results) await sendNotice(env, { to: row.email, ...joinRequestEmail({ displayName, note, email, adminUrl }) }, { kind: 'owner' });
+  for (const row of results) await sendNotice(env, { to: row.email, ...build(adminUrl) }, { kind: 'owner' });
 }
 
 function sessionJson(session, currentId) {
@@ -267,7 +269,7 @@ route('POST', '/accounts', async ({ request, env, ctx }) => {
       url: '/admin.html#requests',
       tag: 'signup-requests',
     }).catch(error => console.error('Push to the owner failed', error && error.stack ? error.stack : error));
-    const mail = emailAdminsAboutRequest(env, request, { displayName, note: requestNote, email })
+    const mail = emailAdmins(env, request, adminUrl => joinRequestEmail({ displayName, note: requestNote, email, adminUrl }))
       .catch(error => console.error('Email to the owner failed', error && error.stack ? error.stack : error));
     if (ctx && ctx.waitUntil) { ctx.waitUntil(notify); ctx.waitUntil(mail); } else await Promise.all([notify, mail]);
   }
@@ -404,10 +406,30 @@ route('PATCH', '/account', async ({ request, env }) => {
 });
 
 // Deletes the account and everything the server holds for it (sessions, codes). Someone waiting
-// for approval can withdraw their request this way too.
-route('DELETE', '/account', async ({ request, env }) => {
+// for approval withdraws their request this way: the owner is told (push and email) and the admin
+// page keeps showing it as withdrawn for a while (routes/admin.js), from the audit log, which only
+// keeps the name. The status is part of the DELETE, so a request approved meanwhile isn't
+// reported as withdrawn.
+route('DELETE', '/account', async ({ request, env, ctx }) => {
   const { account } = await requireAuth(request, env, { allowPending: true });
-  await env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(account.id).run();
+  const withdrawn = await env.DB.prepare("DELETE FROM accounts WHERE id = ? AND status = 'pending'").bind(account.id).run();
+  if (!withdrawn.meta || !withdrawn.meta.changes) {
+    await env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(account.id).run();
+    return noContent();
+  }
+  // Their request is gone by now, so nothing below may turn the answer into an error.
+  const tell = Promise.all([
+    audit(env, account.id, 'withdraw', account.id, { name: account.displayName }),
+    // The same tag as the request's push, so it replaces that one if it's still showing.
+    notifyAdmins(env, {
+      title: 'A request to join was withdrawn',
+      body: account.displayName,
+      url: '/admin.html#requests',
+      tag: 'signup-requests',
+    }),
+    emailAdmins(env, request, adminUrl => requestWithdrawnEmail({ displayName: account.displayName, email: account.email, adminUrl })),
+  ].map(job => job.catch(error => console.error('Telling the owner about a withdrawn request failed', error && error.stack ? error.stack : error))));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(tell); else await tell;
   return noContent();
 });
 
