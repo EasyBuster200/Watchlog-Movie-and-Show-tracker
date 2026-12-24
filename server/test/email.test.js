@@ -382,6 +382,25 @@ test("the owner gets an email about each request to join, with the person's addr
   assert.equal(users.body.users.find(u => u.displayName === 'Rui').email, 'rui@example.com');
 }));
 
+test('the owner gets an email when a request is withdrawn, not when a member leaves', withMail(async inbox => {
+  const env = mailEnv({ signupMode: null });
+  const owner = await signUp(env, 'owner@example.com', 'Owner');
+  env.ADMIN_ACCOUNT_IDS = owner.account.id;
+  const ask = async (displayName, email) => (await api(env, 'POST', '/v1/accounts', { body: { displayName, ...(await signupEmail(env, email)) }, ip: ip() })).body;
+  const toOwner = () => inbox.filter(m => m.to === 'owner@example.com' && /withdrew/.test(m.subject));
+
+  const rui = await ask('Rui', 'rui@example.com');
+  assert.equal((await api(env, 'DELETE', '/v1/account', { token: rui.token })).status, 204);
+  assert.equal(toOwner().length, 1);
+  assert.equal(toOwner()[0].subject, 'Rui withdrew their request to join Watchlog');
+  assert.match(toOwner()[0].text, /rui@example\.com/);
+
+  const ana = await ask('Ana', 'ana@example.com');
+  await api(env, 'POST', `/v1/admin/users/${ana.account.id}/approve`, { token: owner.token });
+  assert.equal((await api(env, 'DELETE', '/v1/account', { token: ana.token })).status, 204);
+  assert.equal(toOwner().length, 1);
+}));
+
 test('migration 0006 deletes every earlier account and what hangs off it', async () => {
   const { createD1, applyMigrations, MIGRATIONS_DIR } = await import('./helpers.js');
   const fs = await import('node:fs');

@@ -81,6 +81,20 @@ test('declining a request deletes it; the person can also withdraw it themself',
 
   const other = (await signUp(env, 'Changed my mind')).body;
   assert.equal((await api(env, 'DELETE', '/v1/account', { token: other.token })).status, 204);
+  const { users, withdrawn } = (await api(env, 'GET', '/v1/admin/users', { token: admin })).body;
+  assert.ok(!users.some(u => u.status === 'pending'));
+  assert.deepEqual(withdrawn.map(w => w.name), ['Changed my mind'], 'still listed, as withdrawn (the declined one is not)');
+  assert.equal((await api(env, 'GET', '/v1/admin/audit', { token: admin })).body.entries[0].action, 'withdraw');
+
+  // Someone already in who deletes their account isn't a withdrawn request.
+  const member = (await signUp(env, 'Member')).body;
+  await api(env, 'POST', `/v1/admin/users/${member.account.id}/approve`, { token: admin });
+  assert.equal((await api(env, 'DELETE', '/v1/account', { token: member.token })).status, 204);
+  assert.equal((await api(env, 'GET', '/v1/admin/users', { token: admin })).body.withdrawn.length, 1);
+
+  // Listed for a week.
+  env.DB.sqlite.prepare("UPDATE audit_log SET at = ? WHERE action = 'withdraw'").run(new Date(Date.now() - 8 * 86400000).toISOString());
+  assert.equal((await api(env, 'GET', '/v1/admin/users', { token: admin })).body.withdrawn.length, 0);
 });
 
 // Invites: server/test/invites.test.js.
@@ -175,7 +189,12 @@ test("a sign-up request is pushed to the owner's devices; dead subscriptions are
     return new Response(null, { status: String(url).endsWith('/gone') ? 410 : 201 });
   };
   try {
-    await signUp(env, 'Rui', { note: 'hi' });
+    const rui = (await signUp(env, 'Rui', { note: 'hi' })).body;
+    assert.equal(sent.length, 2);
+    // Withdrawing it is pushed too, to the device that's left.
+    await api(env, 'DELETE', '/v1/account', { token: rui.token });
+    assert.equal(sent.length, 3);
+    assert.equal(sent.pop().url, 'https://push.example/alive');
   } finally {
     globalThis.fetch = original;
   }

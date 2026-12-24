@@ -367,6 +367,15 @@ export function bugReportEmail({ title, message, expected, details, replyEmail, 
   };
 }
 
+// The person took their request back before it was answered (decided with the user: the owner is
+// told, or the request in the email above would just be missing from the admin page).
+export function requestWithdrawnEmail({ displayName, email, adminUrl }) {
+  return {
+    subject: `${displayName} withdrew their request to join Watchlog`,
+    text: `${displayName} (${email}) asked to join your Watchlog, then withdrew the request. There's nothing to approve; they can ask again.\n\nAdmin page: ${adminUrl}${SIGN_OFF}`,
+  };
+}
+
 export function joinRequestEmail({ displayName, note, email, adminUrl }) {
   return {
     subject: `${displayName} wants to join Watchlog`,

@@ -115,6 +115,10 @@ route('DELETE', '/admin/errors', async ({ request, env }) => {
   return noContent();
 });
 
+// Requests the person withdrew themself (DELETE /v1/account), listed with the waiting ones for a
+// week. The account is gone, so they come from the audit log.
+const WITHDRAWN_DAYS = 7;
+
 route('GET', '/admin/users', async ({ request, env }) => {
   await requireAdmin(request, env);
   const now = nowIso();
@@ -129,7 +133,8 @@ route('GET', '/admin/users', async ({ request, env }) => {
       ORDER BY a.status = 'pending' DESC, a.created_at DESC
       LIMIT 1000`
   ).bind(now, dayWindow()).all();
-  return json({ users: results.map(u => ({ ...u, tmdbToday: u.tmdbToday || 0, tmdbMode: u.tmdbMode || 'shared', hasOwnToken: Boolean(u.hasOwnToken), isAdmin: isAdmin(env, u.id) })) });
+  const withdrawn = await env.DB.prepare("SELECT at, details FROM audit_log WHERE action = 'withdraw' AND at > ? ORDER BY id DESC LIMIT 20").bind(daysAgo(WITHDRAWN_DAYS)).all();
+  return json({ withdrawn: withdrawn.results.map(w => ({ name: JSON.parse(w.details).name, at: w.at })), users: results.map(u => ({ ...u, tmdbToday: u.tmdbToday || 0, tmdbMode: u.tmdbMode || 'shared', hasOwnToken: Boolean(u.hasOwnToken), isAdmin: isAdmin(env, u.id) })) });
 });
 
 async function targetAccount(env, id) {

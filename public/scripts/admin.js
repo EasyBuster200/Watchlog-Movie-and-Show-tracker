@@ -32,7 +32,7 @@ const SIGNUP_MODE_TEXT = {
 };
 
 const ACTION_TEXT = {
-  approve: 'Approved', decline: 'Declined', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
+  approve: 'Approved', decline: 'Declined', withdraw: 'Request withdrawn', delete: 'Deleted', suspend: 'Suspended', unsuspend: 'Unsuspended',
   'sign-out': 'Signed out', 'tmdb-mode': 'Changed TMDB token', 'errors.clear': 'Cleared the error log', 'new-key': 'Emailed a new key', 'recovery.cancel': 'Cancelled a recovery', 'invite.create': 'Made an invite', 'invite.send': 'Sent an invite again', 'invite.cancel': 'Cancelled an invite', 'feedback.update': 'Updated feedback', 'feedback.delete': 'Deleted feedback', settings: 'Changed settings', backup: 'Backed up',
 };
 
@@ -164,7 +164,7 @@ function renderPush(serverHasPush) {
       await confirmDialog({ title: "Couldn't change notifications", message: err.message || 'Try again.', confirmLabel: 'OK' });
     }
   });
-  const r = row(label, 'When someone asks to join');
+  const r = row(label, 'When someone asks to join, or withdraws their request');
   r.appendChild(sw);
   card.appendChild(r);
   card.appendChild(row('Send a test', null, [smallButton('Send', 'pill', async () => {
@@ -180,10 +180,12 @@ function renderPush(serverHasPush) {
 
 // ---------- Sections ----------
 
-function renderRequests(users) {
+// `withdrawn`: requests the person took back in the last week, so one you were told about doesn't
+// just vanish. Nothing to answer, so they aren't counted.
+function renderRequests(users, withdrawn) {
   const pending = users.filter(u => u.status === 'pending');
   const { wrap, card } = section(pending.length ? `Asking to join (${pending.length})` : 'Asking to join', 'requests');
-  if (!pending.length) {
+  if (!pending.length && !withdrawn.length) {
     card.appendChild(row(web ? 'Nobody is waiting. New requests show up here, and on this device if notifications are on.' : 'Nobody is waiting', null));
     card.lastChild.classList.add('admin-row--quiet');
     return wrap;
@@ -204,6 +206,11 @@ function renderRequests(users) {
     const avatar = el('span', 'admin-request__avatar web-only', '?');
     avatar.setAttribute('aria-hidden', 'true');
     r.insertBefore(avatar, r.firstChild);
+    card.appendChild(r);
+  });
+  withdrawn.forEach(request => {
+    const r = row(request.name, `Withdrew their request ${when(request.at)}`, [el('span', 'tt-pill tt-pill--neutral', 'Withdrawn')]);
+    r.classList.add('admin-row--quiet');
     card.appendChild(r);
   });
   return wrap;
@@ -536,7 +543,7 @@ function renderTmdb(settings) {
 const EMAIL_SWITCH_ROWS = [
   { key: 'emailCodes', label: 'Sign-in and sign-up codes', on: 'On', off: "Off: nobody can sign in on a new device or make an account. Add a device (QR code) still works." },
   { key: 'emailRequester', label: 'Answers to join requests', on: "On: approved, declined, and how to add a TMDB token", off: 'Off: people who asked to join aren\'t told' },
-  { key: 'emailOwner', label: 'Your alerts', on: 'On: an email for each join request and bug report', off: 'Off: push notifications and this page still tell you' },
+  { key: 'emailOwner', label: 'Your alerts', on: 'On: an email for each join request, withdrawn request and bug report', off: 'Off: push notifications and this page still tell you' },
 ];
 
 function overrideUntil(settings) {
@@ -985,7 +992,7 @@ window.addEventListener('scroll', () => markAdminNav(), { passive: true });
 // ---------- Drawing the page ----------
 
 async function render() {
-  const [overview, { users }, { invites }, { entries }, feedback] = await Promise.all([
+  const [overview, { users, withdrawn = [] }, { invites }, { entries }, feedback] = await Promise.all([
     adminRequest('GET', '/overview'),
     adminRequest('GET', '/users'),
     adminRequest('GET', '/invites'),
@@ -999,14 +1006,14 @@ async function render() {
     const grid = el('div', 'admin-grid');
     const main = el('div', 'admin-main');
     const aside = el('aside', 'admin-aside');
-    main.append(renderRequests(users), renderFeedback(feedback), renderUsage(), renderUsers(users), renderActivity(entries), renderErrors(lastUsage && lastUsage.errors));
+    main.append(renderRequests(users, withdrawn), renderFeedback(feedback), renderUsage(), renderUsers(users), renderActivity(entries), renderErrors(lastUsage && lastUsage.errors));
     aside.append(renderSignupMode(overview.settings), renderInvites(invites), renderTmdb(overview.settings), renderEmails(overview), renderBackups(overview), renderPush(overview.push));
     grid.append(main, aside);
     adminEl.appendChild(grid);
   } else {
     adminEl.append(
       renderPush(overview.push),
-      renderRequests(users),
+      renderRequests(users, withdrawn),
       renderFeedback(feedback),
       renderNumbers(overview),
       renderUsage(),
