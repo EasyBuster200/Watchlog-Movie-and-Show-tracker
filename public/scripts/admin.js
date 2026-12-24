@@ -493,7 +493,7 @@ function renderUsers(users) {
       const r = el('div', 'admin-trow');
       const name = el('span', 'admin-trow__name', user.displayName);
       if (user.isAdmin) name.appendChild(el('span', 'admin-trow__you', 'You · admin'));
-      const status = el('span');
+      const status = el('span', 'admin-trow__status');
       status.appendChild(statusPill(user));
       if (user.tmdbMode === 'own') status.appendChild(el('span', 'tt-pill admin-token-pill', user.hasOwnToken ? 'Own token' : 'Needs token'));
       const manage = el('span', 'num');
